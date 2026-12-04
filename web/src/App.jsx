@@ -294,6 +294,14 @@ export default function App() {
   // application-details prompt is dismissed. They stay visible even when the
   // status filter would hide them.
   const [pinnedIds, setPinnedIds] = useState(new Set());
+  // Jobs whose status drop-down has focus. Arrow keys and type-ahead on a
+  // closed <select> save every status they pass through, so the row is held
+  // on screen until the drop-down loses focus — otherwise an in-between
+  // status the filter hides would pull the row away mid-choice.
+  const [heldIds, setHeldIds] = useState(new Set());
+  // Per-job chain of in-flight updates, so rapid status changes reach the
+  // server (and come back) in the order they were made.
+  const updateQueues = useRef(new Map());
   // Every skill ever recorded as missing, for the "Not Qualified" suggestions.
   const [knownSkills, setKnownSkills] = useState([]);
 
@@ -411,14 +419,21 @@ export default function App() {
   };
 
   const handleUpdate = async (id, fields) => {
+    // Pin (or unpin) right away rather than after the save, so a row whose
+    // drop-down loses focus mid-save isn't dropped before its prompt shows.
+    if (fields.status === 'Not Moving Forward' || fields.status === 'Applied') {
+      setPinnedIds(prev => new Set(prev).add(id));
+    } else if (fields.status) {
+      unpinJob(id);
+    }
     try {
-      const updated = await updateJob(id, fields);
+      const queued = (updateQueues.current.get(id) || Promise.resolve())
+        .catch(() => {})
+        .then(() => updateJob(id, fields));
+      updateQueues.current.set(id, queued);
+      const updated = await queued;
+      if (updateQueues.current.get(id) === queued) updateQueues.current.delete(id);
       setJobs(prev => prev.map(j => (j.id === id ? updated : j)));
-      if (fields.status === 'Not Moving Forward' || fields.status === 'Applied') {
-        setPinnedIds(prev => new Set(prev).add(id));
-      } else if (fields.status) {
-        unpinJob(id);
-      }
       setStats(await fetchStats(personId));
       // A new Referred-by name lands on the company's referrals list server-side.
       if ('referred_by' in fields) setCompanies(await fetchCompanies());
@@ -430,6 +445,16 @@ export default function App() {
 
   const unpinJob = (id) => {
     setPinnedIds(prev => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+  };
+
+  const holdJob = (id) => setHeldIds(prev => (prev.has(id) ? prev : new Set(prev).add(id)));
+  const releaseJob = (id) => {
+    setHeldIds(prev => {
       if (!prev.has(id)) return prev;
       const next = new Set(prev);
       next.delete(id);
@@ -660,9 +685,10 @@ export default function App() {
 
     const filtered = jobs.filter(job => {
       if (!showNotInterested && flaggedCompanies.has(job.company)) return false;
-      if (statusFilters.length && !statusFilters.includes(job.status) && !pinnedIds.has(job.id)) return false;
+      const kept = pinnedIds.has(job.id) || heldIds.has(job.id);
+      if (statusFilters.length && !statusFilters.includes(job.status) && !kept) return false;
       // Duplicates are ignored unless asked for by name.
-      if (!statusFilters.length && HIDDEN_STATUSES.includes(job.status) && !pinnedIds.has(job.id)) return false;
+      if (!statusFilters.length && HIDDEN_STATUSES.includes(job.status) && !kept) return false;
       if (levelFilter && job.level !== levelFilter) return false;
       if (dateFilter === 'day' && job.date_found !== customDate) return false;
       if (dateMin && job.date_found < dateMin) return false;
@@ -685,7 +711,7 @@ export default function App() {
       // Stable, sensible tie-break: newest first, then company.
       return result || b.date_found.localeCompare(a.date_found) || a.company.localeCompare(b.company);
     });
-  }, [jobs, statusFilters, levelFilter, textFilter, dateFilter, customDate, sort, showNotInterested, flaggedCompanies, favoriteCompanies, pinnedIds]);
+  }, [jobs, statusFilters, levelFilter, textFilter, dateFilter, customDate, sort, showNotInterested, flaggedCompanies, favoriteCompanies, pinnedIds, heldIds]);
 
   // Tile counts match the jobs that are actually reachable in the list, so
   // they exclude not-interested companies unless those are being shown.
@@ -977,6 +1003,8 @@ export default function App() {
         promptIds={pinnedIds}
         onUpdate={handleUpdate}
         onPromptDone={unpinJob}
+        onStatusFocus={holdJob}
+        onStatusBlur={releaseJob}
         onDelete={handleDelete}
         onEdit={setEditingJob}
         onOpenCompany={setActiveCompany}

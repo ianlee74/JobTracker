@@ -549,7 +549,14 @@ function useWideLayout() {
 
 const WIDE_LAYOUT_QUERY = '(min-width: 1100px)';
 
-function JobRow({ job, wide, isAdmin, knownSkills, referrals, promptOpen, onUpdate, onPromptDone, onDelete, onEdit, onOpenCompany, onOpenInterviews, onGenerate, onUploadDocument, onDeleteDocuments, generating, companyNotInterested, companyFavorite }) {
+function JobRow({ job, wide, isAdmin, knownSkills, referrals, promptOpen, onUpdate, onPromptDone, onStatusFocus, onStatusBlur, onDelete, onEdit, onOpenCompany, onOpenInterviews, onGenerate, onUploadDocument, onDeleteDocuments, generating, companyNotInterested, companyFavorite }) {
+  // The status picked in the drop-down until its save comes back. Arrow keys
+  // save every status they pass through; without this, an earlier save's
+  // response would snap the drop-down back mid-way.
+  const [pendingStatus, setPendingStatus] = useState(null);
+  useEffect(() => {
+    if (pendingStatus === job.status) setPendingStatus(null);
+  }, [job.status, pendingStatus]);
   const color = STATUS_COLORS[job.status] || '#6b7280';
   const showApplied = job.status === 'Applied' || job.proposed_salary != null || Boolean(job.application_notes);
   // The Interviews page is offered while interviewing, and stays reachable
@@ -609,8 +616,13 @@ function JobRow({ job, wide, isAdmin, knownSkills, referrals, promptOpen, onUpda
         <select
           className="status-select"
           style={{ borderColor: color, color }}
-          value={job.status}
-          onChange={e => onUpdate(job.id, { status: e.target.value })}
+          value={pendingStatus ?? job.status}
+          onChange={e => {
+            setPendingStatus(e.target.value);
+            onUpdate(job.id, { status: e.target.value });
+          }}
+          onFocus={() => onStatusFocus(job.id)}
+          onBlur={() => onStatusBlur(job.id)}
         >
           {SORTED_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
         </select>
@@ -731,7 +743,7 @@ function SortableHeader({ label, sortKey, sort, onSort, width }) {
 // prompt (rejection reason, application details) hasn't been completed yet.
 // companyReferrals: company name -> names of past referrers, for the
 // Referred-by drop-down.
-export default function JobTable({ jobs, sort, onSort, knownSkills = [], promptIds = new Set(), onUpdate, onPromptDone, onDelete, onEdit, onOpenCompany, onOpenInterviews, onGenerate, onUploadDocument, onDeleteDocuments, generatingIds, flaggedCompanies, favoriteCompanies, companyReferrals = new Map(), isAdmin = true }) {
+export default function JobTable({ jobs, sort, onSort, knownSkills = [], promptIds = new Set(), onUpdate, onPromptDone, onStatusFocus = () => {}, onStatusBlur = () => {}, onDelete, onEdit, onOpenCompany, onOpenInterviews, onGenerate, onUploadDocument, onDeleteDocuments, generatingIds, flaggedCompanies, favoriteCompanies, companyReferrals = new Map(), isAdmin = true }) {
   const wide = useWideLayout();
   if (!jobs.length) {
     return <div className="empty-state">No jobs match the current filters.</div>;
@@ -765,6 +777,8 @@ export default function JobTable({ jobs, sort, onSort, knownSkills = [], promptI
               promptOpen={promptIds.has(job.id)}
               onUpdate={onUpdate}
               onPromptDone={onPromptDone}
+              onStatusFocus={onStatusFocus}
+              onStatusBlur={onStatusBlur}
               onDelete={onDelete}
               onEdit={onEdit}
               onOpenCompany={onOpenCompany}

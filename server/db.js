@@ -8,20 +8,31 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = process.env.JOBTRACKER_DATA_DIR || path.join(__dirname, '..', 'data');
 export const DB_PATH = path.join(DATA_DIR, 'jobtracker.db');
 
-// Pipeline order (also the UI's sort order). "Not Moving Forward" is the
-// candidate passing on a job; "Rejected" is the employer passing on them;
+// Pipeline order (also the UI's sort order). "Not Interested" is the
+// candidate passing on a job up front, with no reason needed; "Not Moving
+// Forward" is the candidate passing on a job for a stated reason;
+// "Rejected" is the employer passing on them;
 // "Withdrew" is the candidate dropping out after applying. "No Response" is an
 // application that has gone quiet. "Duplicate" is a second copy of a job
 // already tracked (another URL for the same req); it is kept rather than
 // deleted so the daily search's URL dedupe keeps skipping it.
-export const STATUSES = ['new', 'Interested', 'Applied', 'No Response', 'Interviewing', 'Offer', 'Accepted', 'Declined Offer', 'Rejected', 'Withdrew', 'Not Moving Forward', 'No Longer Available', 'Duplicate'];
+export const STATUSES = ['new', 'Interested', 'Not Interested', 'Applied', 'No Response', 'Interviewing', 'Offer', 'Accepted', 'Declined Offer', 'Rejected', 'Withdrew', 'Not Moving Forward', 'No Longer Available', 'Duplicate'];
 
 // Preset reasons for "Not Moving Forward"; a custom free-text reason is also
 // allowed (the UI files it under "Other").
-export const REJECTION_REASONS = ['Not Interested', 'Not Qualified', 'Over Qualified', 'Low Salary', 'Missing Benefits', 'Not Full-Time / Contract', 'Not Remote', 'Location Restricted', 'Location / Commute', 'Too Much Travel', 'Not Interested in Company', 'Already Applied / Cooldown', 'Not a Job Posting', 'Other'];
+export const REJECTION_REASONS = ['Not Qualified', 'Over Qualified', 'Low Salary', 'Missing Benefits', 'Not Full-Time / Contract', 'Not Remote', 'Location Restricted', 'Location / Commute', 'Too Much Travel', 'Not Interested in Company', 'Already Applied / Cooldown', 'Not a Job Posting', 'Other'];
 
 // Retired preset names, still accepted from older callers (skills, emails).
 const REJECTION_REASON_ALIASES = { 'not interested in location': 'Location / Commute' };
+
+// "Not Interested" used to be a "Not Moving Forward" reason; it is now a
+// status of its own. Older callers (skills, emails) that still send that
+// combination get the new status instead.
+function foldNotInterested(status, reason) {
+  return status === 'Not Moving Forward' && String(reason ?? '').trim().toLowerCase() === 'not interested'
+    ? 'Not Interested'
+    : status;
+}
 
 // Canonicalize a reason against the presets (case-insensitive, plus retired
 // names); anything else is kept as trimmed free text.
@@ -741,6 +752,24 @@ export function normalizeProposedSalary(value) {
   }
 }
 
+// Migration: "Not Interested" moved from a "Not Moving Forward" reason to a
+// status of its own. Runs once (tracked in settings); updated_at and
+// status_changed_at are left alone so the rows keep their history.
+{
+  const done = db.prepare("SELECT 1 FROM settings WHERE key = 'migration.not_interested_status'").get();
+  if (!done) {
+    db.exec('BEGIN');
+    try {
+      db.prepare("UPDATE jobs SET status = 'Not Interested', rejection_reason = '', missing_skills = '' WHERE status = 'Not Moving Forward' AND lower(trim(rejection_reason)) = 'not interested'").run();
+      db.prepare("INSERT INTO settings (key, value) VALUES ('migration.not_interested_status', ?)").run(new Date().toISOString());
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+}
+
 function touch(fields) {
   return { ...fields, updated_at: new Date().toISOString() };
 }
@@ -912,13 +941,14 @@ function matchKey(text) {
 // can safely re-send an old suggestion without clobbering its status/note).
 // Each job may carry its own person_id; defaultPersonId covers the rest.
 // With skipPreviouslyRejected, a job is also skipped when the person already has
-// the same title at the same company marked "Not Moving Forward" — job boards
+// the same title at the same company marked "Not Interested" or "Not Moving
+// Forward" — job boards
 // repost the same role under new URLs, and a search run shouldn't resurface it.
 export function addJobs(jobs, defaultPersonId, { skipPreviouslyRejected = false } = {}) {
   const rejectedKeys = new Map(); // personId -> Set of "company|title" keys
   const rejectedFor = (personId) => {
     if (!rejectedKeys.has(personId)) {
-      const rows = db.prepare(`SELECT company, title FROM jobs WHERE person_id = ? AND status = 'Not Moving Forward'`).all(personId);
+      const rows = db.prepare(`SELECT company, title FROM jobs WHERE person_id = ? AND status IN ('Not Interested', 'Not Moving Forward')`).all(personId);
       rejectedKeys.set(personId, new Set(rows.map(r => `${matchKey(r.company)}|${matchKey(r.title)}`)));
     }
     return rejectedKeys.get(personId);
@@ -938,7 +968,7 @@ export function addJobs(jobs, defaultPersonId, { skipPreviouslyRejected = false 
       results.skippedRejected.push({ title: job.title, company: job.company, url: job.url });
       continue;
     }
-    const status = STATUSES.includes(job.status) ? job.status : 'new';
+    const status = foldNotInterested(STATUSES.includes(job.status) ? job.status : 'new', job.rejection_reason);
     const reason = status === 'Not Moving Forward' ? normalizeRejectionReason(job.rejection_reason) : '';
     const level = job.level ? normalizeLevel(job.level) : classifyLevel(job.title);
     // An explicitly supplied range wins; otherwise parse it from the salary string.
@@ -1004,6 +1034,10 @@ export function updateJob({ id, url, personId }, fields) {
     fields = { ...fields, salary_min: min, salary_max: max };
   }
   if (fields.level) fields = { ...fields, level: normalizeLevel(fields.level) };
+  if ('rejection_reason' in fields) {
+    const folded = foldNotInterested(fields.status || job.status, fields.rejection_reason);
+    if (folded !== (fields.status || job.status)) fields = { ...fields, status: folded };
+  }
   // The reason only applies to "Not Moving Forward"; clear it when the job
   // moves (back) to any other status.
   if (fields.status && fields.status !== 'Not Moving Forward') {
