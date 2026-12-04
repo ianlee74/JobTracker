@@ -1,7 +1,7 @@
 ---
 name: interview-questions
 description: Propose the questions a job seeker should ask in one specific interview (recruiter screen, technical, hiring manager, ...) for a tracked job — grounded in the posting, the company's profile, who is attending, what earlier interviews for the job already covered, and current web research on the company. Used by JobTracker's server for the "✨ Generate questions with Claude" button on an interview and by POST /api/interviews/:id/generate; also the procedure to follow when preparing interview questions yourself before saving them with update_interview (add_questions). Edit this file to change what the questions cover and how they are written.
-model: claude-opus-5
+model: claude-opus-5-5
 ---
 
 # Questions to ask in an interview

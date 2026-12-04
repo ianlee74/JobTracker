@@ -1,7 +1,7 @@
 ---
 name: research-company
 description: Research an employer for a job seeker's JobTracker company profile — website, company type, employee count, stock ticker, gross revenue, headquarters, founding year, the job boards listing its openings, a short briefing with sources, and interview questions to ask them. Used by JobTracker's server for the "Research with Claude" button, the research_company MCP tool, and POST /api/company/research; also the procedure to follow when researching a company yourself before calling update_company. Edit this file to change what research looks for and how it is written.
-model: claude-opus-5
+model: claude-opus-5-5
 ---
 
 # Research a company

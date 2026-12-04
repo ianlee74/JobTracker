@@ -1,7 +1,7 @@
 ---
 name: research-job
 description: Read one job posting and extract what JobTracker records about a job — title, company (matched to the tracker's existing spelling), seniority level, category, the salary as listed and as a numeric range, location / remote stance, and a one-line note. Used by JobTracker's server when a posting is uploaded on the "Add a job" page (the ✨ parse offer) and by POST /api/job/research; also the procedure to follow when reading a posting yourself before calling add_jobs. Edit this file to change what is extracted and how it is reported.
-model: claude-opus-5
+model: claude-opus-5-5
 ---
 
 # Parse a job posting
