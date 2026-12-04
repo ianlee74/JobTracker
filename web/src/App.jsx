@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchJobs, fetchStats, fetchCompanies, fetchMissingSkills, fetchPeople, fetchAiStatus, fetchContacts, fetchJob, addPerson, addJob, updateJob, deleteJob, addCompany, updateCompany, addContact, updateContact, deleteContact, generateDocuments, uploadJobDocument, deleteJobDocuments, signOut } from './api.js';
-import { STATUSES, CLOSED_STATUSES, HIDDEN_STATUSES, STATUS_COLORS, LEVELS, REJECTION_REASONS, CUSTOM_REASONS_LIST_ID, parseSkills, parseNames } from './constants.js';
+import { STATUSES, SORTED_STATUSES, CLOSED_STATUSES, HIDDEN_STATUSES, STATUS_COLORS, LEVELS, REJECTION_REASONS, CUSTOM_REASONS_LIST_ID, parseSkills, parseNames } from './constants.js';
 import JobTable from './JobTable.jsx';
 import AddJobPage, { JobForm } from './AddJobForm.jsx';
 import CompanyPage from './CompanyPage.jsx';
@@ -138,7 +138,7 @@ function FilterFlyout({
           <div className="filter-section">
             <div className="filter-section-title">Status</div>
             <div className="filter-status-grid">
-              {STATUSES.map(s => (
+              {SORTED_STATUSES.map(s => (
                 <label key={s} className="multi-select-option">
                   <input
                     type="checkbox"

@@ -1,5 +1,8 @@
 export const STATUSES = ['new', 'Interested', 'Applied', 'No Response', 'Interviewing', 'Offer', 'Accepted', 'Declined Offer', 'Rejected', 'Withdrew', 'Not Moving Forward', 'No Longer Available', 'Duplicate'];
 
+// STATUSES in alphabetical order, for drop-downs and pickers (STATUSES itself stays in pipeline order).
+export const SORTED_STATUSES = [...STATUSES].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+
 // Statuses that end a job's pipeline without it going anywhere.
 export const CLOSED_STATUSES = ['Declined Offer', 'Rejected', 'Withdrew', 'Not Moving Forward', 'No Longer Available', 'Duplicate'];
 
