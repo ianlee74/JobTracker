@@ -1,10 +1,15 @@
-export const STATUSES = ['new', 'Interested', 'Applied', 'No Response', 'Interviewing', 'Offer', 'Accepted', 'Declined Offer', 'Rejected', 'Withdrew', 'Not Moving Forward', 'No Longer Available', 'Duplicate'];
+export const STATUSES = ['new', 'Interested', 'Not Interested', 'Applied', 'No Response', 'Interviewing', 'Offer', 'Accepted', 'Declined Offer', 'Rejected', 'Withdrew', 'Not Moving Forward', 'No Longer Available', 'Duplicate'];
 
-// STATUSES in alphabetical order, for drop-downs and pickers (STATUSES itself stays in pipeline order).
-export const SORTED_STATUSES = [...STATUSES].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+// STATUSES in alphabetical order, for drop-downs and pickers (STATUSES itself
+// stays in pipeline order) — except that "Not Interested" sits right below
+// "Interested", its counterpart.
+export const SORTED_STATUSES = STATUSES
+  .filter(s => s !== 'Not Interested')
+  .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
+  .flatMap(s => (s === 'Interested' ? [s, 'Not Interested'] : [s]));
 
 // Statuses that end a job's pipeline without it going anywhere.
-export const CLOSED_STATUSES = ['Declined Offer', 'Rejected', 'Withdrew', 'Not Moving Forward', 'No Longer Available', 'Duplicate'];
+export const CLOSED_STATUSES = ['Not Interested', 'Declined Offer', 'Rejected', 'Withdrew', 'Not Moving Forward', 'No Longer Available', 'Duplicate'];
 
 // Statuses hidden from the job list unless picked in the status filter.
 export const HIDDEN_STATUSES = ['Duplicate'];
@@ -16,7 +21,7 @@ export const APPLIED_STATUSES = ['Applied', 'No Response', 'Interviewing', 'Offe
 // likely "No Response".
 export const STALE_APPLIED_DAYS = 21;
 
-export const REJECTION_REASONS = ['Not Interested', 'Not Qualified', 'Over Qualified', 'Low Salary', 'Missing Benefits', 'Not Full-Time / Contract', 'Not Remote', 'Location Restricted', 'Location / Commute', 'Too Much Travel', 'Not Interested in Company', 'Already Applied / Cooldown', 'Not a Job Posting', 'Other'];
+export const REJECTION_REASONS = ['Not Qualified', 'Over Qualified', 'Low Salary', 'Missing Benefits', 'Not Full-Time / Contract', 'Not Remote', 'Location Restricted', 'Location / Commute', 'Too Much Travel', 'Not Interested in Company', 'Already Applied / Cooldown', 'Not a Job Posting', 'Other'];
 
 // The <datalist> of free-text reasons already used, rendered once by App and
 // offered on every "Other" reason box so the same idea gets the same words.
@@ -120,6 +125,7 @@ export function formatWhen(value) {
 export const STATUS_COLORS = {
   'new': '#6b7280',
   'Interested': '#2563eb',
+  'Not Interested': '#a8a29e',
   'Applied': '#7c3aed',
   'No Response': '#a16207',
   'Interviewing': '#d97706',

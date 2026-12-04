@@ -55,11 +55,11 @@ Each person can also carry their own **Job search instructions** (Settings ⚙, 
 
 | Tool | Purpose |
 |---|---|
-| `add_jobs` | Add new opportunities for one person (bulk); URLs that person already tracks are skipped, and so are titles they already marked Not Moving Forward at the same company (reposts) unless `include_previously_rejected` is set |
+| `add_jobs` | Add new opportunities for one person (bulk); URLs that person already tracks are skipped, and so are titles they already marked Not Interested or Not Moving Forward at the same company (reposts) unless `include_previously_rejected` is set |
 | `list_jobs` | List/filter by person, status (one or an array), company, text search, or date |
 | `get_job` | Fetch one job by id or URL |
 | `update_job` | Change status, rejection reason / missing skills, notes (replace or append), salary, etc. |
-| `delete_job` | Remove an entry (prefer status "Not Moving Forward") |
+| `delete_job` | Remove an entry (prefer status "Not Interested" or "Not Moving Forward") |
 | `get_summary` | Counts by status + latest find date (optionally per person) |
 | `list_companies` | Every company with tracked jobs or saved info, incl. profile fields and the given person's favorite / not-interested flags |
 | `add_company` | Add a company before any of its jobs are tracked, optionally with profile fields |
@@ -80,9 +80,10 @@ Each person can also carry their own **Job search instructions** (Settings ⚙, 
 
 Tools that need a person (`add_jobs`, `configure_document_generation`, …) take a `person` argument — the person's name. It can be omitted while only one person is tracked. Job posting URLs are unique **per person**, so two people can track the same posting independently; URL-based lookups accept `person` to disambiguate.
 
-Statuses: `new`, `Interested`, `Applied`, `No Response`, `Interviewing`, `Offer`, `Accepted`, `Declined Offer`, `Rejected`, `Withdrew`, `Not Moving Forward`, `No Longer Available`, `Duplicate`.
+Statuses: `new`, `Interested`, `Not Interested`, `Applied`, `No Response`, `Interviewing`, `Offer`, `Accepted`, `Declined Offer`, `Rejected`, `Withdrew`, `Not Moving Forward`, `No Longer Available`, `Duplicate`.
 
-- `Not Moving Forward` — **you** passed on the job (takes a rejection reason, below).
+- `Not Interested` — **you** passed on the job, no particular reason needed. Listed right below `Interested` in the status drop-downs.
+- `Not Moving Forward` — **you** passed on the job for a specific reason (takes a rejection reason, below). Older callers that send `Not Moving Forward` with the reason `Not Interested` get the `Not Interested` status instead.
 - `Rejected` — the **employer** turned you down.
 - `Withdrew` — you dropped out after applying or interviewing.
 - `No Response` — an application that has gone quiet. Each job records when its status last changed (`status_changed_at`); an `Applied` job with no change for 21 days shows a one-click "mark No Response?" nudge under its status.
@@ -90,9 +91,9 @@ Statuses: `new`, `Interested`, `Applied`, `No Response`, `Interviewing`, `Offer`
 - `No Longer Available` — the posting closed or was filled.
 - `Duplicate` — another copy of a job already tracked (e.g. a second URL for the same req). Duplicates are hidden from the job list unless you pick `Duplicate` in the status filter, and are kept rather than deleted so a daily search never re-adds that URL.
 
-The closed-out statuses (`Declined Offer`, `Rejected`, `Withdrew`, `Not Moving Forward`, `No Longer Available`, `Duplicate`) get no summary tile but stay in the status filter.
+The closed-out statuses (`Not Interested`, `Declined Offer`, `Rejected`, `Withdrew`, `Not Moving Forward`, `No Longer Available`, `Duplicate`) get no summary tile but stay in the status filter.
 
-`Not Moving Forward` takes a **rejection reason** (`Not Interested`, `Not Qualified`, `Over Qualified`, `Low Salary`, `Missing Benefits`, `Not Full-Time / Contract`, `Not Remote`, `Location Restricted` — remote but not open to your state/time zone, `Location / Commute`, `Too Much Travel`, `Not Interested in Company`, `Already Applied / Cooldown`, `Not a Job Posting` — a careers portal, program page, or search results rather than one opening, or free text). Reasons are matched case-insensitively, and the retired `Not Interested in Location` is accepted as `Location / Commute`. The "Other" text box suggests the free-text reasons already used, so the same idea gets the same words. A `Not Qualified` reason adds a third prompt for the **missing skills** — a comma-delimited list of what the posting wanted that the candidate lacks (`missing_skills`; e.g. `Kubernetes, Go`). The UI suggests every skill previously entered, and the list is cleared automatically if the status or reason changes to anything else.
+`Not Moving Forward` takes a **rejection reason** (`Not Qualified`, `Over Qualified`, `Low Salary`, `Missing Benefits`, `Not Full-Time / Contract`, `Not Remote`, `Location Restricted` — remote but not open to your state/time zone, `Location / Commute`, `Too Much Travel`, `Not Interested in Company`, `Already Applied / Cooldown`, `Not a Job Posting` — a careers portal, program page, or search results rather than one opening, or free text). Reasons are matched case-insensitively, and the retired `Not Interested in Location` is accepted as `Location / Commute`. The "Other" text box suggests the free-text reasons already used, so the same idea gets the same words. A `Not Qualified` reason adds a third prompt for the **missing skills** — a comma-delimited list of what the posting wanted that the candidate lacks (`missing_skills`; e.g. `Kubernetes, Go`). The UI suggests every skill previously entered, and the list is cleared automatically if the status or reason changes to anything else.
 
 `Applied` prompts for two optional **application details**: the **proposed salary** (`proposed_salary` — the minimum annual salary you specified in the application, if it asked) and **application notes** (`application_notes` — anything about the application process worth remembering later in an interview). In the UI the prompt opens under the status right after the change and collapses to a one-line summary when you click Done; click the summary (or edit the job) to change them later. Unlike the rejection reason, these are **kept** when the status moves on to `Interviewing`, `Offer`, or anything else — that's when they're most useful — and they can be set or cleared through `update_job` at any time.
 
@@ -154,7 +155,7 @@ JobTracker can compose an email digest of every job currently in `Interested` st
 
 - **✅ I applied** — marks the job `Applied`.
 - **👍 Still interested** — notes the confirmation on the job.
-- **👎 Not interested** — opens a small form asking why (the standard rejection reasons plus free text), then marks the job `Not Moving Forward` with that reason.
+- **👎 Not interested** — opens a small form asking why ("just not interested", the standard rejection reasons, or free text), then marks the job `Not Interested`, or `Not Moving Forward` with the chosen reason.
 
 Feedback links carry a per-job unguessable token and are served by the web server (`/respond/<token>/…`), so clicking them updates the tracker directly — no login needed. The email also explains how to reply by email instead, referencing each job's `#id` (e.g. "Job #12: applied"), for candidates who can't reach the tracker's URL; apply those answers yourself or let Claude do it via `update_job`.
 

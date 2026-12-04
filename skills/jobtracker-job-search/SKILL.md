@@ -28,20 +28,20 @@ This skill is the engine. A **person skill** (e.g. `ian-job-search`, `gabe-job-s
 
 ## Step 0 — Learn from the tracker (before searching)
 
-Call `list_jobs` with a `status` filter array containing `interested`, `applied`, `Not Moving Forward` (large limit, e.g. 200) and `list_companies` for the person and review both.
+Call `list_jobs` with a `status` filter array containing `interested`, `applied`, `Not Interested`, `Not Moving Forward` (large limit, e.g. 200) and `list_companies` for the person and review both.
 
 **Large outputs:** when a person has 100+ tracked jobs, `list_jobs` output can exceed the tool-result limit and get written to a file instead (the error message gives the path). Don't retry with a smaller limit and lose data — read and filter the persisted JSON from the shell (`find /sessions/*/mnt -iname "*list_jobs*"`, then `python3`/`jq`) to pull out only what you need: status counts, the Interested/Applied/Interviewing/Offer rows, a sample of Not Moving Forward reasons, and the not-interested company list.
 
 From the data:
 - **Positive signal:** jobs marked Interested / Applied / Interviewing / Offer show which companies, titles, categories, and levels the person actually responds to. Bias today's queries and ranking toward more of that.
-- **Negative signal:** jobs marked Not Moving Forward — the candidate passed on them. Read the `rejection_reason` field, not just the company name. Repeated reasons (e.g. "Not Qualified" on a certain role type, "Not Remote" on roles that looked remote, "Location Restricted" on remote roles limited to certain states or time zones, "Not Full-Time / Contract", "Too Much Travel", "Not a Job Posting") tell you what to filter out before spending search budget on it.
+- **Negative signal:** jobs marked Not Interested or Not Moving Forward — the candidate passed on them. Not Interested carries no reason; for Not Moving Forward, read the `rejection_reason` field, not just the company name. Repeated reasons (e.g. "Not Qualified" on a certain role type, "Not Remote" on roles that looked remote, "Location Restricted" on remote roles limited to certain states or time zones, "Not Full-Time / Contract", "Too Much Travel", "Not a Job Posting") tell you what to filter out before spending search budget on it.
 - **Employer signal:** jobs marked Rejected (the employer passed) or No Response (the application went quiet) say something about how competitive the candidate is for that kind of role — weigh them, but they are not the candidate's preference the way Not Moving Forward is.
 - **Duplicate jobs:** ignore them as a signal either way — they're second copies of jobs already tracked. Their URLs still count as tracked.
 - **`not_interested: true` companies:** never search for, verify, or add jobs from these, even if a posting looks like a perfect fit. (Both company flags are per person — `list_companies` reports the flags of the `person` you pass, so always pass it.)
 - **`favorite: true` companies:** give their careers pages an extra look, even outside the category priorities.
 - **`job_boards`:** each company's list of the sites that list its openings, filtered to that company. Start a company's search from these instead of rediscovering them.
 - **Dedupe lists:** build a list of already-tracked company names, and already-tracked URLs for any company you'll search deeply. `add_jobs` skips exact URL duplicates automatically, so this is about not wasting search effort re-finding the same req, not correctness.
-- **Previously rejected titles:** build a list of company + job title pairs the person has marked Not Moving Forward (whatever the `rejection_reason`). The same role is often reposted under a new URL; treat a posting with the same title at the same company as a duplicate and drop it, rather than resurfacing it. `add_jobs` also skips these server-side (ignoring case and punctuation) and lists them in `skipped_previously_rejected`, but filtering during search saves the verification effort. A genuinely different title at that company is fine.
+- **Previously rejected titles:** build a list of company + job title pairs the person has marked Not Interested or Not Moving Forward (whatever the `rejection_reason`). The same role is often reposted under a new URL; treat a posting with the same title at the same company as a duplicate and drop it, rather than resurfacing it. `add_jobs` also skips these server-side (ignoring case and punctuation) and lists them in `skipped_previously_rejected`, but filtering during search saves the verification effort. A genuinely different title at that company is fine.
 
 ## Step 1 — Search and verify
 

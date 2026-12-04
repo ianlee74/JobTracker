@@ -68,6 +68,7 @@ function reasonForm(res, job) {
     ${jobLine(job)}
     <h1>Not interested — got it. Why?</h1>
     <form method="post">
+      <label><input type="radio" name="reason" value="Not Interested"> Just not interested (no particular reason)</label>
       ${options}
       <label><input type="radio" name="reason" value="Other" checked> Other / more detail below</label>
       <label>Anything else worth noting? (optional)
@@ -75,7 +76,7 @@ function reasonForm(res, job) {
       </label>
       <button type="submit">Submit</button>
     </form>
-    <p class="muted">This marks the job "Not Moving Forward" in the tracker with your reason.</p>`);
+    <p class="muted">This marks the job "Not Moving Forward" in the tracker with your reason, or "Not Interested" if there's no particular one.</p>`);
 }
 
 // Handles /respond/<token>/<action>; returns false when the URL isn't a
@@ -121,8 +122,13 @@ export async function handleRespond(req, res, url) {
       reasonForm(res, job);
       return true;
     }
-    const preset = REJECTION_REASONS.includes(body.reason) ? body.reason : 'Other';
     const details = String(body.details || '').trim().slice(0, 2000);
+    if (body.reason === 'Not Interested') {
+      record(job, { status: 'Not Interested' }, `candidate not interested${details ? ` (${details})` : ''}`);
+      page(res, 200, 'Response recorded', `${jobLine(job)}<div class="big">👌</div><h1>Got it — not interested</h1><p>The job is now marked <strong>Not Interested</strong>.</p>`);
+      return true;
+    }
+    const preset = REJECTION_REASONS.includes(body.reason) ? body.reason : 'Other';
     // A free-text reason replaces the "Other" placeholder; details on a preset
     // reason go into the note instead.
     const reason = preset === 'Other' && details ? details : preset;

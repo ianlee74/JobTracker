@@ -18,7 +18,7 @@ const server = new McpServer({
 const statusEnum = z.enum(STATUSES);
 
 // What each non-obvious status means, so the model picks the right one.
-const STATUS_GUIDE = '"Not Moving Forward" = the candidate passed on the job (give a rejection_reason); "Rejected" = the employer turned the candidate down; "Withdrew" = the candidate dropped out after applying; "No Response" = an application that has gone quiet; "Accepted" / "Declined Offer" close out an "Offer"; "No Longer Available" = the posting closed or was filled; "Duplicate" = another copy of a job already tracked (a second URL for the same req) — kept so the URL is never re-added.';
+const STATUS_GUIDE = '"Not Interested" = the candidate passed on the job with no particular reason; "Not Moving Forward" = the candidate passed on the job for a specific reason (give a rejection_reason); "Rejected" = the employer turned the candidate down; "Withdrew" = the candidate dropped out after applying; "No Response" = an application that has gone quiet; "Accepted" / "Declined Offer" close out an "Offer"; "No Longer Available" = the posting closed or was filled; "Duplicate" = another copy of a job already tracked (a second URL for the same req) — kept so the URL is never re-added.';
 
 const personArg = z.string().optional().describe('Person the jobs belong to — their name (or numeric id). Optional while only one person is tracked; see list_people.');
 
