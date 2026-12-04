@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { STATUSES, APPLIED_STATUSES, LEVELS, REJECTION_REASONS, CUSTOM_REASONS_LIST_ID, parseSkills, parseNames } from './constants.js';
+import { STATUSES, SORTED_STATUSES, APPLIED_STATUSES, LEVELS, REJECTION_REASONS, CUSTOM_REASONS_LIST_ID, parseSkills, parseNames } from './constants.js';
 import { uploadPosting, researchJob } from './api.js';
 import SkillsPicker from './SkillsPicker.jsx';
 
@@ -353,7 +353,7 @@ export function JobForm({ jobs, job, companies = [], knownSkills = [], personId,
         <label>
           Status
           <select value={form.status} onChange={set('status')}>
-            {STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
+            {SORTED_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
         </label>
         <div className="salary-listed-cell">

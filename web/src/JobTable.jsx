@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { STATUSES, STATUS_COLORS, LEVELS, REJECTION_REASONS, STALE_APPLIED_DAYS, CUSTOM_REASONS_LIST_ID, formatSalaryRange, formatDollars, jobHref, parseSkills } from './constants.js';
+import { STATUSES, SORTED_STATUSES, STATUS_COLORS, LEVELS, REJECTION_REASONS, STALE_APPLIED_DAYS, CUSTOM_REASONS_LIST_ID, formatSalaryRange, formatDollars, jobHref, parseSkills } from './constants.js';
 import { documentUrl } from './api.js';
 import SkillsPicker from './SkillsPicker.jsx';
 
@@ -612,7 +612,7 @@ function JobRow({ job, wide, isAdmin, knownSkills, referrals, promptOpen, onUpda
           value={job.status}
           onChange={e => onUpdate(job.id, { status: e.target.value })}
         >
-          {STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
+          {SORTED_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
         </select>
         {staleApplied && (
           <button
