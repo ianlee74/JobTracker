@@ -899,7 +899,6 @@ tr:hover .referral-summary.referral-empty, .referral-summary.referral-empty:focu
 .doc-menu .doc-menu-item:hover { background: var(--bg); text-decoration: none; }
 .doc-menu .doc-menu-danger { color: #dc2626; }
 
-.settings-form { max-width: 560px; }
 .settings-hint {
   display: block;
   font-size: 12px;
