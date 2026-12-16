@@ -141,6 +141,9 @@ function Detail({ job, actions }) {
       <div><Icon name="tag" /><dt>Category</dt><dd>{job.category || '—'}</dd></div>
       <div><Icon name="Interviewing" /><dt>Found</dt><dd title={job.date_found}>{formatWhen(job.date_found) || job.date_found}</dd></div>
     </dl>
+    {posting && <a className="posting-cta" href={posting} target="_blank" rel="noopener noreferrer"
+      title="Open the original job posting to read the full description or apply">
+      <Icon name="link" />View job posting &amp; apply ↗</a>}
     <div className="detail-tabs">
       {['Overview', 'Documents', 'Interviews'].map(name => <button key={name} aria-pressed={name === tab} onClick={() => setTab(name)}>
         {name}{name === 'Documents' && (actions.generatingIds.has(job.id) ? ' …' : job.doc_kinds ? ' •' : '')}
