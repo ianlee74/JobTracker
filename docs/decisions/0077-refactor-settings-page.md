@@ -19,8 +19,7 @@ subtitle, no-person/loading/load-error states, sticky Save/Discard bar with an "
   leaves the page before reloading so the browser doesn't prompt a second time.
 - Users stays a modal with its rail button; no URL/router for the page (refresh lands on Jobs); no
   Appearance controls (#78, which should merge after this).
-- Known gaps left: "＋ Add person…" drops unsaved edits without asking (spec puts no guard there); the
-  "Settings ⚙" text in `server/email.js` and the Add person hint was kept (server and that form out of
-  scope); git records the rename as delete + add, and history wasn't rewritten to fix it.
+- Known gaps: "＋ Add person…" drops unsaved edits unasked (no guard in spec); "Settings ⚙" text kept in
+  `server/email.js` and the Add person hint (out of scope); git shows the rename as delete + add.
 
 **Verification:** build clean, `npm test` 150/150, no UI tests (no harness); manual browser checks not yet run.
