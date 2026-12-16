@@ -867,6 +867,8 @@ export default function App() {
                 className="clear-btn signout-btn"
                 onClick={async () => {
                   if (!confirmLeaveSettings()) return;
+                  // Unmount Settings first so its beforeunload prompt doesn't ask again on reload.
+                  if (view === 'settings') { setSettingsDirty(false); showView('jobs'); }
                   try { await signOut(); } finally { window.location.reload(); }
                 }}
                 title="Sign out"
