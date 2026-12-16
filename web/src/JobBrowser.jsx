@@ -5,7 +5,8 @@ import JobTable, {
   RejectionReason, StatusPicker, UploadDocButton,
 } from './JobTable.jsx';
 import {
-  APPLIED_STATUSES, LEVELS, STALE_APPLIED_DAYS, STATUS_COLORS, formatSalaryRange, formatWhen, jobHref,
+  APPLIED_STATUSES, LEVELS, STALE_APPLIED_DAYS, STATUS_COLORS, addedTitle, formatSalaryRange, formatShortDate, formatWhen,
+  isRecentlyAdded, jobHref,
 } from './constants.js';
 import { fetchJobInterviews } from './api.js';
 import Icon from './Icon.jsx';
@@ -160,6 +161,9 @@ export default function JobBrowser(props) {
   const { jobs, sort, onSort, selectedId, detailOpen, onSelect, filters, total, digest, loading } = props;
   const [table, setTable] = useState(false);
   const current = jobs.find(job => job.id === selectedId) || jobs[0];
+  // Read once per render; the 30s auto-refresh re-renders, so a "Just added"
+  // badge clears within ~30s of its job turning 24 hours old.
+  const now = Date.now();
   const list = useRef(null);
   useEffect(() => {
     const selected = list.current?.querySelector('[aria-current=true]');
@@ -199,7 +203,11 @@ export default function JobBrowser(props) {
             <span className="job-copy"><strong>{job.title}</strong>
               <span>{props.favoriteCompanies.has(job.company) && '★ '}{job.company}{salary && ' · ' + salary}</span>
             </span>
-            <span className="job-stage"><i style={{ background: STATUS_COLORS[job.status] }} />{job.status === 'new' ? 'New' : job.status}</span>
+            <span className="job-side">
+              <span className="job-stage"><i style={{ background: STATUS_COLORS[job.status] }} />{job.status === 'new' ? 'New' : job.status}</span>
+              {job.date_found && <time className="job-found" dateTime={job.date_found} title={'Found ' + job.date_found}>{formatShortDate(job.date_found)}</time>}
+              {isRecentlyAdded(job, now) && <span className="just-added" title={addedTitle(job)}>Just added</span>}
+            </span>
           </button>;
         })}
       </div>

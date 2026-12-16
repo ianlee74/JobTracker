@@ -115,6 +115,37 @@ export function formatWhen(value) {
   return `${day} · ${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
 }
 
+// A job's date_found ("2026-12-14", or an ISO string starting with one) as
+// "Dec 14", or "Dec 14, 2025" outside the current year. Parsed as a local date
+// (like formatWhen) so there's no off-by-one from UTC. '' when empty; the input
+// unchanged when it can't be parsed.
+export function formatShortDate(value) {
+  if (!value) return '';
+  const m = String(value).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return String(value);
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  if (Number.isNaN(d.getTime())) return String(value);
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) });
+}
+
+// Jobs inserted less than this long ago get the "Just added" badge.
+export const RECENT_JOB_HOURS = 24;
+
+// Whether the job was inserted (created_at, a UTC ISO timestamp) less than
+// RECENT_JOB_HOURS ago. A created_at in the future (clock skew) counts as
+// recent; a missing or unparseable one doesn't.
+export function isRecentlyAdded(job, now = Date.now()) {
+  const created = Date.parse(job?.created_at ?? '');
+  if (Number.isNaN(created)) return false;
+  return now - created < RECENT_JOB_HOURS * 3600 * 1000;
+}
+
+// Tooltip for the "Just added" badge: "Added Dec 16, 9:05 AM" in local time.
+export function addedTitle(job) {
+  return 'Added ' + new Date(job.created_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
 export const STATUS_COLORS = {
   'new': '#acbdd4',
   'Interested': '#b599ff',

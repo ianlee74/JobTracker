@@ -12,6 +12,14 @@
   --title-font: 'Century Gothic', 'Avenir Next', sans-serif;
   --body-font: 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
   --body-weight: 370;
+  --recent: #ffd166;
+}
+
+/* "Just added" badge for jobs inserted in the last 24 hours (split and table views). */
+.just-added {
+  display: inline-block; padding: 1px 8px; border-radius: 999px;
+  background: var(--recent); color: #10223a;
+  font-size: 12px; font-weight: 600; line-height: 1.5; white-space: nowrap;
 }
 
 * { box-sizing: border-box; }
@@ -393,6 +401,7 @@ tr.note-row td { padding-top: 0; height: 1px; }
 tbody tr.main-row:nth-last-child(2) td { border-bottom: none; }
 
 .cell-date { white-space: nowrap; }
+.cell-date .just-added { display: inline-block; margin-top: 4px; }
 .cell-id { color: var(--text-muted); font-variant-numeric: tabular-nums; }
 
 .cell-title a {
