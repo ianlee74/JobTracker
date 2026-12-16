@@ -1,3 +1,4 @@
+import CompanyMark from './CompanyMark.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { STATUSES, STATUS_COLORS, LEVELS, REJECTION_REASONS, STALE_APPLIED_DAYS, CUSTOM_REASONS_LIST_ID, formatSalaryRange, formatDollars, jobHref, parseSkills } from './constants.js';
 import { documentUrl } from './api.js';
@@ -5,7 +6,7 @@ import SkillsPicker from './SkillsPicker.jsx';
 
 // Autosaving textarea bound to one of a job's note fields: `note` (the
 // admin's) or `user_note` (the candidate's own).
-function NoteInput({ job, field = 'note', placeholder = 'Add a note...', onUpdate }) {
+export function NoteInput({ job, field = 'note', placeholder = 'Add a note...', onUpdate }) {
   const [value, setValue] = useState(job[field] || '');
   const timer = useRef(null);
   const latest = useRef(value);
@@ -43,7 +44,7 @@ function NoteInput({ job, field = 'note', placeholder = 'Add a note...', onUpdat
   return (
     <textarea
       ref={box}
-      className="note-input"
+      className="note-input" aria-label={field === "note" ? "Notes" : "Candidate notes"}
       placeholder={placeholder}
       value={value}
       onChange={handleChange}
@@ -53,7 +54,7 @@ function NoteInput({ job, field = 'note', placeholder = 'Add a note...', onUpdat
 }
 
 // The other party's note, shown but not editable (empty renders a dash).
-function ReadOnlyNote({ text }) {
+export function ReadOnlyNote({ text }) {
   return text
     ? <div className="note-readonly">{text}</div>
     : <div className="note-readonly note-empty">—</div>;
@@ -115,7 +116,7 @@ function MissingSkillsInput({ job, knownSkills, onUpdate, onDone }) {
 // "Not Qualified" adds a third prompt for the missing skills. onDone fires
 // once a reason is fully chosen (preset picked, or the custom text / missing
 // skills committed) so a filtered view can stop holding the row on screen.
-function RejectionReason({ job, knownSkills, onUpdate, onDone }) {
+export function RejectionReason({ job, knownSkills, onUpdate, onDone }) {
   const stored = job.rejection_reason || '';
   const isPreset = stored !== 'Other' && REJECTION_REASONS.includes(stored);
   const selectValue = !stored ? '' : isPreset ? stored : 'Other';
@@ -189,7 +190,7 @@ function RejectionReason({ job, knownSkills, onUpdate, onDone }) {
 // compact summary is shown and clicking it opens the editor. Both fields
 // autosave; Done closes the editor and fires onDone so a filtered view can
 // stop holding the row on screen.
-function AppliedDetails({ job, prompt, onUpdate, onDone }) {
+export function AppliedDetails({ job, prompt, onUpdate, onDone }) {
   const storedSalary = job.proposed_salary == null ? '' : String(job.proposed_salary);
   const storedNotes = job.application_notes || '';
   const [open, setOpen] = useState(prompt);
@@ -293,7 +294,7 @@ function AppliedDetails({ job, prompt, onUpdate, onDone }) {
 // empty); clicking opens a text box whose drop-down lists everyone who has
 // referred the candidate to this company's jobs before. A new name is saved
 // and remembered for the company. Saves on Enter or blur; Escape cancels.
-function ReferredBy({ job, referrals, onUpdate }) {
+export function ReferredBy({ job, referrals, onUpdate }) {
   const stored = job.referred_by || '';
   const [open, setOpen] = useState(false);
   const [text, setText] = useState(stored);
@@ -353,7 +354,7 @@ function ReferredBy({ job, referrals, onUpdate }) {
 }
 
 const DOC_LABELS = { resume: 'Resume', cover_letter: 'Cover letter' };
-const DOC_KINDS = ['resume', 'cover_letter'];
+export const DOC_KINDS = ['resume', 'cover_letter'];
 const DOC_ACCEPT = '.docx,.pdf,.md,.txt,.html';
 
 // A small popup menu anchored to a button. Returns the menu's position
@@ -467,7 +468,7 @@ function DocMenu({ job, kind, onUpload, onDelete }) {
 // having Claude generate it. Opens a menu with one entry per document kind;
 // a kind the job already has is offered as a replacement, so this is also a
 // second route to "Upload replacement…" in that document's menu.
-function UploadDocButton({ job, docKinds, disabled, onUpload }) {
+export function UploadDocButton({ label, job, docKinds, disabled, onUpload }) {
   const wrapRef = useRef(null);
   const inputs = useRef({});
   const { menuPos, open, toggle, close: closeMenu } = usePopupMenu(wrapRef);
@@ -481,7 +482,7 @@ function UploadDocButton({ job, docKinds, disabled, onUpload }) {
         disabled={disabled}
         onClick={toggle}
       >
-        📎
+        {label || '📎'}
       </button>
       {open && (
         <div className="doc-menu" style={menuPos}>
@@ -520,7 +521,7 @@ function UploadDocButton({ job, docKinds, disabled, onUpload }) {
 }
 
 // A menu per generated document once any exist for a job.
-function DocLinks({ job, onUpload, onDelete }) {
+export function DocLinks({ job, onUpload, onDelete }) {
   const kinds = (job.doc_kinds || '').split(',').filter(Boolean)
     .sort((a, b) => DOC_KINDS.indexOf(a) - DOC_KINDS.indexOf(b));
   if (!kinds.length) return null;
@@ -549,7 +550,7 @@ function useWideLayout() {
 
 const WIDE_LAYOUT_QUERY = '(min-width: 1100px)';
 
-function JobRow({ job, wide, isAdmin, knownSkills, referrals, promptOpen, onUpdate, onPromptDone, onStatusFocus, onStatusBlur, onDelete, onEdit, onOpenCompany, onOpenInterviews, onGenerate, onUploadDocument, onDeleteDocuments, generating, companyNotInterested, companyFavorite }) {
+export function StatusPicker({ job, onUpdate, onStatusFocus, onStatusBlur }) {
   // The status picked in the drop-down until its save comes back. Arrow keys
   // save every status they pass through; without this, an earlier save's
   // response would snap the drop-down back mid-way.
@@ -558,6 +559,26 @@ function JobRow({ job, wide, isAdmin, knownSkills, referrals, promptOpen, onUpda
     if (pendingStatus === job.status) setPendingStatus(null);
   }, [job.status, pendingStatus]);
   const color = STATUS_COLORS[job.status] || '#6b7280';
+  return (
+    <select
+      className="status-select" aria-label="Job status"
+      style={{ borderColor: color, color }}
+      value={pendingStatus ?? job.status}
+      onChange={e => {
+        setPendingStatus(e.target.value);
+        onUpdate(job.id, { status: e.target.value }).then(saved => {
+          if (!saved) setPendingStatus(null);
+        });
+      }}
+      onFocus={() => onStatusFocus(job.id)}
+      onBlur={() => onStatusBlur(job.id)}
+    >
+      {STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
+    </select>
+  );
+}
+
+function JobRow({ job, logo, wide, isAdmin, knownSkills, referrals, promptOpen, onUpdate, onPromptDone, onStatusFocus, onStatusBlur, onDelete, onEdit, onOpenCompany, onOpenInterviews, onGenerate, onUploadDocument, onDeleteDocuments, generating, companyNotInterested, companyFavorite }) {
   const showApplied = job.status === 'Applied' || job.proposed_salary != null || Boolean(job.application_notes);
   // The Interviews page is offered while interviewing, and stays reachable
   // afterwards (Offer, Not Moving Forward, …) once interviews were recorded.
@@ -584,6 +605,7 @@ function JobRow({ job, wide, isAdmin, knownSkills, referrals, promptOpen, onUpda
         <DocLinks job={job} onUpload={onUploadDocument} onDelete={onDeleteDocuments} />
       </td>
       <td>
+        <CompanyMark name={job.company} logo={logo} />
         <button className="company-link" onClick={() => onOpenCompany(job.company)} title="Open company page">
           {job.company}
         </button>
@@ -613,19 +635,7 @@ function JobRow({ job, wide, isAdmin, knownSkills, referrals, promptOpen, onUpda
         {salaryFlagged && <span className="flag-badge" title="Salary not disclosed / inferred">?</span>}
       </td>
       <td>
-        <select
-          className="status-select"
-          style={{ borderColor: color, color }}
-          value={pendingStatus ?? job.status}
-          onChange={e => {
-            setPendingStatus(e.target.value);
-            onUpdate(job.id, { status: e.target.value });
-          }}
-          onFocus={() => onStatusFocus(job.id)}
-          onBlur={() => onStatusBlur(job.id)}
-        >
-          {STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
-        </select>
+        <StatusPicker job={job} onUpdate={onUpdate} onStatusFocus={onStatusFocus} onStatusBlur={onStatusBlur} />
         {staleApplied && (
           <button
             type="button"
@@ -743,7 +753,7 @@ function SortableHeader({ label, sortKey, sort, onSort, width }) {
 // prompt (rejection reason, application details) hasn't been completed yet.
 // companyReferrals: company name -> names of past referrers, for the
 // Referred-by drop-down.
-export default function JobTable({ jobs, sort, onSort, knownSkills = [], promptIds = new Set(), onUpdate, onPromptDone, onStatusFocus = () => {}, onStatusBlur = () => {}, onDelete, onEdit, onOpenCompany, onOpenInterviews, onGenerate, onUploadDocument, onDeleteDocuments, generatingIds, flaggedCompanies, favoriteCompanies, companyReferrals = new Map(), isAdmin = true }) {
+export default function JobTable({ jobs, logos, sort, onSort, knownSkills = [], promptIds = new Set(), onUpdate, onPromptDone, onStatusFocus = () => {}, onStatusBlur = () => {}, onDelete, onEdit, onOpenCompany, onOpenInterviews, onGenerate, onUploadDocument, onDeleteDocuments, generatingIds, flaggedCompanies, favoriteCompanies, companyReferrals = new Map(), isAdmin = true }) {
   const wide = useWideLayout();
   if (!jobs.length) {
     return <div className="empty-state">No jobs match the current filters.</div>;
@@ -770,6 +780,7 @@ export default function JobTable({ jobs, sort, onSort, knownSkills = [], promptI
             <JobRow
               key={job.id}
               job={job}
+              logo={logos?.get(job.company)}
               wide={wide}
               isAdmin={isAdmin}
               knownSkills={knownSkills}

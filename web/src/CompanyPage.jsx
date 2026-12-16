@@ -1,3 +1,4 @@
+import CompanyMark from './CompanyMark.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { COMPANY_TYPES, EMPLOYEE_COUNTS, STATUS_COLORS, formatSalaryRange, jobBoardLabel, jobHref, parseJobBoards, parseNames, parseQuestions, tickerHref } from './constants.js';
 import { researchCompany } from './api.js';
@@ -10,6 +11,8 @@ function ProposedField({ label, proposed, current }) {
   return (
     <div className="research-field">
       <span className="research-field-label">{label}</span>
+      {label === 'Logo URL' && proposed && <img width="36" height="36" alt="Proposed logo" referrerPolicy="no-referrer"
+        style={{ objectFit: 'contain', background: 'white', borderRadius: 6 }} src={proposed} />}
       <span className={changed ? 'research-field-new' : ''}>{proposed || <em>not found</em>}</span>
       {changed && current && <span className="research-field-old">was: {current}</span>}
     </div>
@@ -18,7 +21,7 @@ function ProposedField({ label, proposed, current }) {
 
 // The fields research proposes a value for; Apply copies the non-blank ones
 // onto the company (mirrors RESEARCHED_FIELDS in server/research.js).
-const RESEARCHED_FIELDS = ['website', 'company_type', 'employee_count', 'ticker', 'gross_revenue'];
+const RESEARCHED_FIELDS = ['website', 'logo_url', 'company_type', 'employee_count', 'ticker', 'gross_revenue'];
 
 // Merges proposed interview questions into the existing list (one per line),
 // skipping duplicates case-insensitively.
@@ -111,6 +114,7 @@ function ResearchPreview({ research, onApply, onDiscard }) {
       </div>
       <div className="research-fields">
         <ProposedField label="Website" proposed={research.website} current={research.current.website} />
+        <ProposedField label="Logo URL" proposed={research.logo_url} current={research.current.logo_url} />
         <ProposedField label="Company Type" proposed={research.company_type} current={research.current.company_type} />
         <ProposedField label="Employee Count" proposed={research.employee_count} current={research.current.employee_count} />
         <ProposedField label="Ticker Symbol" proposed={research.ticker} current={research.current.ticker} />
@@ -197,6 +201,10 @@ export default function CompanyPage({ company, jobs, contacts = [], personName, 
     setResearch(null);
     setResearchError(null);
   }, [company.name]);
+
+  useEffect(() => {
+    if (document.activeElement?.name !== 'companyWebsite') setWebsite(company.website || '');
+  }, [company.website]);
 
   // The server normalizes the ticker ("nasdaq: msft" → "MSFT"); show what it
   // kept once the save comes back, unless the field is being edited.
@@ -296,6 +304,7 @@ export default function CompanyPage({ company, jobs, contacts = [], personName, 
             >
               {company.favorite ? '★' : '☆'}
             </button>
+            <CompanyMark name={company.name} logo={company.logo_url} />
             {company.name}
           </h2>
           <div className="company-header-actions">
@@ -355,11 +364,19 @@ export default function CompanyPage({ company, jobs, contacts = [], personName, 
             <label>
               Website
               <input
-                value={website}
+                name="companyWebsite" value={website}
                 onChange={e => setWebsite(e.target.value)}
                 onBlur={() => { if (website !== (company.website || '')) onSave({ website }); }}
                 placeholder="https://..."
               />
+            </label>
+            <label>
+              Logo URL
+              <input key={company.name + company.logo_url} type="url" defaultValue={company.logo_url || ''}
+                placeholder="https://…" onBlur={e => {
+                  const logo_url = e.target.value.trim();
+                  if (logo_url !== (company.logo_url || '')) onSave({ logo_url });
+                }} />
             </label>
             <JobBoards company={company} onSave={onSave} editable />
             <div className="company-fields-row">

@@ -53,7 +53,7 @@ function SignInScreen({ clientId, onSignedIn }) {
   return (
     <div className="signin-screen">
       <div className="signin-card">
-        <h1>Job Search Tracker</h1>
+        <h1 className="brand"><img src="/hound.png" alt="" />JobTracker</h1>
         <p className="signin-sub">Sign in to see your jobs.</p>
         <div ref={buttonRef} className="signin-button" />
         {error && <div className="error-banner">{error}</div>}

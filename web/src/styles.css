@@ -1,23 +1,14 @@
 :root {
-  --bg: #f7f8fa;
-  --card: #ffffff;
-  --border: #e5e7eb;
-  --text: #111827;
-  --text-muted: #6b7280;
-  --accent: #2563eb;
-  --thead-bg: #fafbfc;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #111418;
-    --card: #1b1f26;
-    --border: #2e3440;
-    --text: #e5e7eb;
-    --text-muted: #9ca3af;
-    --accent: #60a5fa;
-    --thead-bg: #171b21;
-  }
+  color-scheme: dark;
+  --bg: #060e1e;
+  --card: #0e1a30;
+  --border: #364760;
+  --text: #f5f8ff;
+  --text-muted: #b3c2d9;
+  --accent: #69baff;
+  --thead-bg: #14223b;
+  --primary: #075cef;
+  --serif: 'Times New Roman', Georgia, serif;
 }
 
 * { box-sizing: border-box; }
@@ -29,20 +20,7 @@ body {
   color: var(--text);
 }
 
-.app { padding: 24px; }
-
-.header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  flex-wrap: wrap;
-  gap: 16px;
-  margin-bottom: 20px;
-}
-
 h1 { font-size: 22px; margin: 0 0 4px 0; }
-
-.subtitle { color: var(--text-muted); font-size: 13px; }
 
 .saved-flash {
   color: #16a34a;
@@ -62,29 +40,6 @@ h1 { font-size: 22px; margin: 0 0 4px 0; }
   font-size: 13px;
   margin-bottom: 14px;
 }
-
-.tiles {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: 18px;
-}
-
-.tile {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 10px 16px;
-  min-width: 90px;
-  text-align: center;
-  cursor: pointer;
-  font-family: inherit;
-}
-.tile:hover { border-color: var(--accent); }
-.tile.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-
-.tile-num { font-size: 20px; font-weight: 700; }
-.tile-label { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
 
 .controls {
   display: flex;
@@ -283,11 +238,6 @@ h1 { font-size: 22px; margin: 0 0 4px 0; }
 
 .person-form { max-width: 420px; }
 
-.header-right {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
 
 th.sortable { cursor: pointer; user-select: none; }
 th.sortable:hover { color: var(--text); }
@@ -296,7 +246,7 @@ th.sortable:hover { color: var(--text); }
   padding: 8px 14px;
   border-radius: 8px;
   border: none;
-  background: var(--accent);
+  background: var(--primary);
   color: white;
   font-size: 13px;
   font-weight: 600;
@@ -968,8 +918,8 @@ tr:hover .referral-summary.referral-empty, .referral-summary.referral-empty:focu
 }
 
 .signin-card {
-  background: #fff;
-  color: #1f2733;
+  background: var(--card);
+  color: var(--text);
   border: 1px solid var(--border, #ddd);
   border-radius: 12px;
   padding: 40px 48px;
@@ -977,7 +927,7 @@ tr:hover .referral-summary.referral-empty, .referral-summary.referral-empty:focu
   max-width: 380px;
 }
 
-.signin-card h1 { margin: 0 0 6px; font-size: 24px; }
+.signin-card h1 { justify-content: center; margin: 0 0 6px; font-size: 24px; }
 .signin-sub { color: var(--text-muted, #777); margin: 0 0 20px; }
 .signin-button { display: flex; justify-content: center; min-height: 44px; }
 .signin-card .error-banner { margin-top: 16px; }
@@ -1103,7 +1053,7 @@ tr:hover .referral-summary.referral-empty, .referral-summary.referral-empty:focu
 }
 .view-switch button + button { border-left: 1px solid var(--border); }
 .view-switch button:hover { color: var(--text); }
-.view-switch button.active { background: var(--accent); color: white; }
+.view-switch button.active { background: var(--primary); color: white; }
 
 /* Companies page: the browse table and the add-company form. */
 .companies-page { display: flex; flex-direction: column; }

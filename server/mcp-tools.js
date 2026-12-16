@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { listJobs, getJob, addJobs, updateJob, deleteJob, getStats, listCompanies, getCompany, addCompany, upsertCompany, addCompanyReferrals, addCompanyInterviewQuestions, addCompanyJobBoards, listPeople, getPerson, findPersonByName, onlyPerson, addPerson, updatePerson, listContacts, getContact, findContact, addContact, updateContact, listInterviews, getInterview, addInterview, updateInterview, deleteInterview, linkInterviewJob, unlinkInterviewJob, addInterviewAttendee, removeInterviewAttendee, addInterviewQuestions, updateInterviewQuestion, deleteInterviewQuestion, STATUSES, LEVELS, REJECTION_REASONS, COMPANY_TYPES, EMPLOYEE_COUNTS, INTERVIEW_TYPES } from './db.js';
 import { generateJobDocuments, documentsDir, hasApiCredentials } from './generate.js';
 import { composeInterestedEmail, defaultBaseUrl } from './email.js';
-import { researchCompany } from './research.js';
+import { researchCompany, findNewCompanyLogo } from './research.js';
 import { generateInterviewQuestions } from './interview.js';
 
 // Registers every JobTracker tool on a fresh McpServer. Shared between the
@@ -208,6 +208,7 @@ server.registerTool('delete_job', {
 // The profile fields shared by add_company and update_company.
 const COMPANY_PROFILE_SCHEMA = {
   website: z.string().optional().describe('Company website URL'),
+  logo_url: z.string().optional().describe('Verified public HTTPS company icon or logo image URL. Omit to use the website favicon. Empty string clears it.'),
   company_type: z.string().optional().describe(`Company type, ideally one of: ${COMPANY_TYPES.join(', ')} — or free text for anything else`),
   employee_count: z.string().optional().describe(`Employee count range, ideally one of: ${EMPLOYEE_COUNTS.join(', ')}`),
   ticker: z.string().optional().describe('Stock ticker symbol if the company is publicly traded (e.g. MSFT — no exchange prefix; stored upper-case). The UI links it to Fidelity\'s research page for that symbol. Empty string clears it.'),
@@ -222,7 +223,7 @@ const COMPANY_PROFILE_SCHEMA = {
 
 server.registerTool('list_companies', {
   title: 'List companies',
-  description: 'List every company with tracked jobs (plus any with saved info): website, company type, employee count, ticker symbol, gross revenue, note, interview questions (newline-delimited), job boards (newline-delimited URLs of the sites listing its openings, filtered to the company), referrals (comma-delimited names of everyone who has referred the candidate to this company\'s jobs), the given person\'s not-interested and favorite flags (they are per person), and job count (across everyone).',
+  description: 'List every company with tracked jobs (plus any with saved info): website, logo_url, company type, employee count, ticker symbol, gross revenue, note, interview questions (newline-delimited), job boards (newline-delimited URLs of the sites listing its openings, filtered to the company), referrals (comma-delimited names of everyone who has referred the candidate to this company\'s jobs), the given person\'s not-interested and favorite flags (they are per person), and job count (across everyone).',
   inputSchema: {
     person: z.string().optional().describe('Whose favorite / not_interested flags to report — the person\'s name (or numeric id). Optional while only one person is tracked; with several and no person, both flags read false for every company.')
   }
@@ -236,7 +237,11 @@ server.registerTool('add_company', {
     person: flagsPersonArg,
     ...COMPANY_PROFILE_SCHEMA
   }
-}, async ({ name, person, ...fields }) => ok(addCompany(name, fields, { personId: flagsPerson(person) })));
+}, async ({ name, person, ...fields }) => {
+  const company = addCompany(name, fields, { personId: flagsPerson(person) });
+  if (!('logo_url' in fields)) void findNewCompanyLogo(company.name);
+  return ok(company);
+});
 
 server.registerTool('update_company', {
   title: 'Update company info',
@@ -265,7 +270,7 @@ server.registerTool('update_company', {
 
 server.registerTool('research_company', {
   title: 'Research a company',
-  description: 'Have the JobTracker server research a company on the web through the Anthropic API (web search), following the research-company skill, and propose values for its profile: website, company_type, employee_count, ticker, gross_revenue, interview_questions to ask it, job_boards listing its openings, plus a short briefing (what it does, size, ownership, engineering signals, employer reputation, recent news) with sources. Returns the proposal alongside the company\'s current values without saving anything; pass apply: true to save it (the profile fields are set from the proposal, the questions and job boards are added to the company\'s lists, the briefing is appended to the company note). Slow: allow one to two minutes. Useful when you cannot search the web yourself; if you can, following skills/research-company/SKILL.md directly and calling update_company is equivalent.',
+  description: 'Have the JobTracker server research a company on the web through the Anthropic API (web search), following the research-company skill, and propose values for its profile: website, logo_url, company_type, employee_count, ticker, gross_revenue, interview_questions to ask it, job_boards listing its openings, plus a short briefing (what it does, size, ownership, engineering signals, employer reputation, recent news) with sources. Returns the proposal alongside the company\'s current values without saving anything; pass apply: true to save it (the profile fields are set from the proposal, the questions and job boards are added to the company\'s lists, the briefing is appended to the company note). Slow: allow one to two minutes. Useful when you cannot search the web yourself; if you can, following skills/research-company/SKILL.md directly and calling update_company is equivalent.',
   inputSchema: {
     name: z.string().describe('Company name, exactly as it appears on its jobs'),
     apply: z.boolean().optional().describe('true saves the proposal to the company record; default false just returns it for review')
