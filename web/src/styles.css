@@ -1,21 +1,26 @@
 :root {
   color-scheme: dark;
-  --bg: #060e1e;
-  --card: #0e1a30;
-  --border: #364760;
-  --text: #f5f8ff;
-  --text-muted: #b3c2d9;
+  --bg: #101d32;
+  --card: #16253e;
+  --border: #30435d;
+  --text: #c1cfe3;
+  --text-muted: #a1b4cf;
   --accent: #69baff;
   --thead-bg: #14223b;
-  --primary: #075cef;
-  --serif: 'Times New Roman', Georgia, serif;
+  --primary: #2469d7;
+  --heading: #dae5f6;
+  --title-font: 'Century Gothic', 'Avenir Next', sans-serif;
+  --body-font: 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
+  --body-weight: 370;
 }
 
 * { box-sizing: border-box; }
 
 body {
   margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-family: var(--body-font);
+  font-weight: var(--body-weight);
+  -webkit-font-smoothing: antialiased;
   background: var(--bg);
   color: var(--text);
 }
