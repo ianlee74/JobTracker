@@ -4,6 +4,7 @@ type: Feature
 risk: medium
 files_touched:
   - web/index.html
+  - web/src/main.jsx
   - web/src/theme.js
   - web/src/ThemePicker.jsx
   - web/src/SettingsDialog.jsx
@@ -64,7 +65,7 @@ Settled from the code: the old light variables were already gone from `main` bef
 
 ### On load (no flash)
 
-- `web/index.html` gets a small classic `<script>` in `<head>`, before the module script and any stylesheet, which does the same read-and-resolve and sets `data-theme`. It is wrapped in `try/catch`; on any error it sets `dark`.
+- `web/index.html` gets a small classic `<script>` in `<head>`, before the module script and any stylesheet, which does the same read-and-resolve and sets `data-theme`. It follows the same fallback rule as `theme.js`: if reading storage throws, the preference is `system`; `system` resolves to `dark` only when `matchMedia` is missing. An unexpected error elsewhere leaves `data-theme` unset (renders Dark).
 - The CSS treats a missing `data-theme` as dark (`:root` holds the dark palette; `:root[data-theme="light"]` overrides it), so even with scripts blocked the page renders as today.
 - `theme.js` exports the storage key and values; a comment in both places says the inline script must stay in step with it (the inline script can't import modules).
 
@@ -81,11 +82,12 @@ Settled from the code: the old light variables were already gone from `main` bef
 
 - Existing: `--bg`, `--card`, `--border`, `--text`, `--text-muted`, `--accent`, `--thead-bg`, `--primary`, `--heading`, plus `color-scheme`.
 - Moved from `.shell` in `jobs.css` to the palettes: `--active-bg`, `--control-border`, `--selected`, `--highlight`.
-- New workspace surfaces from `jobs.css`: `--rail-bg` (#0e1a2d), `--list-bg` (#112039), `--hover-bg` (#112443), `--nav-active-bg` (#174081), `--scrollbar` (#394b69), `--flash-text` (#9ae4ff), `--on-primary` (#f2f6ff), `--danger-soft` (#ff9ca6), `--favorite` (#fbc055 / #f59e0b), `--shadow` and `--backdrop`.
-- New semantic colours from `styles.css`: `--success` (#16a34a), `--danger` (#dc2626), `--warn` (#d97706), `--warn-text`/`--warn-bg` (notices, flag badge, research confidence: today's OS-dark pair #fbbf24 on #3a2f10 for dark), `--error-text`/`--error-bg`/`--error-border` (error banner), `--tint-faint`/`--tint-weak`/`--tint`/`--tint-strong`/`--tint-border` (the blue hover/selection washes now written as `rgba(37, 99, 235, 0.04 / 0.06 / 0.08 / 0.16 / 0.3)`), `--danger-tint` (`rgba(220, 38, 38, 0.08)`), `--code-bg`.
+- New workspace surfaces from `jobs.css`: `--rail-bg` (#0e1a2d), `--list-bg` (#112039), `--hover-bg` (#112443), `--nav-active-bg` (#174081), `--scrollbar` (#394b69), `--flash-text` (#9ae4ff), `--on-primary` (#f2f6ff), `--danger-soft` (#ff9ca6), `--favorite-rail` (#fbc055, jobs.css), `--favorite` (#f59e0b, styles.css).
+- Shadows and overlays, one variable per distinct value: `--shadow-soft` (`rgba(0,0,0,0.12)`, menus/popovers in styles.css), `--shadow-menu` (`#0006`), `--shadow-panel` (`#0009` box-shadow), `--backdrop` (`rgba(0,0,0,0.45)`, modal backdrop), `--nav-shade` (`#0009`, mobile nav shade).
+- New semantic colours from `styles.css`: `--success` (#16a34a), `--danger` (#dc2626), `--warn` (#d97706), `--caution-text` (#a16207, `styles.css:1408`), `--error-text`/`--error-bg`/`--error-border` (error banner: #991b1b / #fee2e2 / #fca5a5), `--badge-text`/`--badge-bg` (`.flag-badge`: #92400e on #fef3c7 in both dark and today's design, so Dark is unchanged), `--notice-text`/`--notice-bg` (`.research-confidence` and `.ni-notice`: dark = today's OS-dark pair #fbbf24 on #3a2f10, light = #92400e on #fef3c7), `--tint-faint`/`--tint-weak`/`--tint`/`--tint-strong`/`--tint-border` (the blue hover/selection washes now written as `rgba(37, 99, 235, 0.04 / 0.06 / 0.08 / 0.16 / 0.3)`), `--danger-tint` (`rgba(220, 38, 38, 0.08)`), `--code-bg`.
 - Status colours: `--status-new`, `--status-interested`, … one per entry in `STATUS_COLORS`, plus `--status-unknown` (today's `#6b7280` fallback).
 
-Dark values are copied exactly from the current hard-coded values, so Dark renders the same pixels as today. The one deliberate exception: where today's colour depended on the OS (the two `prefers-color-scheme` blocks), Dark uses the OS-dark variant, which is what a dark-OS user sees now.
+Dark values are copied exactly from the current hard-coded values, so Dark renders the same pixels as today. The one deliberate exception: `.research-confidence` and `.ni-notice`, whose colour today depends on the OS (the two `prefers-color-scheme` blocks), always use the OS-dark pair in Dark. That is what a dark-OS user sees now; a light-OS user on Dark sees them change from #92400e-on-#fef3c7 to #fbbf24-on-#3a2f10. `.markdown code`/`pre` (`rgba(127,127,127,0.15/0.12)`) become `--code-bg`/`--pre-bg` with the same value in both themes.
 
 Starting light values (tuned during the build; the contrast test is the gate):
 
@@ -135,10 +137,10 @@ Automated (`scripts/test-theme.mjs`, run by `npm test` after `test-auth.mjs`; pl
 1. `resolveTheme`: `system` + dark OS → `dark`; `system` + light OS → `light`; `light`/`dark` ignore the OS; invalid or missing values → the `system` result.
 2. `readPreference` with a fake storage: returns the stored value when valid, `system` when missing, invalid, or when the storage throws.
 3. The inline script in `web/index.html` uses the same storage key and the same value set as `theme.js` (read both files and compare).
-4. No stray colours: after removing the two palette blocks, `styles.css` and `jobs.css` contain no hex, `rgb()`/`rgba()` or named colours outside the allow-list, and no `prefers-color-scheme`.
+4. No stray colours: after removing the two palette blocks, `styles.css` and `jobs.css` contain no hex, `rgb()`/`rgba()` or named colours (`white`, `black`, `red`, …) outside the allow-list, and no `prefers-color-scheme`. The keywords `transparent`, `currentColor`, `inherit`, `initial`, `unset` and `none` are allowed.
 5. Both palettes define exactly the same set of variables, and every `var(--status-…)` used in `constants.js` is defined in both.
 6. Every `STATUS_COLORS` value is a `var(--…)` string.
-7. Light contrast (WCAG formula in the script): `--text` and `--text-muted` on `--bg` and `--card` ≥ 4.5:1; `--heading` on `--bg` ≥ 4.5:1; each status colour on `--card` ≥ 4.5:1 (they're used as text in the company and interviews tables); `--warn-text` on `--warn-bg`, `--error-text` on `--error-bg`, and `--on-primary` on `--primary` ≥ 4.5:1.
+7. Light contrast (WCAG formula in the script): `--text` and `--text-muted` on `--bg` and `--card` ≥ 4.5:1; `--heading` on `--bg` ≥ 4.5:1; each status colour on `--card` ≥ 4.5:1 (they're used as text in the company and interviews tables); `--notice-text` on `--notice-bg`, `--badge-text` on `--badge-bg`, `--caution-text`, `--danger`, `--success` and `--warn` on `--card`, `--error-text` on `--error-bg`, and `--on-primary` on `--primary` ≥ 4.5:1.
 8. Dark unchanged: the dark palette's values equal a recorded copy of today's colours (the list in this spec), so a refactor can't drift them silently.
 
 Manual (on `npm run dev`, recorded in the PR):
@@ -153,7 +155,7 @@ Manual (on `npm run dev`, recorded in the PR):
 ## Risks
 
 - **Visual regressions (medium).** About 90 colours move into variables across the whole app; a missed one shows as a dark patch in Light or a changed shade in Dark. Mitigated by tests 4, 5 and 8 and the manual walk-through.
-- **Light palette quality.** The starting values pass contrast but may need the owner's eye; the owner may want mockups first.
+- **Light palette quality.** The starting values are expected to pass contrast (test 7 is the gate, values get tuned until it passes); the overall look is reviewed by the owner on the PR, not up front.
 - **Overlap with #77.** Both touch `SettingsDialog.jsx`. The picker is a separate component placed with one line, so whichever lands second has a trivial merge.
 - **Inline script drift.** The pre-paint script duplicates a few lines of `theme.js`; test 3 catches a key or value mismatch.
 - **Admin-only Settings (D3).** Non-admins can't change the theme under the assumed answer.

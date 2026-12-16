@@ -21,6 +21,7 @@ Feature. A new user-facing appearance preference. The Midnight/Indigo redesign (
 
 - `web/src/styles.css`, `web/src/jobs.css`, `web/src/constants.js`
 - `web/src/SettingsDialog.jsx` (theme control), a new small theme module and picker component
+- `web/src/main.jsx` (start the theme listener before React renders)
 - `web/index.html` (set the theme before the page paints, so it never flashes the wrong one)
 - `web/src/CompanyMark.jsx` / company logos (contrast check on a light background)
 
@@ -36,7 +37,7 @@ Feature. A new user-facing appearance preference. The Midnight/Indigo redesign (
 
 1. Save per browser (localStorage) or per person on the server? **(proposed)** Per browser in `localStorage`, like the saved filters and selected person. No server change.
 2. Default: System or Dark? **(proposed)** System.
-3. New light palette for the redesign, or restore `main`'s old light variables? **Settled by the code:** the old light variables no longer exist on `main` (the redesign replaced them and added variables they never covered), so a new light palette is written for the redesign's variable set.
+3. New light palette for the redesign, or restore `main`'s old light variables? **Settled by the code:** the old light variables no longer exist on `main` (they were already gone before #76, and the redesign added variables they never covered), so a new light palette is written for the redesign's variable set.
 4. Wait until the uncommitted redesign is committed? **Settled:** it was merged as #76 and is the base of this branch.
 5. (New, found while writing the spec) The Settings button is shown to admins only (`App.jsx`, `rail-foot`). **(proposed)** Keep the theme control in Settings as the issue asks; non-admin users get the default (System) until Settings is opened to them. See the spec's owner decisions.
 

@@ -8,7 +8,7 @@ Build in this order. Each step leaves the app working in Dark.
 2. **Theme test, part 1.** Add `scripts/test-theme.mjs` with tests 1–2 from the spec, and change `package.json` `test` to `node scripts/test-auth.mjs && node scripts/test-theme.mjs`.
    Check: `npm test` passes.
 
-3. **Pre-paint script.** In `web/index.html` add a classic inline `<script>` at the top of `<head>` that reads `localStorage['jobtracker.theme']`, resolves it and sets `document.documentElement.dataset.theme` (try/catch → `dark`). Call `initTheme()` in `web/src/main.jsx` before `createRoot`. Add test 3.
+3. **Pre-paint script.** In `web/index.html` add a classic inline `<script>` at the top of `<head>` that reads `localStorage['jobtracker.theme']`, resolves it and sets `document.documentElement.dataset.theme` (storage error → `system`; no `matchMedia` → `dark`; same rule as `theme.js`). Call `initTheme()` in `web/src/main.jsx` before `createRoot`. Add test 3.
    Check: `npm test`; in `npm run dev`, set `localStorage['jobtracker.theme']='light'` in DevTools, reload, and `<html data-theme="light">` is present before the bundle runs (no visual change yet).
 
 4. **Dark palette as variables (no visual change).** In `web/src/styles.css` and `web/src/jobs.css`, introduce every variable listed in the spec on `:root` with today's exact values, move `--active-bg`, `--control-border`, `--selected`, `--highlight` from `.shell` to `:root`, and replace each hard-coded colour with its variable. Replace both `@media (prefers-color-scheme: dark)` blocks with the variables (dark values = the old OS-dark pair). Remove the `var(--x, #fallback)` fallbacks. Add tests 4 and 8.
