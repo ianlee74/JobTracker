@@ -1,3 +1,4 @@
+import { companyLogo } from './company-logos.js';
 import http from 'node:http';
 import { readFile, stat, writeFile, mkdir, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -6,7 +7,7 @@ import path from 'node:path';
 import { listJobs, getJob, isUrlTracked, personTracksUrl, addJobs, updateJob, deleteJob, getStats, listMissingSkills, listCompanies, getCompany, addCompany, upsertCompany, listPeople, getPerson, addPerson, updatePerson, deletePerson, onlyPerson, getJobDocument, jobDocKinds, listUsers, addUser, updateUser, deleteUser, getUser, listContacts, getContact, getContactPhoto, addContact, updateContact, deleteContact, listInterviews, getInterview, addInterview, updateInterview, deleteInterview, linkInterviewJob, unlinkInterviewJob, addInterviewAttendee, removeInterviewAttendee, getInterviewQuestion, addInterviewQuestions, updateInterviewQuestion, deleteInterviewQuestion, reorderInterviewQuestions, USER_EDITABLE_JOB_FIELDS, COMPANY_FLAGS, STATUSES, LEVELS, INTERVIEW_TYPES, DB_PATH } from './db.js';
 import { generateJobDocuments, saveUploadedDocument, deleteJobDocumentFiles, documentsDir, hasApiCredentials } from './generate.js';
 import { composeInterestedEmail, defaultBaseUrl } from './email.js';
-import { researchCompany, researchJob } from './research.js';
+import { researchCompany, researchJob, findNewCompanyLogo } from './research.js';
 import { generateInterviewQuestions } from './interview.js';
 import { handleRespond } from './respond.js';
 import { handleAuth, requestUser, authEnabled, checkMcpToken, mcpTokenConfigured } from './auth.js';
@@ -227,6 +228,20 @@ async function handleApi(req, res, url, user) {
     ? (url.searchParams.get('person') ? Number(url.searchParams.get('person')) : undefined)
     : user.person_id;
 
+  if (req.method === 'GET' && url.pathname === '/api/company-logo') {
+    const company = getCompany(url.searchParams.get('name') || '');
+    if (!company.logo_url) return json(res, 404, { error: 'No logo' });
+    const icon = await companyLogo(path.join(path.dirname(DB_PATH), 'company-logos'), company.logo_url);
+    if (!icon) return json(res, 404, { error: 'No cached logo' });
+    res.writeHead(200, {
+      'Content-Type': icon.type,
+      'Cache-Control': 'private, max-age=86400',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+      'X-Content-Type-Options': 'nosniff'
+    });
+    return res.end(icon.bytes);
+  }
+
   if (url.pathname === '/api/companies') {
     if (req.method === 'GET') return json(res, 200, listCompanies({ personId: flagsPersonId }));
     // Create a company before any of its jobs are tracked; body: { name,
@@ -235,7 +250,9 @@ async function handleApi(req, res, url, user) {
       if (!isAdmin) return forbidden(res);
       const { name, ...fields } = await readBody(req);
       try {
-        return json(res, 201, addCompany(name, fields, { personId: flagsPersonId }));
+        const company = addCompany(name, fields, { personId: flagsPersonId });
+        if (!('logo_url' in fields)) void findNewCompanyLogo(company.name);
+        return json(res, 201, company);
       } catch (err) {
         return json(res, /already exists/.test(err.message) ? 409 : 400, { error: err.message });
       }
@@ -547,7 +564,15 @@ async function handleApi(req, res, url, user) {
     // Jobs without their own person_id go to ?person=<id> (or the only person).
     try {
       const needsDefault = jobs.some(job => job.person_id == null);
-      return json(res, 201, addJobs(jobs, needsDefault ? personFromQuery(url).id : undefined));
+      const result = addJobs(jobs, needsDefault ? personFromQuery(url).id : undefined);
+      // Single manual job entry. Bulk searches use the job-search skill.
+      if (isAdmin && result.jobs.length === 1) {
+        const [job] = result.jobs;
+        if (getCompany(job.company).job_count === 1) {
+          void findNewCompanyLogo(job.company, /^https?:/.test(job.url) ? job.url.split(/[?#]/)[0] : '');
+        }
+      }
+      return json(res, 201, result);
     } catch (err) {
       return json(res, 400, { error: err.message });
     }

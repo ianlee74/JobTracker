@@ -1,3 +1,4 @@
+import CompanyMark from './CompanyMark.jsx';
 import React, { useMemo, useState } from 'react';
 import { COMPANY_TYPES, EMPLOYEE_COUNTS, tickerHref } from './constants.js';
 
@@ -202,6 +203,7 @@ export default function CompaniesPage({ companies, jobs, personName, isAdmin = t
                   </button>
                 </td>
                 <td className="cell-company">
+                  <CompanyMark name={c.name} logo={c.logo_url} />
                   <button className="company-link" onClick={() => onOpenCompany(c.name)} title="Open company page">{c.name}</button>
                   {Boolean(c.not_interested) && <span className="ni-badge" title={`Company marked Not Interested${who}`}>🚫</span>}
                 </td>

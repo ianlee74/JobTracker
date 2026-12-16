@@ -116,18 +116,18 @@ export function formatWhen(value) {
 }
 
 export const STATUS_COLORS = {
-  'new': '#6b7280',
-  'Interested': '#2563eb',
+  'new': '#acbdd4',
+  'Interested': '#b599ff',
   'Not Interested': '#a8a29e',
-  'Applied': '#7c3aed',
-  'No Response': '#a16207',
-  'Interviewing': '#d97706',
-  'Offer': '#16a34a',
-  'Accepted': '#15803d',
-  'Declined Offer': '#64748b',
-  'Rejected': '#db2777',
-  'Withdrew': '#78716c',
-  'Not Moving Forward': '#9ca3af',
-  'No Longer Available': '#b91c1c',
+  'Applied': '#509dff',
+  'No Response': '#ffbf65',
+  'Interviewing': '#2cd4ff',
+  'Offer': '#54d9ae',
+  'Accepted': '#75e59a',
+  'Declined Offer': '#aebed5',
+  'Rejected': '#ff81aa',
+  'Withdrew': '#c5bab6',
+  'Not Moving Forward': '#b4c1d2',
+  'No Longer Available': '#fc9090',
   'Duplicate': '#94a3b8'
 };

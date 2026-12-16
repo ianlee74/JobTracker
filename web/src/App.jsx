@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchJobs, fetchStats, fetchCompanies, fetchMissingSkills, fetchPeople, fetchAiStatus, fetchContacts, fetchJob, addPerson, addJob, updateJob, deleteJob, addCompany, updateCompany, addContact, updateContact, deleteContact, generateDocuments, uploadJobDocument, deleteJobDocuments, signOut } from './api.js';
-import { STATUSES, CLOSED_STATUSES, HIDDEN_STATUSES, STATUS_COLORS, LEVELS, REJECTION_REASONS, CUSTOM_REASONS_LIST_ID, parseSkills, parseNames } from './constants.js';
-import JobTable from './JobTable.jsx';
+import { STATUSES, HIDDEN_STATUSES, STATUS_COLORS, LEVELS, REJECTION_REASONS, CUSTOM_REASONS_LIST_ID, parseSkills, parseNames } from './constants.js';
+import JobBrowser from './JobBrowser.jsx';
+import Icon from './Icon.jsx';
 import AddJobPage, { JobForm } from './AddJobForm.jsx';
 import CompanyPage from './CompanyPage.jsx';
 import CompaniesPage from './CompaniesPage.jsx';
@@ -49,8 +50,7 @@ const COMPARATORS = {
   }
 };
 
-// Closed-out statuses stay in the Filters drop-down but get no summary tile at the top of the page.
-const TILE_STATUSES = STATUSES.filter(s => !CLOSED_STATUSES.includes(s));
+const MAIN_STAGES = ['new', 'Interested', 'Applied', 'Interviewing', 'Offer'];
 
 const FILTERS_STORAGE_KEY = 'jobtracker.viewFilters';
 const PERSON_STORAGE_KEY = 'jobtracker.person';
@@ -129,9 +129,9 @@ function FilterFlyout({
       <button
         type="button"
         className={`multi-select-btn ${activeCount ? 'has-selection' : ''}`}
-        onClick={() => setOpen(o => !o)}
+        aria-expanded={open} onClick={() => setOpen(o => !o)}
       >
-        Filters{activeCount ? ` (${activeCount})` : ''} <span className="multi-select-caret">▾</span>
+        <Icon name="filter" /> Filter{activeCount ? " (" + activeCount + ")" : ""}
       </button>
       {open && (
         <div className="filter-panel">
@@ -241,6 +241,9 @@ function AddPersonForm({ onSubmit, onClose }) {
 export default function App() {
   const user = useUser();
   const isAdmin = user.role === 'admin';
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [selectedId, setSelectedId] = useState(null);
+  const [detailOpen, setDetailOpen] = useState(false);
   const [jobs, setJobs] = useState([]);
   const [stats, setStats] = useState(null);
   const [companies, setCompanies] = useState([]);
@@ -248,7 +251,7 @@ export default function App() {
   // across people like companies are.
   const [contacts, setContacts] = useState([]);
   const [people, setPeople] = useState([]);
-  // The selected candidate; everything below (jobs, tiles, settings) is scoped
+  // The selected candidate; everything below (jobs, stages, settings) is scoped
   // to them. null until the people list first loads.
   const [personId, setPersonId] = useState(() => {
     const saved = Number(localStorage.getItem(PERSON_STORAGE_KEY));
@@ -415,7 +418,11 @@ export default function App() {
 
   const handleSelectPerson = (value) => {
     if (value === '__add__') setAddPersonOpen(true);
-    else setPersonId(Number(value));
+    else {
+      setSelectedId(null);
+      setDetailOpen(false);
+      setPersonId(Number(value));
+    }
   };
 
   const handleUpdate = async (id, fields) => {
@@ -436,10 +443,13 @@ export default function App() {
       setJobs(prev => prev.map(j => (j.id === id ? updated : j)));
       setStats(await fetchStats(personId));
       // A new Referred-by name lands on the company's referrals list server-side.
-      if ('referred_by' in fields) setCompanies(await fetchCompanies());
+      if ('referred_by' in fields) setCompanies(await fetchCompanies(personId));
       flashSaved();
+      return updated;
     } catch (err) {
+      if (fields.status) unpinJob(id);
       setError(err.message);
+      return null;
     }
   };
 
@@ -624,11 +634,24 @@ export default function App() {
     }
   };
 
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 1131px)');
+    const close = () => setMenuOpen(false);
+    desktop.addEventListener('change', close);
+    return () => desktop.removeEventListener('change', close);
+  }, []);
+
   const showView = (next) => {
     setActiveCompany(null);
     setAddingJob(false);
     setInterviewJobId(null);
+    if (editJobPage) {
+      window.history.replaceState(null, '', window.location.pathname);
+      setEditJobPage(null);
+    }
     setView(next);
+    setMenuOpen(false);
+    setDetailOpen(false);
   };
 
   // Leaving the Interviews page: the job list's interview counts may have changed.
@@ -675,6 +698,8 @@ export default function App() {
     [companies]
   );
 
+  const logos = useMemo(() => new Map(companies.map(c => [c.name, c.logo_url])), [companies]);
+
   const visibleJobs = useMemo(() => {
     const text = textFilter.trim().toLowerCase();
     const dateMin =
@@ -713,7 +738,7 @@ export default function App() {
     });
   }, [jobs, statusFilters, levelFilter, textFilter, dateFilter, customDate, sort, showNotInterested, flaggedCompanies, favoriteCompanies, pinnedIds, heldIds]);
 
-  // Tile counts match the jobs that are actually reachable in the list, so
+  // Stage counts match the jobs that are actually reachable in the list, so
   // they exclude not-interested companies unless those are being shown.
   const tileCounts = useMemo(() => {
     const counted = showNotInterested ? jobs : jobs.filter(j => !flaggedCompanies.has(j.company));
@@ -745,81 +770,73 @@ export default function App() {
     setShowNotInterested(false);
   };
 
+
+  const allCount = STATUSES.reduce((count, stage) => count + (HIDDEN_STATUSES.includes(stage) ? 0 : tileCounts[stage]), 0);
+  const stageButton = stage => (
+    <button key={stage} aria-pressed={statusFilters.includes(stage)} onClick={() => {
+      toggleStatus(stage);
+      showView('jobs');
+    }}>
+      <Icon name={stage} />{stage === 'new' ? 'New' : stage}<span>{tileCounts[stage]}</span>
+    </button>
+  );
+
   return (
-    <div className="app">
+    <div className="app shell">
       <datalist id={CUSTOM_REASONS_LIST_ID}>
         {customReasons.map(r => <option key={r} value={r} />)}
       </datalist>
-      <div className="header">
-        <div>
-          <h1>Job Search Tracker</h1>
-          <div className="subtitle">
-            {stats ? `${stats.total} total suggestions` : 'Loading…'}
-            {stats?.lastFound ? ` · latest found: ${stats.lastFound}` : ''}
-          </div>
-        </div>
-        <div className="header-right">
-          <div className={`saved-flash ${savedFlash ? 'visible' : ''}`}>✓ Saved</div>
-          <div className="view-switch" role="tablist" aria-label="View">
-            <button
-              role="tab"
-              aria-selected={view === 'jobs'}
-              className={view === 'jobs' ? 'active' : ''}
-              onClick={() => showView('jobs')}
-              title="The tracked jobs"
-            >
-              Jobs
+      <div className="mobile-bar">
+        <button className="icon-btn" aria-label="Navigation" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
+          <Icon name="menu" />
+        </button>
+        <img src="/hound.png" alt="" />JobTracker
+      </div>
+      {menuOpen && <button className="nav-shade" aria-label="Close navigation" onClick={() => setMenuOpen(false)} />}
+      <aside className={menuOpen ? 'rail expanded' : 'rail'} onKeyDown={e => {
+        if (e.key === 'Escape') setMenuOpen(false);
+      }}>
+        <div className="brand"><img src="/hound.png" alt="" />JobTracker</div>
+        <nav aria-label="Main">
+          {['Jobs', 'Companies', 'Contacts'].map(label => (
+            <button key={label} aria-current={view === label.toLowerCase() ? 'page' : undefined}
+              onClick={() => showView(label.toLowerCase())}>
+              <Icon name={label} />{label}
             </button>
-            <button
-              role="tab"
-              aria-selected={view === 'companies'}
-              className={view === 'companies' ? 'active' : ''}
-              onClick={() => showView('companies')}
-              title="Browse every company, with or without tracked jobs"
-            >
-              Companies
-            </button>
-            <button
-              role="tab"
-              aria-selected={view === 'contacts'}
-              className={view === 'contacts' ? 'active' : ''}
-              onClick={() => showView('contacts')}
-              title="Recruiters, hiring managers and interviewers you've met"
-            >
-              Contacts
-            </button>
-          </div>
+          ))}
+        </nav>
+        <nav className="stages" aria-label="Job stages">
+          <h2>Stages</h2>
+          <button title={stats?.lastFound ? 'Latest found ' + stats.lastFound : undefined}
+            onClick={() => { clearFilters(); showView('jobs'); }}>
+            <Icon name="layers" />All jobs<span>{allCount}</span>
+          </button>
+          {MAIN_STAGES.map(stageButton)}
+          <details>
+            <summary><Icon name="more" />More stages<Icon name="down" size={16} /></summary>
+            {STATUSES.filter(stage => !MAIN_STAGES.includes(stage)).map(stageButton)}
+          </details>
+        </nav>
+        <div className="rail-foot">
+          {isAdmin && user.auth_enabled && <button onClick={() => { setMenuOpen(false); setUsersOpen(true); }}>
+            <Icon name="Contacts" />Manage users
+          </button>}
+          {isAdmin && <button onClick={() => { setMenuOpen(false); setSettingsOpen(true); }}>
+            <Icon name="settings" />Settings
+          </button>}
           {isAdmin && people.length > 0 && (
-            <select
-              className="person-select"
-              value={personId ?? ''}
-              onChange={e => handleSelectPerson(e.target.value)}
-              title="Show jobs for this person"
-            >
-              {people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-              <option value="__add__">＋ Add person…</option>
-            </select>
-          )}
-          {isAdmin && jobsView && (
-            <button
-              className="clear-btn generate-all-btn"
-              onClick={() => window.open(`/api/interested-email/preview?person=${personId}`, '_blank')}
-              disabled={!jobs.some(j => j.status === 'Interested' && !flaggedCompanies.has(j.company))}
-              title='Preview an email digest of every "Interested" job, with feedback links for the candidate'
-            >
-              ✉ Email Interested
-            </button>
-          )}
-          {jobsView && (
-            <button className="add-job-btn" onClick={() => setAddingJob(true)} title="Open the Add a job page">
-              + Add job
-            </button>
-          )}
-          {isAdmin && user.auth_enabled && (
-            <button className="clear-btn settings-btn" onClick={() => setUsersOpen(true)} title="Manage users">👥</button>
-          )}
-          {isAdmin && (
-            <button className="clear-btn settings-btn" onClick={() => setSettingsOpen(true)} title="Settings">⚙</button>
+            <div className="profile">
+              <span>{personName?.split(/\s+/).map(word => word[0]).slice(0, 2).join('')}</span>
+              <select
+                className="person-select"
+                value={personId ?? ''}
+                onChange={e => { setMenuOpen(false); handleSelectPerson(e.target.value); }}
+                title="Show jobs for this person"
+              >
+                {people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                <option value="__add__">＋ Add person…</option>
+              </select>
+            </div>
           )}
           {user.auth_enabled && (
             <div className="user-chip" title={user.email}>
@@ -835,8 +852,9 @@ export default function App() {
             </div>
           )}
         </div>
-      </div>
-
+      </aside>
+      <main inert={menuOpen ? true : undefined} className={jobsView ? 'workspace' : 'secondary'}>
+      <div role="status" className={savedFlash ? 'saved-flash visible' : 'saved-flash'}>{savedFlash && '✓ Saved'}</div>
       {error && <div className="error-banner">{error}</div>}
 
       {editJobPage && !activeCompany && (
@@ -928,97 +946,102 @@ export default function App() {
         />
       )}
 
-      {jobsView && stats && (
-        <div className="tiles">
-          {TILE_STATUSES.map(s => (
-            <button
-              key={s}
-              className={`tile ${statusFilters.includes(s) ? 'active' : ''}`}
-              onClick={() => toggleStatus(s)}
-              title={`Toggle ${s} in the status filter`}
-            >
-              <div className="tile-num" style={{ color: STATUS_COLORS[s] }}>{tileCounts[s] ?? 0}</div>
-              <div className="tile-label">{s}</div>
-            </button>
-          ))}
-        </div>
+      {jobsView && (
+        <JobBrowser
+          key={personId}
+          total={jobs.length}
+          loading={!stats}
+          selectedId={selectedId}
+          detailOpen={detailOpen}
+          onSelect={id => { setSelectedId(id); setDetailOpen(true); }}
+          onBack={() => setDetailOpen(false)}
+          onAdd={() => setAddingJob(true)}
+          onFavorite={company => handleCompanySave(company, { favorite: !favoriteCompanies.has(company) })}
+          digest={
+            isAdmin && (
+              <button
+                className="digest"
+                onClick={() => window.open(`/api/interested-email/preview?person=${personId}`, '_blank')}
+                disabled={!jobs.some(j => j.status === 'Interested' && !flaggedCompanies.has(j.company))}
+                title='Preview an email digest of every "Interested" job, with feedback links for the candidate'
+              >
+                <Icon name="eye" /> Preview digest
+              </button>
+            )
+          }
+          filters={<div className="controls job-controls">
+            <FilterFlyout
+              statusFilters={statusFilters}
+              onToggleStatus={toggleStatus}
+              levelFilter={levelFilter}
+              setLevelFilter={setLevelFilter}
+              levelOptions={levelOptions}
+              dateFilter={dateFilter}
+              setDateFilter={setDateFilter}
+              customDate={customDate}
+              setCustomDate={setCustomDate}
+              showNotInterested={showNotInterested}
+              setShowNotInterested={setShowNotInterested}
+              activeCount={flyoutFilterCount}
+            />
+            <label className="search-box">
+              <Icon name="search" />
+              <input
+                type="text"
+                placeholder="Search jobs..." aria-label="Search jobs by number, company, title or keyword"
+                value={textFilter}
+                onChange={e => setTextFilter(e.target.value)}
+              />
+            </label>
+            {statusFilters.map(s => (
+              <FilterChip key={s} onRemove={() => toggleStatus(s)}>
+                <span className="multi-select-dot" style={{ background: STATUS_COLORS[s] }} />
+                {s}
+              </FilterChip>
+            ))}
+            {levelFilter && (
+              <FilterChip onRemove={() => setLevelFilter('')}>Level: {levelFilter}</FilterChip>
+            )}
+            {dateFilter !== 'any' && (
+              <FilterChip onRemove={() => setDateFilter('any')}>
+                {dateFilter === 'day' ? `Found on ${customDate}` : DATE_FILTER_LABELS[dateFilter]}
+              </FilterChip>
+            )}
+            {showNotInterested && (
+              <FilterChip onRemove={() => setShowNotInterested(false)}>Incl. not-interested companies</FilterChip>
+            )}
+            {filtersActive && (
+              <button className="clear-btn" onClick={clearFilters}>
+                Clear filters
+              </button>
+            )}
+          </div>}
+          jobs={visibleJobs}
+          logos={logos}
+          sort={sort}
+          onSort={handleSort}
+          knownSkills={skillOptions}
+          promptIds={pinnedIds}
+          onUpdate={handleUpdate}
+          onPromptDone={unpinJob}
+          onStatusFocus={holdJob}
+          onStatusBlur={releaseJob}
+          onDelete={handleDelete}
+          onEdit={setEditingJob}
+          onOpenCompany={setActiveCompany}
+          onOpenInterviews={(job) => setInterviewJobId(job.id)}
+          onGenerate={setGenerateFor}
+          onUploadDocument={handleUploadDocument}
+          onDeleteDocuments={handleDeleteDocuments}
+          generatingIds={generatingIds}
+          flaggedCompanies={flaggedCompanies}
+          favoriteCompanies={favoriteCompanies}
+          companyReferrals={companyReferrals}
+          isAdmin={isAdmin}
+        />
       )}
 
-      {jobsView && (
-      <div className="controls">
-        <FilterFlyout
-          statusFilters={statusFilters}
-          onToggleStatus={toggleStatus}
-          levelFilter={levelFilter}
-          setLevelFilter={setLevelFilter}
-          levelOptions={levelOptions}
-          dateFilter={dateFilter}
-          setDateFilter={setDateFilter}
-          customDate={customDate}
-          setCustomDate={setCustomDate}
-          showNotInterested={showNotInterested}
-          setShowNotInterested={setShowNotInterested}
-          activeCount={flyoutFilterCount}
-        />
-        <input
-          type="text"
-          placeholder="Filter by job #, company, title, category..."
-          value={textFilter}
-          onChange={e => setTextFilter(e.target.value)}
-        />
-        {statusFilters.map(s => (
-          <FilterChip key={s} onRemove={() => toggleStatus(s)}>
-            <span className="multi-select-dot" style={{ background: STATUS_COLORS[s] }} />
-            {s}
-          </FilterChip>
-        ))}
-        {levelFilter && (
-          <FilterChip onRemove={() => setLevelFilter('')}>Level: {levelFilter}</FilterChip>
-        )}
-        {dateFilter !== 'any' && (
-          <FilterChip onRemove={() => setDateFilter('any')}>
-            {dateFilter === 'day' ? `Found on ${customDate}` : DATE_FILTER_LABELS[dateFilter]}
-          </FilterChip>
-        )}
-        {showNotInterested && (
-          <FilterChip onRemove={() => setShowNotInterested(false)}>Incl. not-interested companies</FilterChip>
-        )}
-        {filtersActive && (
-          <button className="clear-btn" onClick={clearFilters}>
-            Clear filters
-          </button>
-        )}
-        <span className="hint">
-          {filtersActive ? `${visibleJobs.length} of ${jobs.length} shown · ` : ''}Changes save automatically.
-        </span>
-      </div>
-      )}
-
-      {jobsView && (
-      <JobTable
-        jobs={visibleJobs}
-        sort={sort}
-        onSort={handleSort}
-        knownSkills={skillOptions}
-        promptIds={pinnedIds}
-        onUpdate={handleUpdate}
-        onPromptDone={unpinJob}
-        onStatusFocus={holdJob}
-        onStatusBlur={releaseJob}
-        onDelete={handleDelete}
-        onEdit={setEditingJob}
-        onOpenCompany={setActiveCompany}
-        onOpenInterviews={(job) => setInterviewJobId(job.id)}
-        onGenerate={setGenerateFor}
-        onUploadDocument={handleUploadDocument}
-        onDeleteDocuments={handleDeleteDocuments}
-        generatingIds={generatingIds}
-        flaggedCompanies={flaggedCompanies}
-        favoriteCompanies={favoriteCompanies}
-        companyReferrals={companyReferrals}
-        isAdmin={isAdmin}
-      />
-      )}
+      </main>
 
       {usersOpen && (
         <UsersDialog people={people} onClose={() => setUsersOpen(false)} />

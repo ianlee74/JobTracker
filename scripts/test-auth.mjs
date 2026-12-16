@@ -8,6 +8,9 @@ import path from 'node:path';
 
 const dataDir = mkdtempSync(path.join(tmpdir(), 'jt-test-'));
 const PORT = 7181;
+// Do not start live provider lookups while testing company creation.
+delete process.env.ANTHROPIC_API_KEY;
+delete process.env.ANTHROPIC_AUTH_TOKEN;
 process.env.JOBTRACKER_DATA_DIR = dataDir;
 process.env.JOBTRACKER_PORT = String(PORT);
 process.env.JOBTRACKER_GOOGLE_CLIENT_ID = 'test-client-id.apps.googleusercontent.com';
@@ -135,6 +138,53 @@ await check('referred_by search hits the job', ['https://globex.example/3'], jso
 await check('admin can replace the referrals list (normalized)', 'Ann Lee', jsonBody('/api/company?name=Globex', { method: 'PATCH', body: JSON.stringify({ referrals: ['Ann Lee', 'ann lee', ' '] }), ...H(adminCookie) }).then(c => c.referrals));
 await check('companies list carries referrals', 'Ann Lee', jsonBody('/api/companies', H(adminCookie)).then(cs => cs.find(c => c.name === 'Globex').referrals));
 await check('user cannot edit referrals -> 403', 403, status('/api/company?name=Globex', { method: 'PATCH', body: JSON.stringify({ referrals: 'x' }), ...H(aliceCookie) }));
+
+// Company icons: automatic domain fallback, an explicit override, and permissions.
+const setLogoFields = (fields, cookie = adminCookie) => jsonBody('/api/company?name=Globex', {
+  method: 'PATCH', body: JSON.stringify(fields), ...H(cookie)
+});
+await check('favicon uses only the domain', 'https://www.google.com/s2/favicons?domain=globex.com&sz=128',
+  setLogoFields({ website: 'https://www.globex.com/about?query=private' }).then(c => c.logo_url));
+await check('explicit image overrides favicon', 'https://assets.globex.com/icon.png',
+  setLogoFields({ logo_url: 'https://assets.globex.com/icon.png' }).then(c => c.logo_url));
+await check('website changes keep custom image', 'https://assets.globex.com/icon.png',
+  setLogoFields({ website: 'https://globex.org' }).then(c => c.logo_url));
+await check('user cannot edit logo', 403, status('/api/company?name=Globex', {
+  method: 'PATCH', body: JSON.stringify({ logo_url: '' }), ...H(aliceCookie)
+}));
+await check('local logo sources rejected', 400, status('/api/company?name=Globex', {
+  method: 'PATCH', body: JSON.stringify({ logo_url: 'https://127.0.0.1/logo' }), ...H(adminCookie)
+}));
+await check('uncached custom logo is never proxied', 404, status('/api/company-logo?name=Globex', H(adminCookie)));
+await check('company logo requires authentication', 401, status('/api/company-logo?name=Globex', {}));
+await check('clear company logo', '', setLogoFields({ logo_url: '' }).then(c => c.logo_url));
+
+const { parseResearch, applyResearch } = await import('../server/research.js');
+const logoResearch = parseResearch(JSON.stringify({ website: 'https://globex.org', logo_url: 'https://cdn.globex.org/logo.png' }));
+await check('research proposes a logo', 'https://cdn.globex.org/logo.png', Promise.resolve(logoResearch.logo_url));
+await check('apply research saves the logo', logoResearch.logo_url, Promise.resolve(applyResearch('Globex', logoResearch).logo_url));
+await check('empty research keeps the logo', logoResearch.logo_url, Promise.resolve(applyResearch('Globex', parseResearch('{}')).logo_url));
+await check('research ignores unsafe sources', '', Promise.resolve(parseResearch('{"logo_url":"javascript:alert(1)"}').logo_url));
+const { logoKey, companyLogo } = await import('../server/company-logos.js');
+const { mkdirSync, writeFileSync } = await import('node:fs');
+const cacheDir = path.join(dataDir, 'company-logos');
+mkdirSync(cacheDir, { recursive: true });
+writeFileSync(path.join(cacheDir, logoKey(logoResearch.logo_url) + '.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+await check('user can load a cached mark', 'image/svg+xml', fetch('http://127.0.0.1:' + PORT + '/api/company-logo?name=Globex', H(aliceCookie)).then(r => r.headers.get('content-type')));
+const originalFetch = globalThis.fetch;
+try {
+  let downloads = 0;
+  globalThis.fetch = async () => {
+    downloads++;
+    return new Response(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'));
+  };
+  const source = 'https://www.google.com/s2/favicons?domain=globex.org&sz=128';
+  await check('favicon cached as PNG', 'image/png', companyLogo(cacheDir, source).then(icon => icon?.type));
+  await companyLogo(cacheDir, source);
+  await check('cache hit avoids a second request', 1, Promise.resolve(downloads));
+} finally {
+  globalThis.fetch = originalFetch;
+}
 
 // --- company profile fields (ticker, gross revenue, interview questions) and adding companies ---
 await check('ticker is normalized (exchange prefix dropped, upper-cased)', 'MSFT', jsonBody('/api/company?name=Globex', { method: 'PATCH', body: JSON.stringify({ ticker: 'nasdaq: msft' }), ...H(adminCookie) }).then(c => c.ticker));

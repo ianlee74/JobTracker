@@ -1,3 +1,4 @@
+import { faviconUrl, logoUrl } from './company-logos.js';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -526,6 +527,9 @@ if (!db.prepare('SELECT 1 FROM people LIMIT 1').get()) {
   const cols = db.prepare('PRAGMA table_info(companies)').all().map(c => c.name);
   if (!cols.includes('ticker')) {
     db.exec("ALTER TABLE companies ADD COLUMN ticker TEXT NOT NULL DEFAULT ''");
+  }
+  if (!cols.includes('logo_url')) {
+    db.exec("ALTER TABLE companies ADD COLUMN logo_url TEXT NOT NULL DEFAULT ''");
   }
   if (!cols.includes('gross_revenue')) {
     db.exec("ALTER TABLE companies ADD COLUMN gross_revenue TEXT NOT NULL DEFAULT ''");
@@ -1428,7 +1432,7 @@ export function reorderInterviewQuestions(interviewId, ids) {
 
 // The shape of a company with no saved row yet: every profile field blank and,
 // for whichever person is asking, neither flag set.
-const COMPANY_DEFAULTS = { website: '', note: '', company_type: '', employee_count: '', ticker: '', gross_revenue: '', interview_questions: '', job_boards: '', referrals: '', not_interested: 0, favorite: 0 };
+const COMPANY_DEFAULTS = { website: '', logo_url: '', note: '', company_type: '', employee_count: '', ticker: '', gross_revenue: '', interview_questions: '', job_boards: '', referrals: '', not_interested: 0, favorite: 0 };
 
 // The per-person flags (favorite, not_interested); everything else on a
 // company is its shared profile.
@@ -1468,7 +1472,7 @@ export function getCompany(name, { personId } = {}) {
   return { name, ...COMPANY_DEFAULTS, ...(row || {}), ...(flags || {}), job_count: count.n };
 }
 
-const COMPANY_FIELDS = ['website', 'note', 'company_type', 'employee_count', 'ticker', 'gross_revenue', 'interview_questions', 'job_boards', 'referrals'];
+const COMPANY_FIELDS = ['website', 'logo_url', 'note', 'company_type', 'employee_count', 'ticker', 'gross_revenue', 'interview_questions', 'job_boards', 'referrals'];
 
 // Canonicalize a caller-supplied value against a preset list (case-insensitive);
 // values that don't match any preset are kept as given.
@@ -1486,6 +1490,16 @@ export function upsertCompany(name, fields, { personId } = {}) {
   const flags = Object.fromEntries(Object.entries(fields).filter(([k]) => COMPANY_FLAGS.includes(k)));
   if (Object.keys(flags).length && personId == null) {
     throw new Error('favorite and not_interested are per person — specify the person they apply to');
+  }
+  if ('logo_url' in fields) {
+    const url = logoUrl(fields.logo_url);
+    if (fields.logo_url && !url) throw new Error('Use a public HTTPS image URL for the company logo.');
+    fields = { ...fields, logo_url: url };
+  } else if ('website' in fields) {
+    const old = db.prepare('SELECT website, logo_url FROM companies WHERE name = ?').get(name);
+    if (!old?.logo_url || old.logo_url === faviconUrl(old.website)) {
+      fields = { ...fields, logo_url: faviconUrl(fields.website) };
+    }
   }
   if (fields.company_type) fields = { ...fields, company_type: normalizePreset(fields.company_type, COMPANY_TYPES) };
   if (fields.employee_count) fields = { ...fields, employee_count: normalizePreset(fields.employee_count, EMPLOYEE_COUNTS) };
