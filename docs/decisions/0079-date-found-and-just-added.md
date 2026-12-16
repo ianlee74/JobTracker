@@ -31,6 +31,8 @@ live once in `web/src/styles.css` (`:root`), since both views use them; split-vi
 **Verification:** `scripts/test-dates.mjs` (added to `npm test`) covers `isRecentlyAdded`
 (1 minute, 23h59m, exactly 24h, 3 days, 1 hour in the future, missing/empty/unparseable) and
 `formatShortDate` (current year, another year, empty, unparseable, no UTC off-by-one in several
-timezones). In the build environment, shell commands other than git were not permitted, so
-dependencies could not be installed and `npm test`, `npm run build` and the spec's manual checks
-1–6 have not been run yet. No UI tests were added because the repo has no UI test harness.
+timezones). `npm ci`, `npm run build` and `npm test` were run in the build environment: the build
+succeeds and all tests pass (test-auth 150/150, test-dates all passed). The spec's manual checks
+1–6 need a browser and have not been run; check row height at 1400px first (`.job-side` uses
+`line-height: 1.2` to keep a badged row near the 95px minimum). No UI tests were added because the
+repo has no UI test harness.
