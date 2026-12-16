@@ -8,7 +8,7 @@ import CompanyPage from './CompanyPage.jsx';
 import CompaniesPage from './CompaniesPage.jsx';
 import ContactsPage from './ContactsPage.jsx';
 import InterviewsPage from './InterviewsPage.jsx';
-import SettingsDialog from './SettingsDialog.jsx';
+import SettingsPage from './SettingsPage.jsx';
 import UsersDialog from './UsersDialog.jsx';
 import GenerateDialog from './GenerateDialog.jsx';
 import { useUser } from './AuthGate.jsx';
@@ -258,9 +258,12 @@ export default function App() {
     return Number.isInteger(saved) && saved > 0 ? saved : null;
   });
   const [addPersonOpen, setAddPersonOpen] = useState(false);
-  // The main view: the job list, the companies list, or the contacts list. A
-  // company page opens on top of any of them and goes back to it.
-  const [view, setView] = useState('jobs'); // jobs | companies | contacts
+  // The main view: the job list, the companies list, the contacts list, or
+  // the Settings page (admins only). A company page opens on top of any of
+  // the lists and goes back to it.
+  const [view, setView] = useState('jobs'); // jobs | companies | contacts | settings
+  // Whether the Settings page holds unsaved edits; leaving it then asks first.
+  const [settingsDirty, setSettingsDirty] = useState(false);
   const [activeCompany, setActiveCompany] = useState(null);
   // The "Add a job" page replaces the job list until the job is added or cancelled.
   const [addingJob, setAddingJob] = useState(false);
@@ -287,7 +290,6 @@ export default function App() {
   const [error, setError] = useState(null);
   const [savedFlash, setSavedFlash] = useState(false);
   const [editingJob, setEditingJob] = useState(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [usersOpen, setUsersOpen] = useState(false);
   const [generatingIds, setGeneratingIds] = useState(new Set()); // jobs with a generation in flight
   const [generateFor, setGenerateFor] = useState(null); // job whose special-instructions dialog is open
@@ -419,6 +421,9 @@ export default function App() {
   const handleSelectPerson = (value) => {
     if (value === '__add__') setAddPersonOpen(true);
     else {
+      // The select is controlled by personId, so a cancelled leave keeps it
+      // on the current person.
+      if (!confirmLeaveSettings()) return;
       setSelectedId(null);
       setDetailOpen(false);
       setPersonId(Number(value));
@@ -654,6 +659,21 @@ export default function App() {
     setDetailOpen(false);
   };
 
+  // Every user-triggered way off the Settings page checks this exactly once,
+  // first, so unsaved settings are never dropped silently (showView itself
+  // stays unguarded).
+  const confirmLeaveSettings = () => {
+    if (view !== 'settings' || !settingsDirty) return true;
+    return window.confirm('You have unsaved changes in Settings. Leave without saving?');
+  };
+
+  // Rail navigation and the Settings page's back link. Re-opening Settings
+  // while already on it isn't leaving it, so it doesn't ask.
+  const navigate = (next) => {
+    if (next !== 'settings' && !confirmLeaveSettings()) return;
+    showView(next);
+  };
+
   // Leaving the Interviews page: the job list's interview counts may have changed.
   const closeInterviews = () => {
     setInterviewJobId(null);
@@ -774,6 +794,7 @@ export default function App() {
   const allCount = STATUSES.reduce((count, stage) => count + (HIDDEN_STATUSES.includes(stage) ? 0 : tileCounts[stage]), 0);
   const stageButton = stage => (
     <button key={stage} aria-pressed={statusFilters.includes(stage)} onClick={() => {
+      if (!confirmLeaveSettings()) return; // before the filter changes
       toggleStatus(stage);
       showView('jobs');
     }}>
@@ -800,7 +821,7 @@ export default function App() {
         <nav aria-label="Main">
           {['Jobs', 'Companies', 'Contacts'].map(label => (
             <button key={label} aria-current={view === label.toLowerCase() ? 'page' : undefined}
-              onClick={() => showView(label.toLowerCase())}>
+              onClick={() => navigate(label.toLowerCase())}>
               <Icon name={label} />{label}
             </button>
           ))}
@@ -808,7 +829,7 @@ export default function App() {
         <nav className="stages" aria-label="Job stages">
           <h2>Stages</h2>
           <button title={stats?.lastFound ? 'Latest found ' + stats.lastFound : undefined}
-            onClick={() => { clearFilters(); showView('jobs'); }}>
+            onClick={() => { if (!confirmLeaveSettings()) return; clearFilters(); showView('jobs'); }}>
             <Icon name="layers" />All jobs<span>{allCount}</span>
           </button>
           {MAIN_STAGES.map(stageButton)}
@@ -821,7 +842,7 @@ export default function App() {
           {isAdmin && user.auth_enabled && <button onClick={() => { setMenuOpen(false); setUsersOpen(true); }}>
             <Icon name="Contacts" />Manage users
           </button>}
-          {isAdmin && <button onClick={() => { setMenuOpen(false); setSettingsOpen(true); }}>
+          {isAdmin && <button aria-current={view === 'settings' ? 'page' : undefined} onClick={() => navigate('settings')}>
             <Icon name="settings" />Settings
           </button>}
           {isAdmin && people.length > 0 && (
@@ -844,7 +865,10 @@ export default function App() {
               <span className="user-name">{user.name || user.email}</span>
               <button
                 className="clear-btn signout-btn"
-                onClick={async () => { try { await signOut(); } finally { window.location.reload(); } }}
+                onClick={async () => {
+                  if (!confirmLeaveSettings()) return;
+                  try { await signOut(); } finally { window.location.reload(); }
+                }}
                 title="Sign out"
               >
                 Sign out
@@ -943,6 +967,19 @@ export default function App() {
           onSave={handleSaveContact}
           onDelete={handleDeleteContact}
           onOpenCompany={setActiveCompany}
+        />
+      )}
+
+      {view === 'settings' && !activeCompany && isAdmin && (
+        <SettingsPage
+          key={personId ?? 'none'}
+          personId={personId}
+          personName={personName}
+          authEnabled={user.auth_enabled}
+          onManageUsers={() => setUsersOpen(true)}
+          onBack={() => navigate('jobs')}
+          onDirtyChange={setSettingsDirty}
+          onSaved={() => { flashSaved(); refresh(); }}
         />
       )}
 
@@ -1056,15 +1093,6 @@ export default function App() {
             setGenerateFor(null);
             handleGenerateOne(job, instructions);
           }}
-        />
-      )}
-
-      {settingsOpen && personId != null && (
-        <SettingsDialog
-          personId={personId}
-          personName={people.find(p => p.id === personId)?.name}
-          onClose={() => setSettingsOpen(false)}
-          onSaved={() => { flashSaved(); refresh(); }}
         />
       )}
 

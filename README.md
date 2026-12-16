@@ -51,7 +51,7 @@ claude mcp add jobtracker -- node C:\Code\JobTracker\server\mcp-server.js
 
 Then update the Cowork job's instructions: instead of generating a new HTML file, call the `add_jobs` tool with the day's findings. Duplicate URLs are skipped automatically, so it's always safe to send everything found.
 
-Each person can also carry their own **Job search instructions** (Settings ⚙, or the `update_person` MCP tool) — standing guidance like target roles, locations, salary floor, preferred sources, and deal-breakers. They're returned by `list_people`, so an AI doing the searching reads each person's instructions from the tracker itself instead of keeping them in its own notes.
+Each person can also carry their own **Job search instructions** (the **Settings** page in the sidebar, or the `update_person` MCP tool) — standing guidance like target roles, locations, salary floor, preferred sources, and deal-breakers. They're returned by `list_people`, so an AI doing the searching reads each person's instructions from the tracker itself instead of keeping them in its own notes.
 
 ### MCP tools
 
@@ -119,10 +119,10 @@ Every job also has a seniority **level** used for grouping and filtering: `Senio
 
 ## Tailored resumes & cover letters
 
-JobTracker can generate a resume and cover letter tailored to a specific posting, using the Anthropic API (Claude Opus). The standard resume and documents folder are configured **per person** — open Settings with a person selected in the header and you're editing that person's config (generation for a job always uses the resume of the person the job belongs to). Setup:
+JobTracker can generate a resume and cover letter tailored to a specific posting, using the Anthropic API (Claude Opus). The standard resume and documents folder are configured **per person** — open the **Settings** page (sidebar) with a person selected in the sidebar's person picker and you're editing that person's config (generation for a job always uses the resume of the person the job belongs to). Setup:
 
 1. Set `ANTHROPIC_API_KEY` in the environment the server runs in, then start the server. The key is never stored by the app.
-2. Open **Settings** (⚙ in the UI) and set the selected person's **Standard resume** — use **Choose file…** (native Windows dialog) or drag-and-drop. Either way the server stores a snapshot it can read, and the browser keeps a link to your original file (File System Access API), refreshing the snapshot from it automatically before every generation — so edits to your resume are always picked up. A **⟳ Refresh from original now** button in Settings forces a sync, and typing/pasting a path into the field still points at a server-side file directly (read in place, no snapshot). Supported formats: PDF, Word `.docx`, Markdown, or plain text. The resume is the source of truth for **content** — generated documents never claim anything that isn't in it — but not for formatting: every generated document is a `.docx` built on the app-wide template at `skills/templates/resume.docx`, so all resumes and cover letters, for every person, come out in the same layout and style regardless of what the standard resume looks like.
+2. Open the **Settings** page (sidebar) and set the selected person's **Standard resume** — use **Choose file…** (native Windows dialog) or drag-and-drop. The page is grouped into Profile, Job search, Resume & documents and AI sections; changes are kept until you click **Save settings**, and leaving with unsaved changes asks first. Either way the server stores a snapshot it can read, and the browser keeps a link to your original file (File System Access API), refreshing the snapshot from it automatically before every generation — so edits to your resume are always picked up. A **⟳ Refresh from original now** button in Settings forces a sync, and typing/pasting a path into the field still points at a server-side file directly (read in place, no snapshot). Supported formats: PDF, Word `.docx`, Markdown, or plain text. The resume is the source of truth for **content** — generated documents never claim anything that isn't in it — but not for formatting: every generated document is a `.docx` built on the app-wide template at `skills/templates/resume.docx`, so all resumes and cover letters, for every person, come out in the same layout and style regardless of what the standard resume looks like.
 3. Optionally change the **Documents folder** (default: `data/documents`).
 
 Generate from the ✨ button on any job row, or from Claude via the `generate_documents` MCP tool. Either way, generation starts by asking for **special instructions** for that application — what to emphasize or leave out, tone, a project to foreground, what a recruiter said. The ✨ button opens a dialog for them (leave it blank to skip), and the MCP tool's description tells Claude to ask before calling it, passing the answer as `instructions`. They are folded into the generation prompt as guidance that steers both documents, not pasted into them, and they never override the rule that the standard resume is the only source of facts. Each job gets its own subfolder (`<id> - <company> - <title>`) containing the resume and cover letter as `.docx` files; the `job_documents` table stores their relative paths. Local `file://` postings are sent to the model directly; http(s) postings are fetched by the model via web fetch.
@@ -153,7 +153,7 @@ Everything on the page saves automatically. The generation prompt is the **`inte
 
 ## Interested-jobs digest email & candidate feedback
 
-JobTracker can compose an email digest of every job currently in `Interested` status, addressed to the person the jobs belong to (set their **Email address** in Settings ⚙, or via the `update_person` MCP tool). Each job in the email has a link to the posting, a short summary of why it looks like a good fit (the job's `fit` field), and three feedback links for the candidate:
+JobTracker can compose an email digest of every job currently in `Interested` status, addressed to the person the jobs belong to (set their **Email address** on the Settings page, or via the `update_person` MCP tool). Each job in the email has a link to the posting, a short summary of why it looks like a good fit (the job's `fit` field), and three feedback links for the candidate:
 
 - **✅ I applied** — marks the job `Applied`.
 - **👍 Still interested** — notes the confirmation on the job.
@@ -218,4 +218,4 @@ npm run dev      # Vite dev server on :5173, proxying /api to :7080
 
 Everything is in `data/jobtracker.db` (gitignored). Back it up by copying the file.
 
-Databases from before multi-person support migrate automatically on first start: existing jobs and the resume/documents settings move to a seeded person named "Default" — rename them via Settings (⚙) or the `update_person` MCP tool.
+Databases from before multi-person support migrate automatically on first start: existing jobs and the resume/documents settings move to a seeded person named "Default" — rename them on the Settings page or the `update_person` MCP tool.
