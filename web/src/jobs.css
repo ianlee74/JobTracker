@@ -152,6 +152,12 @@
 .facts dt { color: var(--text-muted); }
 .facts dd { margin: 0; font-size: 18px; min-width: 0; }
 .facts select { font: inherit; color: inherit; cursor: pointer; background: transparent; border: 0; max-width: 100%; margin-left: -4px; }
+.posting-cta {
+  display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; margin: 0 0 20px;
+  border: 1px solid var(--primary); border-radius: 8px; color: var(--primary); font-weight: 600; text-decoration: none;
+}
+.posting-cta:hover, .posting-cta:focus-visible { background: var(--primary); color: white; text-decoration: none; }
+.posting-cta:focus-visible { outline: 2px solid var(--highlight); outline-offset: 2px; }
 .detail-tabs { display: flex; border-bottom: 1px solid var(--border); gap: 12px; }
 .detail-tabs button {
   padding: 16px; color: var(--text-muted); font: 600 21px var(--serif); position: relative;
@@ -212,6 +218,7 @@
   .job-controls .filter-panel, .table-view .filter-panel { position: fixed; top: 22dvh; right: 16px; max-height: 70dvh; }
   .controls.job-controls { margin: 12px 0; }
   .company-heading { width: 100%; }
+  .posting-cta { display: flex; justify-content: center; }
   .detail-tabs { gap: 0; justify-content: space-between; }
   .detail-tabs button { padding: 12px 3px; font-size: 16px; }
   .facts div { grid-template-columns: 25px minmax(0,1fr); }

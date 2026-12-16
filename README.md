@@ -24,6 +24,8 @@ npm start
 
 Then open http://localhost:7080. The UI auto-refreshes every 30 seconds, so changes Claude makes through the MCP server appear while the page is open.
 
+Selecting a job opens its details; the **View job posting & apply ↗** button under the salary/level/category facts opens the original posting in a new tab.
+
 ## Connecting Claude via MCP
 
 The MCP server is `server/mcp-server.js` (stdio). It does not need the web server running — it talks straight to the database.
