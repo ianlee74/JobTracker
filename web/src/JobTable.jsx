@@ -1,6 +1,6 @@
 import CompanyMark from './CompanyMark.jsx';
 import React, { useEffect, useRef, useState } from 'react';
-import { STATUSES, STATUS_COLORS, LEVELS, REJECTION_REASONS, STALE_APPLIED_DAYS, CUSTOM_REASONS_LIST_ID, formatSalaryRange, formatDollars, jobHref, parseSkills } from './constants.js';
+import { STATUSES, STATUS_COLORS, LEVELS, REJECTION_REASONS, STALE_APPLIED_DAYS, CUSTOM_REASONS_LIST_ID, formatSalaryRange, formatDollars, jobHref, parseSkills, isRecentlyAdded, addedTitle } from './constants.js';
 import { documentUrl } from './api.js';
 import SkillsPicker from './SkillsPicker.jsx';
 
@@ -598,7 +598,10 @@ function JobRow({ job, logo, wide, isAdmin, knownSkills, referrals, promptOpen, 
   const mainRow = (
     <tr className={wide ? 'main-row' : undefined}>
       <td className="cell-id" rowSpan={span}>{job.id}</td>
-      <td className="cell-date" rowSpan={span}>{job.date_found}</td>
+      <td className="cell-date" rowSpan={span}>
+        {job.date_found}
+        {isRecentlyAdded(job) && <><br /><span className="just-added" title={addedTitle(job)}>Just added</span></>}
+      </td>
       <td className="cell-title" rowSpan={span}>
         <a href={jobHref(job.url)} target="_blank" rel="noopener noreferrer">{job.title}</a>
         {job.fit && <div className="fit">{job.fit}</div>}

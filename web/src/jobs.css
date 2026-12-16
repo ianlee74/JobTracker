@@ -125,6 +125,10 @@
 .job-stage { display: flex; align-items: center; gap: 8px; max-width: 108px; font-size: 16px; color: var(--text-muted); }
 .job-stage i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
 .job-item[aria-current=true] .job-copy > span, .job-item[aria-current=true] .job-stage { color: var(--text); }
+.job-side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.job-found { font-size: 14px; color: var(--text-muted); white-space: nowrap; }
+.job-item[aria-current=true] .job-found { color: var(--text); }
+.job-item[aria-current=true] .just-added { background: var(--recent); color: #10223a; }
 .digest { justify-content: center; font: inherit; padding: 12px; margin: 16px var(--gutter) 30px; }
 .digest:not(:disabled):hover, .job-controls .multi-select-btn:hover { background: var(--selected); }
 .table-view .jobs-toolbar { padding: 0 0 12px; max-width: 780px; }
@@ -202,7 +206,9 @@
 @media (max-width: 1390px) {
   .job-item { gap: 10px; grid-template-columns: auto minmax(0,1fr); row-gap: 5px; }
   .job-item .company-mark { grid-row: span 2; width: 40px; height: 40px; font-size: 16px; }
-  .job-stage { grid-column: 2; max-width: none; font-size: 13px; }
+  .job-side { grid-column: 2; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+  .job-stage { max-width: none; font-size: 13px; }
+  .job-found { font-size: 13px; }
   .job-stage i { width: 8px; height: 8px; }
   .job-copy > span { margin-top: 3px; font-size: 14px; }
   .detail-tabs button { padding: 14px 10px; font-size: 17px; }
@@ -218,7 +224,7 @@
 }
 @media (max-width: 1000px) {
   .detail-tabs button { font-size: 16px; }
-  .job-stage, .job-copy > span { font-size: 14px; }
+  .job-stage, .job-found, .job-copy > span { font-size: 14px; }
 }
 @media (max-width: 820px) {
   .split { grid-template-columns: minmax(0,1fr); }

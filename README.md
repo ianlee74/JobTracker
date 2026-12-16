@@ -26,6 +26,8 @@ Then open http://localhost:7080. The UI auto-refreshes every 30 seconds, so chan
 
 Selecting a job opens its details; the **View job posting & apply ↗** button under the salary/level/category facts opens the original posting in a new tab.
 
+Each job in the list shows the date it was found, and jobs added in the last 24 hours (for example by a scheduled job search) carry a yellow **Just added** badge in both the list and table views.
+
 ## Connecting Claude via MCP
 
 The MCP server is `server/mcp-server.js` (stdio). It does not need the web server running — it talks straight to the database.
