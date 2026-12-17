@@ -276,7 +276,7 @@ export function AppliedDetails({ job, prompt, onUpdate, onDone }) {
       />
       <button
         type="button"
-        className="applied-done-btn"
+        className="primary-btn applied-done-btn"
         onClick={() => {
           flush();
           setOpen(false);
