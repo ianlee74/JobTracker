@@ -189,6 +189,7 @@
 .overview-line .referral-summary:hover, .overview-line .applied-summary:hover { color: var(--accent); }
 .overview-line .applied-notes-preview { white-space: pre-wrap; }
 .job-detail .reason-input, .job-detail .reason-select { font-size: 15px; padding: 9px; }
+.job-detail .applied-done-btn { font-size: 14px; padding: 7px 16px; }
 .detail-section { padding: 14px 0; }
 .detail-section + .detail-section, .overview-line + .detail-section { border-top: 1px solid var(--line); }
 .detail-section h3 { margin-bottom: 8px; min-height: 28px; }
