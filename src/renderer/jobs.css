@@ -1,10 +1,6 @@
 /* JobTracker workspace */
 .shell {
   --line: var(--border);
-  --active-bg: #1a3968;
-  --control-border: #425975;
-  --selected: #062761;
-  --highlight: #53c4ff;
   --gutter: clamp(16px, 1.8vw, 32px);
   display: grid;
   grid-template-columns: clamp(212px, 17.6vw, 295px) minmax(0,1fr);
@@ -22,18 +18,18 @@
 .shell summary { list-style: none; }
 .shell summary::-webkit-details-marker { display: none; }
 .shell .saved-flash {
-  position: fixed; bottom: 16px; right: 24px; z-index: 120; color: #9ae4ff;
+  position: fixed; bottom: 16px; right: 24px; z-index: 120; color: var(--flash-text);
   pointer-events: none; background: var(--card); padding: 8px 12px; border-radius: 8px;
 }
 .shell .error-banner { margin: 8px; overflow-wrap: anywhere; }
 .nav-shade, .list-back { display: none; }
 .rail, .job-list, .job-detail, .results, .secondary, .table-view {
-  min-width: 0; min-height: 0; overflow: auto; scrollbar-color: #394b69 transparent; scrollbar-width: thin;
+  min-width: 0; min-height: 0; overflow: auto; scrollbar-color: var(--scrollbar) transparent; scrollbar-width: thin;
 }
 .rail, .job-list { border-right: 1px solid var(--line); display: flex; flex-direction: column; }
-.job-list { background: #112039; }
+.job-list { background: var(--list-bg); }
 /* The rail: Settings and the person selector live in the title bar (0089). */
-.rail { padding: 14px clamp(12px, 1.25vw, 22px) 26px; background: #0e1a2d; }
+.rail { padding: 14px clamp(12px, 1.25vw, 22px) 26px; background: var(--rail-bg); }
 .rail nav button, .rail summary, .icon-btn, .company-heading button,
 .job-item, .detail-tabs button, .job-sort button {
   background: transparent; border: 0; font: inherit; color: inherit; padding: 0;
@@ -43,8 +39,8 @@
   width: 100%; border-radius: 8px; text-align: left; min-height: 48px;
 }
 .rail nav button:hover, .rail summary:hover,
-.job-item:hover, .icon-btn:hover, .job-menu > :hover { background: #112443; }
-.rail nav button[aria-current], .rail nav button[aria-pressed=true] { background: #174081; color: var(--heading); }
+.job-item:hover, .icon-btn:hover, .job-menu > :hover { background: var(--hover-bg); }
+.rail nav button[aria-current], .rail nav button[aria-pressed=true] { background: var(--nav-active-bg); color: var(--heading); }
 .rail nav button .rail-count, .rail summary svg:last-child { margin-left: auto; font-variant-numeric: tabular-nums; }
 .rail details[open] summary svg:last-child { transform: rotate(180deg); }
 .rail .stages { border-top: 1px solid var(--border); padding-top: 16px; }
@@ -93,7 +89,7 @@
 .job-controls .multi-select-btn { font-size: 16px; padding: 0 14px; height: 44px; }
 .job-controls .filter-panel {
   left: auto; right: 0; max-width: calc(100vw - 36px); max-height: 55dvh; overflow: auto;
-  box-shadow: 0 14px 38px #0009;
+  box-shadow: 0 14px 38px var(--shadow-strong);
 }
 .job-controls .filter-panel select { min-width: 0; }
 .results-bar { font-size: 15px; color: var(--text-muted); }
@@ -146,7 +142,7 @@
 .company-heading .company-mark { margin-right: 8px; width: 42px; height: 42px; }
 .company-heading button:first-of-type { color: var(--heading); font: 400 23px var(--title-font); letter-spacing: -.035em; text-align: left; overflow-wrap: anywhere; min-width: 0; }
 .company-heading button:first-of-type:hover, .job-detail h2 a:hover, .job-sort button:hover { color: var(--highlight); }
-.favorite[aria-pressed=true] svg { color: #fbc055; fill: currentColor; }
+.favorite[aria-pressed=true] svg { color: var(--favorite); fill: currentColor; }
 .job-actions { gap: 8px; }
 .job-actions details { position: relative; }
 .job-actions .status-select {
@@ -156,10 +152,10 @@
 }
 .job-menu {
   position: absolute; right: 0; top: 100%; min-width: 162px; padding: 6px; z-index: 3;
-  background: var(--card); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 24px #0006;
+  background: var(--card); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 24px var(--shadow);
 }
 .job-menu > * { display: block; padding: 10px; font: inherit; color: var(--text-muted); text-decoration: none; }
-.job-menu button { width: 100%; border: 0; color: #ff9ca6; background: transparent; text-align: left; }
+.job-menu button { width: 100%; border: 0; color: var(--danger-text); background: transparent; text-align: left; }
 .job-menu .job-menu-id { display: flex; align-items: center; gap: 8px; color: var(--text-muted); white-space: nowrap; }
 .job-detail h2 { margin: 27px 0 22px; color: var(--heading); font: 400 clamp(33px, 2.45vw, 47px)/1.18 var(--title-font); letter-spacing: -.035em; }
 .job-detail h2 a { color: inherit; text-decoration: none; }
@@ -282,14 +278,14 @@ table .company-mark, .company-header .company-mark {
 .settings-shell { flex: 1; min-height: 0; display: grid; grid-template-columns: 240px minmax(0,1fr); }
 .settings-nav {
   min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 4px;
-  padding: 14px 12px 26px; background: #0e1a2d; border-right: 1px solid var(--line);
+  padding: 14px 12px 26px; background: var(--rail-bg); border-right: 1px solid var(--line);
 }
 .settings-nav button {
   display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 14px; border: 0; border-radius: 8px;
   background: transparent; color: inherit; font: inherit; font-size: 16px; text-align: left;
 }
-.settings-nav button:hover { background: #112443; }
-.settings-nav button[aria-current] { background: #174081; color: var(--heading); }
+.settings-nav button:hover { background: var(--hover-bg); }
+.settings-nav button[aria-current] { background: var(--nav-active-bg); color: var(--heading); }
 .settings-nav .settings-back { color: var(--text-muted); width: auto; align-self: flex-start; }
 .settings-nav-head { padding: 12px 14px 6px; }
 .settings-nav-head h1 { margin: 0; font: 400 28px var(--title-font); color: var(--heading); letter-spacing: -.035em; }
@@ -325,12 +321,13 @@ table .company-mark, .company-header .company-mark {
 .settings-row.stacked > label { padding-top: 0; }
 .settings-field { display: flex; flex-direction: column; min-width: 0; }
 .settings-value { padding-top: 9px; font-size: 15px; }
-.settings-field input, .settings-field textarea {
+.settings-field input, .settings-field textarea, .settings-field select {
   width: 100%; min-width: 0; padding: 9px 12px; border: 1px solid var(--control-border); border-radius: 8px;
   background: var(--bg); color: var(--text); font: 400 15px var(--body-font);
 }
 .settings-field textarea { resize: vertical; line-height: 1.5; }
-.settings-field input:focus, .settings-field textarea:focus { outline: none; border-color: var(--highlight); }
+.settings-field select { width: auto; min-width: 220px; align-self: flex-start; }
+.settings-field input:focus, .settings-field textarea:focus, .settings-field select:focus { outline: none; border-color: var(--highlight); }
 .settings-field input::placeholder, .settings-field textarea::placeholder { color: var(--text-muted); opacity: .75; }
 .settings-page .settings-hint { font-size: 13.5px; line-height: 1.5; margin-top: 6px; }
 .settings-page .clear-btn, .settings-page .primary-btn { font-size: 15px; padding: 9px 16px; }

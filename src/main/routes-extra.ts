@@ -106,13 +106,18 @@ export async function extraRoutes(req: Request, url: URL, _parts: string[]): Pro
     // ---- Settings → App ----
     if (url.pathname === "/api/app-settings" && (method === "GET" || method === "PUT")) {
       const { app } = await import("electron");
-      const { readConfig, writeConfig } = await import("../core/config.js");
+      const { readConfig, writeConfig, normalizeTheme, THEMES } = await import("../core/config.js");
       if (method === "PUT") {
         const b = await body();
         const patch: any = {};
+        if (b.theme !== undefined) {
+          if (!THEMES.includes(b.theme)) return json(400, { error: `theme must be one of: ${THEMES.join(", ")}` });
+          patch.theme = b.theme;
+        }
         if (typeof b.keepInTray === "boolean") patch.keepInTray = b.keepInTray;
         if (typeof b.catchUp === "boolean") patch.catchUp = b.catchUp;
         if (Object.keys(patch).length) writeConfig(patch);
+        if (patch.theme) (await import("./theme.js")).applyTheme(patch.theme);
         if (typeof b.startAtLogin === "boolean") {
           app.setLoginItemSettings({ openAtLogin: b.startAtLogin, args: ["--hidden"] });
         }
@@ -121,6 +126,7 @@ export async function extraRoutes(req: Request, url: URL, _parts: string[]): Pro
       return json(200, {
         keepInTray: (await import("./app-events.js")).keepsRunning(),
         catchUp: c.catchUp !== false,
+        theme: normalizeTheme(c.theme),
         startAtLogin: app.getLoginItemSettings({ args: ["--hidden"] }).openAtLogin,
         version: app.getVersion(),
         packaged: app.isPackaged,

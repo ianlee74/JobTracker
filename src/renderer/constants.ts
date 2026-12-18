@@ -174,19 +174,12 @@ export function docsReady(job) {
 // to or closed, where ready documents mean it's time to apply.
 export const READY_BADGE_STATUSES = ['new', 'Interested'];
 
-export const STATUS_COLORS = {
-  'new': '#acbdd4',
-  'Interested': '#b599ff',
-  'Not Interested': '#a8a29e',
-  'Applied': '#509dff',
-  'No Response': '#ffbf65',
-  'Interviewing': '#2cd4ff',
-  'Offer': '#54d9ae',
-  'Accepted': '#75e59a',
-  'Declined Offer': '#aebed5',
-  'Rejected': '#ff81aa',
-  'Withdrew': '#c5bab6',
-  'Not Moving Forward': '#b4c1d2',
-  'No Longer Available': '#fc9090',
-  'Duplicate': '#94a3b8'
-};
+// Each status colour is a CSS variable (--status-<name> in styles.css), so it follows the theme.
+const COLORED_STATUSES = [
+  "new", "Interested", "Not Interested", "Applied", "No Response", "Interviewing", "Offer", "Accepted",
+  "Declined Offer", "Rejected", "Withdrew", "Not Moving Forward", "No Longer Available", "Duplicate",
+];
+export const statusVar = (status: string) => `--status-${status.toLowerCase().replace(/ /g, "-")}`;
+export const STATUS_COLORS: Record<string, string> = Object.fromEntries(
+  COLORED_STATUSES.map(s => [s, `var(${statusVar(s)})`]),
+);
