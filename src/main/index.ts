@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { files, homeDir } from "../core/paths.js";
 import { ORIGIN, SCHEME, handleScheme, registerScheme } from "./protocol.js";
 import { loadWindowState, saveWindowState } from "./window-state.js";
+import { isAllowedMainNavigation, isAppWindowUrl } from "./window-rules.js";
 import { setSecretResolver } from "../core/secrets.js";
 import { secretFile } from "./secrets.js";
 
@@ -115,10 +116,19 @@ function runWindow(headless: boolean) {
     return "allow-app-window";
   }
 
-  function wireContents(w: BrowserWindow) {
+  /** The origins that serve the app: jobtracker://app, plus Vite's in dev. */
+  const appOrigins = [ORIGIN, ...(dev && process.env.ELECTRON_RENDERER_URL ? [process.env.ELECTRON_RENDERER_URL] : [])];
+
+  /**
+   * The rules every app window gets (the main window and the child windows it opens). homeUrl
+   * is what that window was opened with; it is reloaded after a crash or a failed load, so a
+   * window can't be left blank.
+   */
+  function wireContents(w: BrowserWindow, homeUrl: string) {
     w.webContents.setWindowOpenHandler(({ url }) => {
-      const appPage = url.startsWith(ORIGIN) && !url.startsWith(`${ORIGIN}/api/document`) && !url.startsWith(`${ORIGIN}/api/local-file`);
-      if (appPage) {
+      // Only the known app pages open as app windows; everything else goes through openLink
+      // (the browser, a document's own app) or nowhere.
+      if (isAppWindowUrl(url, appOrigins)) {
         return {
           action: "allow",
           overrideBrowserWindowOptions: {
@@ -135,18 +145,61 @@ function runWindow(headless: boolean) {
       void openLink(url, w);
       return { action: "deny" };
     });
+    // In place, a window only ever (re)loads the app's own document. Any other app path would
+    // get index.html from the SPA fallback at a deep URL and could stay blank.
     w.webContents.on("will-navigate", (e, url) => {
-      const u = new URL(url);
-      const sameApp = u.origin === ORIGIN || (dev && u.origin === new URL(process.env.ELECTRON_RENDERER_URL || "http://x").origin);
-      if (sameApp && !u.pathname.startsWith("/api/")) return;
+      if (isAllowedMainNavigation(url, appOrigins)) return;
       e.preventDefault();
       void openLink(url, w);
+    });
+
+    // A crashed or failed page reloads; more than 3 times a minute gives up with a message.
+    let reloads: number[] = [];
+    const recover = (why: string) => {
+      if (quitting || w.isDestroyed()) return;
+      const now = Date.now();
+      reloads = reloads.filter((t) => now - t < 60_000);
+      if (reloads.length >= 3) {
+        dialog.showErrorBox("JobTracker stopped responding", `The window kept failing (${why}). Close it and open JobTracker again.`);
+        return;
+      }
+      reloads.push(now);
+      console.error(`Reloading the window: ${why}`);
+      void w.loadURL(homeUrl);
+    };
+    w.webContents.on("render-process-gone", (_e, details) => {
+      if (details.reason !== "clean-exit") recover(`renderer ${details.reason}`);
+    });
+    w.webContents.on("did-fail-load", (_e, errorCode, errorDescription, _url, isMainFrame) => {
+      if (isMainFrame && errorCode !== -3) recover(`load failed: ${errorDescription} (${errorCode})`);
+    });
+
+    // A page's beforeunload (Settings with unsaved edits) would otherwise cancel the close
+    // silently. Ask instead; preventDefault lets the unload go ahead.
+    w.webContents.on("will-prevent-unload", (e) => {
+      const choice = dialog.showMessageBoxSync(w, {
+        type: "question",
+        buttons: ["Leave", "Stay"],
+        defaultId: 1,
+        cancelId: 1,
+        message: "You have unsaved changes in Settings. Leave without saving?",
+      });
+      if (choice === 0) e.preventDefault();
+    });
+
+    // F11 toggles full screen even when the page is broken. preventDefault stops the default
+    // menu's own F11 accelerator, so one press toggles exactly once.
+    w.webContents.on("before-input-event", (e, input) => {
+      if (input.type === "keyDown" && input.key === "F11" && !input.control && !input.alt && !input.shift && !input.meta) {
+        e.preventDefault();
+        w.setFullScreen(!w.isFullScreen());
+      }
     });
   }
 
   app.on("web-contents-created", (_e, contents) => {
     contents.on("will-attach-webview", (e) => e.preventDefault());
-    contents.on("did-create-window", (child) => wireContents(child));
+    contents.on("did-create-window", (child, details) => wireContents(child, details.url));
   });
 
   function createWindow() {
@@ -184,9 +237,9 @@ function runWindow(headless: boolean) {
     w.on("closed", () => {
       win = null;
     });
-    wireContents(w);
-    if (dev && process.env.ELECTRON_RENDERER_URL) void w.loadURL(process.env.ELECTRON_RENDERER_URL);
-    else void w.loadURL(`${ORIGIN}/index.html`);
+    const home = dev && process.env.ELECTRON_RENDERER_URL ? process.env.ELECTRON_RENDERER_URL : `${ORIGIN}/index.html`;
+    wireContents(w, home);
+    void w.loadURL(home);
     return w;
   }
 
@@ -199,7 +252,13 @@ function runWindow(headless: boolean) {
     if (!w) return null;
     if (op === "minimize") w.minimize();
     else if (op === "maximize") (w.isMaximized() ? w.unmaximize() : w.maximize());
-    else if (op === "close") w.close();
+    else if (op === "fullscreen") {
+      // setFullScreen is asynchronous on some platforms, so report the state asked for; the
+      // enter/leave-full-screen broadcast confirms it.
+      const next = !w.isFullScreen();
+      w.setFullScreen(next);
+      return { maximized: w.isMaximized(), fullScreen: next };
+    } else if (op === "close") w.close();
     return windowState(w);
   });
 
