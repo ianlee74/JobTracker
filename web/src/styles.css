@@ -13,6 +13,7 @@
   --body-font: 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
   --body-weight: 370;
   --recent: #ffd166;
+  --ready: #4ade80;
 }
 
 /* "Just added" badge for jobs inserted in the last 24 hours (split and table views). */

@@ -574,8 +574,9 @@ export default function App() {
     }
   };
 
-  // ✨ on a row: first ask for special instructions (GenerateDialog), then
-  // generate once the candidate confirms.
+  // Generate one job's missing documents with the candidate's special
+  // instructions. The table view's ✨ asks for them through GenerateDialog;
+  // the job detail's Documents tab asks inline and calls this directly.
   const handleGenerateOne = async (job, instructions = '') => {
     setError(null);
     await refreshResume();
@@ -1070,6 +1071,7 @@ export default function App() {
           onOpenCompany={setActiveCompany}
           onOpenInterviews={(job) => setInterviewJobId(job.id)}
           onGenerate={setGenerateFor}
+          onGenerateNow={handleGenerateOne}
           onUploadDocument={handleUploadDocument}
           onDeleteDocuments={handleDeleteDocuments}
           generatingIds={generatingIds}

@@ -5,9 +5,10 @@ import JobTable, {
   RejectionReason, StatusPicker, UploadDocButton,
 } from './JobTable.jsx';
 import {
-  APPLIED_STATUSES, LEVELS, STALE_APPLIED_DAYS, STATUS_COLORS, addedTitle, formatSalaryRange, formatShortDate, formatWhen,
-  isRecentlyAdded, jobHref,
+  APPLIED_STATUSES, LEVELS, READY_BADGE_STATUSES, STALE_APPLIED_DAYS, STATUS_COLORS, addedTitle, docKindsOf, docsReady,
+  formatSalaryRange, formatShortDate, formatWhen, isRecentlyAdded, jobHref,
 } from './constants.js';
+import { GENERATE_HINT, GENERATE_LABEL, GENERATE_PLACEHOLDER, generateWhat } from './GenerateDialog.jsx';
 import { fetchJobInterviews } from './api.js';
 import Icon from './Icon.jsx';
 
@@ -17,16 +18,44 @@ const sortFields = {
   category: 'Category', level: 'Level', salary: 'Salary', status: 'Status',
 };
 
+// The special-instructions box and Generate button sit inline here (the
+// table view's ✨ asks through GenerateDialog instead). The buttons stay
+// outside the form, linked by its id, so Upload can't submit it.
 function Documents({ job, actions }) {
-  const kinds = (job.doc_kinds || '').split(',').filter(Boolean);
+  const [instructions, setInstructions] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const kinds = docKindsOf(job);
   const missing = DOC_KINDS.filter(kind => !kinds.includes(kind));
-  const busy = actions.generatingIds.has(job.id);
+  // `submitting` covers the gap before generatingIds is set (the resume
+  // re-sync can wait on a browser permission prompt), so a second click
+  // can't start a second generation.
+  const busy = submitting || actions.generatingIds.has(job.id);
+  const formId = 'generate-' + job.id;
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (busy) return;
+    setSubmitting(true);
+    try {
+      await actions.onGenerateNow(job, instructions.trim());
+    } finally {
+      setSubmitting(false);
+    }
+  };
   return <section className="detail-section">
     <h3>Application documents</h3>
     <DocLinks job={job} onUpload={actions.onUploadDocument} onDelete={actions.onDeleteDocuments} />
     <p>{kinds.length ? 'Select a document to download, replace or delete it.' : 'No resume or cover letter attached.'}</p>
+    {missing.length > 0 && <form className="generate-inline" id={formId} onSubmit={handleSubmit}>
+      <h4>Generate {generateWhat(missing)}</h4>
+      <label>
+        {GENERATE_LABEL}
+        <textarea value={instructions} onChange={e => setInstructions(e.target.value)}
+          placeholder={GENERATE_PLACEHOLDER} rows={5} disabled={busy} />
+      </label>
+      <span className="settings-hint">{GENERATE_HINT}</span>
+    </form>}
     <div className="document-actions">
-      <button className="primary-btn" disabled={busy || !missing.length} onClick={() => actions.onGenerate(job)}>
+      <button type="submit" form={formId} className="primary-btn" disabled={busy || !missing.length}>
         {busy ? 'Generating…' : !missing.length ? 'Documents ready' : missing.length === 2
           ? 'Generate documents' : missing[0] === 'resume' ? 'Generate resume' : 'Generate cover letter'}
       </button>
@@ -103,6 +132,14 @@ function Detail({ job, actions }) {
   const posting = job.url && jobHref(job.url);
   const prompt = actions.promptIds.has(job.id);
   useEffect(() => { if (prompt) setTab('Overview'); }, [prompt, job.status]);
+  // New → Interested opens the Documents tab once the change saves, so the
+  // candidate can start generating straight away.
+  const onStatusUpdate = (id, fields) => {
+    const toDocuments = job.status === 'new' && fields.status === 'Interested';
+    const saved = onUpdate(id, fields);
+    if (toDocuments) saved.then(result => { if (result) setTab('Documents'); });
+    return saved;
+  };
 
   return <article className="job-detail" aria-label="Job details">
     <button className="list-back clear-btn" onClick={actions.onBack}><Icon name="back" />Back to jobs</button>
@@ -114,7 +151,7 @@ function Detail({ job, actions }) {
         <button className="icon-btn favorite" title="Favorite company" aria-pressed={favorite} onClick={() => onFavorite(job.company)}><Icon name="star" /></button>
       </div>
       <div className="job-actions">
-        <StatusPicker job={job} onUpdate={onUpdate} onStatusFocus={id => { actions.onSelect(id); actions.onStatusFocus(id); }} onStatusBlur={actions.onStatusBlur} />
+        <StatusPicker job={job} onUpdate={onStatusUpdate}onStatusFocus={id => { actions.onSelect(id); actions.onStatusFocus(id); }} onStatusBlur={actions.onStatusBlur} />
         {isAdmin && <button className="icon-btn" title="Edit job" onClick={() => onEdit(job)}><Icon name="edit" /></button>}
         <details onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false; }}
           onKeyDown={e => { if (e.key === 'Escape') e.currentTarget.open = false; }}>
@@ -207,6 +244,8 @@ export default function JobBrowser(props) {
               <span className="job-stage"><i style={{ background: STATUS_COLORS[job.status] }} />{job.status === 'new' ? 'New' : job.status}</span>
               {job.date_found && <time className="job-found" dateTime={job.date_found} title={'Found ' + job.date_found}>{formatShortDate(job.date_found)}</time>}
               {isRecentlyAdded(job, now) && <span className="just-added" title={addedTitle(job)}>Just added</span>}
+              {docsReady(job) && READY_BADGE_STATUSES.includes(job.status) && !props.generatingIds.has(job.id) &&
+                <span className="docs-ready" title="Resume and cover letter ready — time to apply">✓ Docs ready</span>}
             </span>
           </button>;
         })}
