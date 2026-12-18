@@ -1,5 +1,7 @@
 # 0077 — Settings as a full page instead of a modal (#77)
 
+Layout superseded by 0089 (full-window page, one section per page); the dirty-tracking and guard decisions still hold.
+
 **Built:** `SettingsDialog.jsx` is replaced by `web/src/SettingsPage.jsx`, rendered in `<main>` as a
 `'settings'` view from the rail Settings button (admin only, `aria-current` while open, `key={personId}`).
 Card sections: Profile, Job search, Resume & documents, AI and, with sign-in on, Users ("Manage users…"

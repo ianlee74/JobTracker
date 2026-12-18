@@ -26,46 +26,43 @@
   pointer-events: none; background: var(--card); padding: 8px 12px; border-radius: 8px;
 }
 .shell .error-banner { margin: 8px; overflow-wrap: anywhere; }
-.mobile-bar, .nav-shade, .list-back { display: none; }
+.nav-shade, .list-back { display: none; }
 .rail, .job-list, .job-detail, .results, .secondary, .table-view {
   min-width: 0; min-height: 0; overflow: auto; scrollbar-color: #394b69 transparent; scrollbar-width: thin;
 }
 .rail, .job-list { border-right: 1px solid var(--line); display: flex; flex-direction: column; }
 .job-list { background: #112039; }
+/* The rail: Settings and the person selector live in the title bar (0089). */
 .rail { padding: 14px clamp(12px, 1.25vw, 22px) 26px; background: #0e1a2d; }
-.brand, .mobile-bar { color: var(--heading); font: 400 clamp(26px, 2.3vw, 38px) var(--title-font); letter-spacing: -.045em; }
-.brand { display: flex; align-items: center; gap: 8px; margin: 0 0 20px; }
-.rail { container-type: inline-size; }
-.rail .brand { font-size: 13.1cqw; }
-.brand img { width: 1.48em; }
-.rail nav button, .rail summary, .rail-foot > button, .icon-btn, .company-heading button,
-.job-item, .detail-tabs button, .job-sort button, .mobile-bar button {
+.rail nav button, .rail summary, .icon-btn, .company-heading button,
+.job-item, .detail-tabs button, .job-sort button {
   background: transparent; border: 0; font: inherit; color: inherit; padding: 0;
 }
-.rail nav button, .rail summary, .rail-foot > button {
+.rail nav button, .rail summary {
   display: flex; align-items: center; gap: 16px; padding: 12px 14px; margin: 3px 0;
   width: 100%; border-radius: 8px; text-align: left; min-height: 48px;
 }
-.rail nav button:hover, .rail-foot > button:hover, .rail summary:hover,
+.rail nav button:hover, .rail summary:hover,
 .job-item:hover, .icon-btn:hover, .job-menu > :hover { background: #112443; }
-.rail nav button[aria-current], .rail nav button[aria-pressed=true], .rail-foot > button[aria-current] { background: #174081; color: var(--heading); }
-.rail nav button span, .rail summary svg:last-child { margin-left: auto; font-variant-numeric: tabular-nums; }
+.rail nav button[aria-current], .rail nav button[aria-pressed=true] { background: #174081; color: var(--heading); }
+.rail nav button .rail-count, .rail summary svg:last-child { margin-left: auto; font-variant-numeric: tabular-nums; }
 .rail details[open] summary svg:last-child { transform: rotate(180deg); }
-.rail .stages, .rail-foot { border-top: 1px solid var(--border); padding-top: 16px; }
+.rail .stages { border-top: 1px solid var(--border); padding-top: 16px; }
 .rail .stages { margin: 24px 0; }
 .stages h2 { font: 450 13px var(--body-font); color: var(--text-muted); letter-spacing: .2em; text-transform: uppercase; margin: 10px 14px 15px; }
-.rail-foot { margin-top: auto; }
-.profile {
-  display: flex; align-items: center; gap: 6px; margin-top: 14px; padding: 7px 10px;
-  border: 1px solid var(--border); border-radius: 8px;
-}
-.profile span {
-  display: grid; place-items: center; height: 32px; flex: 0 0 32px;
-  border-radius: 50%; font-size: 13px; background: var(--primary); text-transform: uppercase;
-}
-.profile select { width: 100%; min-width: 0; border: 0; padding: 4px; font: inherit; background: transparent; }
 .shell option { background: var(--card); color: var(--text); }
-.rail .user-chip { flex-wrap: wrap; margin-top: 12px; }
+/* Icons only (⇤ in the title bar), wide windows only: labels and counts move to the tooltip. */
+@media (min-width: 1131px) {
+  .shell.rail-icons { grid-template-columns: 60px minmax(0,1fr); }
+  .shell.rail-hidden { grid-template-columns: minmax(0,1fr); }
+  .rail.icons { padding: 10px 6px; overflow-x: hidden; }
+  .rail.icons nav button, .rail.icons summary { position: relative; justify-content: center; gap: 0; padding: 10px 0; min-height: 44px; }
+  .rail.icons .rail-label, .rail.icons .rail-count, .rail.icons .stages h2 {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .rail.icons summary svg:last-child { display: none; }
+  .rail.icons .stages { margin: 12px 0; padding-top: 8px; }
+}
 .workspace { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .secondary, .table-view { padding: var(--gutter); }
 .secondary h1, .secondary h2, .shell .modal-backdrop h2 { font-family: var(--title-font); font-weight: 400; color: var(--heading); }
@@ -79,7 +76,7 @@
 }
 .jobs-heading, .detail-head { justify-content: space-between; }
 .jobs-heading h1 { color: var(--heading); font: 400 clamp(31px, 2.18vw, 41px)/1.18 var(--title-font); letter-spacing: -.035em; margin: 0; }
-.jobs-heading button, .job-controls .multi-select-btn, .job-actions .status-select, .profile select {
+.jobs-heading button, .job-controls .multi-select-btn, .job-actions .status-select {
   font-family: var(--body-font); font-weight: 400;
 }
 .jobs-heading button { color: #f2f6ff; font-size: 16px; padding: 12px 18px; }
@@ -163,6 +160,7 @@
 }
 .job-menu > * { display: block; padding: 10px; font: inherit; color: var(--text-muted); text-decoration: none; }
 .job-menu button { width: 100%; border: 0; color: #ff9ca6; background: transparent; text-align: left; }
+.job-menu .job-menu-id { display: flex; align-items: center; gap: 8px; color: var(--text-muted); white-space: nowrap; }
 .job-detail h2 { margin: 27px 0 22px; color: var(--heading); font: 400 clamp(33px, 2.45vw, 47px)/1.18 var(--title-font); letter-spacing: -.035em; }
 .job-detail h2 a { color: inherit; text-decoration: none; }
 .facts { display: grid; grid-template-columns: 1fr 1fr; margin: 0 0 20px; }
@@ -228,15 +226,14 @@
   .job-stage i { width: 8px; height: 8px; }
   .job-copy > span { margin-top: 3px; font-size: 14px; }
   .detail-tabs button { padding: 14px 10px; font-size: 17px; }
-  .rail nav button, .rail summary, .rail-foot > button { gap: 12px; padding: 10px; min-height: 40px; }
+  .rail nav button, .rail summary { gap: 12px; padding: 10px; min-height: 40px; }
 }
 @media (max-width: 1130px) {
-  .shell { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); }
-  .mobile-bar { display: flex; align-items: center; padding: 8px 14px; border-bottom: 1px solid var(--line); gap: 8px; font-size: 24px; }
-  .mobile-bar img { width: 34px; }
+  .shell { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr); }
   .rail { display: none; }
-  .rail.expanded { display: flex; position: fixed; inset: 0 auto 0 0; width: min(285px,86vw); z-index: 61; }
-  .nav-shade { display: block; position: fixed; inset: 0; border: none; background: #0009; z-index: 60; }
+  /* Below the title bar, so its ☰ (and the window buttons) stay reachable while the drawer is open. */
+  .rail.expanded { display: flex; position: fixed; inset: var(--titlebar-h) auto 0 0; width: min(285px,86vw); z-index: 61; }
+  .nav-shade { display: block; position: fixed; inset: var(--titlebar-h) 0 0 0; border: none; background: #0009; z-index: 60; }
 }
 @media (max-width: 1000px) {
   .detail-tabs button { font-size: 16px; }
@@ -279,14 +276,43 @@ table .company-mark, .company-header .company-mark {
 .company-header .company-mark { width: 38px; height: 38px; }
 .research-field { overflow-wrap: anywhere; }
 
-/* Settings page (rail → Settings). Only shared variables, so a theme switch applies. */
+/* Settings page (⚙ in the title bar): a full-window page with no rail; the section list on the
+   left, one section on the right (0089). Only shared variables, so a theme switch applies. */
+.shell.settings-mode { display: flex; flex-direction: column; }
+.settings-shell { flex: 1; min-height: 0; display: grid; grid-template-columns: 240px minmax(0,1fr); }
+.settings-nav {
+  min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 4px;
+  padding: 14px 12px 26px; background: #0e1a2d; border-right: 1px solid var(--line);
+}
+.settings-nav button {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 14px; border: 0; border-radius: 8px;
+  background: transparent; color: inherit; font: inherit; font-size: 16px; text-align: left;
+}
+.settings-nav button:hover { background: #112443; }
+.settings-nav button[aria-current] { background: #174081; color: var(--heading); }
+.settings-nav .settings-back { color: var(--text-muted); width: auto; align-self: flex-start; }
+.settings-nav-head { padding: 12px 14px 6px; }
+.settings-nav-head h1 { margin: 0; font: 400 28px var(--title-font); color: var(--heading); letter-spacing: -.035em; }
+.settings-nav-sections { display: flex; flex-direction: column; gap: 4px; }
+.settings-nav-group h2 { font: 450 13px var(--body-font); color: var(--text-muted); letter-spacing: .2em; text-transform: uppercase; margin: 18px 14px 8px; }
+.settings-nav-dot { color: var(--highlight); }
+.settings-nav .settings-empty { padding: 6px 14px; font-size: 14px; }
+.settings-main { min-height: 0; }
 .settings-page { max-width: 880px; display: flex; flex-direction: column; align-items: stretch; gap: 18px; }
-.settings-page .back-btn { align-self: flex-start; }
 .settings-page .error-banner { margin: 0; }
-.settings-head h1 { margin: 0; letter-spacing: -.035em; }
-.settings-subtitle { color: var(--text-muted); font-size: 18px; margin-top: 4px; }
-.settings-intro { color: var(--text-muted); font-size: 15px; margin: 10px 0 0; }
+.settings-subtitle { color: var(--text-muted); font-size: 16px; margin-top: 4px; }
+.settings-intro { color: var(--text-muted); font-size: 15px; margin: 0; }
 .settings-empty { color: var(--text-muted); margin: 0; }
+@media (max-width: 820px) {
+  .settings-shell { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); }
+  .settings-nav { overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); padding: 10px 12px; }
+  .settings-nav-head { padding: 4px 14px; }
+  .settings-nav-head h1 { font-size: 22px; }
+  .settings-nav-sections { flex-direction: row; overflow-x: auto; gap: 4px; scrollbar-width: thin; }
+  .settings-nav-group { display: contents; }
+  .settings-nav-group h2 { display: none; }
+  .settings-nav-sections button { width: auto; flex: none; white-space: nowrap; }
+}
 .settings-form-page { display: flex; flex-direction: column; gap: 18px; }
 .settings-section {
   background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: var(--gutter);

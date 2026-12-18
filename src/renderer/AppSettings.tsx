@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import { fetchMcpStatus, fetchDesktopPreview, connectMcp, fetchProviders, saveProviders, saveProviderKey, fetchProviderModels, fetchAppSettings, saveAppSettings, fetchDataInfo, openDataFolder, backupData, importData, fillLogos, fetchSkills, customizeSkill, resetSkill, fetchUpdateState, checkForUpdates } from './api';
 import { desktop } from './desktop';
 
-// Settings that apply to the whole app rather than the selected person. Each section keeps the
-// Settings page's look (settings-section / settings-row).
+// Settings that apply to the whole app rather than the selected person. Each section is a page
+// of its own in Settings (SettingsPage.tsx), keeps the Settings look (settings-section /
+// settings-row), and saves itself.
 
-function McpSection() {
+export function McpSection() {
   const [status, setStatus] = useState<any>(null);
   const [preview, setPreview] = useState<any>(null);
   const [busy, setBusy] = useState('');
@@ -198,7 +199,7 @@ function ProviderRow({ row, index, count, onMove, onToggle, onModel, onKey, drag
   );
 }
 
-function AiSection() {
+export function AiSection() {
   const [state, setState] = useState<any>(null);
   const [error, setError] = useState<any>(null);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
@@ -266,7 +267,7 @@ function size(bytes) {
   return `${Math.round(bytes / 1e3)} KB`;
 }
 
-function DataSection() {
+export function DataSection() {
   const [info, setInfo] = useState<any>(null);
   const [msg, setMsg] = useState<any>(null);
   const [error, setError] = useState<any>(null);
@@ -338,7 +339,7 @@ const SKILL_LABELS = {
   'jobtracker-job-search': 'Job search',
 };
 
-function SkillsSection() {
+export function SkillsSection() {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState<any>(null);
   const load = () => fetchSkills().then(setData).catch(err => setError(err.message));
@@ -395,7 +396,7 @@ function UpdateRow({ version, packaged }) {
   );
 }
 
-function AppSection() {
+export function AppSection() {
   const [s, setS] = useState<any>(null);
   const [error, setError] = useState<any>(null);
   useEffect(() => { fetchAppSettings().then(setS).catch(err => setError(err.message)); }, []);
@@ -423,21 +424,5 @@ function AppSection() {
       {row('catchUp', 'Catch-up searches', 'When JobTracker starts after a scheduled time it missed today, run that search then')}
       {s && <UpdateRow version={s.version} packaged={s.packaged} />}
     </section>
-  );
-}
-
-export default function AppSettings() {
-  return (
-    <div className="settings-form-page app-settings">
-      <header className="settings-head">
-        <h2 className="settings-app-title">App settings</h2>
-        <p className="settings-intro">These apply to the whole app, for every person.</p>
-      </header>
-      <AiSection />
-      <McpSection />
-      <SkillsSection />
-      <DataSection />
-      <AppSection />
-    </div>
   );
 }

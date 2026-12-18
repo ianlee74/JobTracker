@@ -22,6 +22,24 @@ Installed copies update themselves. When an update has downloaded, the title bar
 postings, logos and resume snapshots, and fixes paths that pointed into the old folder. You can
 also do this later from Settings → Data. The old folder is left untouched.
 
+## The window
+
+The title bar holds the app's controls:
+
+- **☰** shows or hides the sidebar. On a narrow window it opens the sidebar as a drawer.
+- **⇤** collapses the sidebar to icons only (hover an icon for its name and count). **⇥** expands
+  it again. JobTracker remembers the sidebar's state.
+- The **person selector** at the top right picks whose jobs you see, or adds a person.
+- **⚙** opens **Settings**, a full-window page: **← Back** at the top left and a page per section
+  (Profile, Job search, Resume & documents, AI, MCP connections, Skills, Data, App). The person
+  sections share one **Save settings**; switching sections keeps unsaved edits.
+- **⛶** (or **F11**) toggles full screen. The title bar stays visible there, with
+  **Exit full screen** and Close.
+
+In the job details, **⋯ → Job #123** copies the job number.
+
+If the app ever shows **Something went wrong**, **Reload** brings it back. No data is lost.
+
 ## AI providers
 
 Document writing, research, posting parsing, interview questions and job searches use the

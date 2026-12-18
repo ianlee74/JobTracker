@@ -27,6 +27,11 @@ const paths = {
   menu: 'M3 5h18M3 12h18M3 19h18',
   plus: 'M4 12h16M12 4v16',
   down: 'M5 9l7 7 7-7',
+  copy: 'M8 8h12v12H8zM16 8V4H4v12h4',
+  fullscreen: 'M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6',
+  'fullscreen-exit': 'M9 3v6H3M21 9h-6V3M15 21v-6h6M3 15h6v6',
+  'rail-collapse': 'M3 4h18v16H3zM9 4v16M17 9l-3 3 3 3',
+  'rail-expand': 'M3 4h18v16H3zM9 4v16M14 9l3 3-3 3',
 };
 
 export default function Icon({ name, size = 20 }: any) {
