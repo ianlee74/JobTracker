@@ -39,6 +39,7 @@ function McpSection() {
         Claude and other AI apps reach your jobs through JobTracker's MCP server, which works even when this window is closed.
       </p>
       {error && <div className="error-banner">{error}</div>}
+      {status?.devBuild && <div className="settings-warn">⚠ This is a development build: connecting points Claude at this checkout, not the installed app.</div>}
       {!status && !error && <div className="picker-empty">Checking…</div>}
       {status && (
         <>

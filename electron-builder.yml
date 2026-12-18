@@ -1,0 +1,36 @@
+# Windows installer: per-user NSIS, no admin rights, not code-signed. `npm run dist` builds it into
+# dist/ and never publishes. Installed apps update from GitHub releases (electron-updater).
+appId: com.ianlee74.jobtracker
+productName: JobTracker
+executableName: JobTracker
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**
+  - package.json
+extraResources:
+  # The skills the AI providers write documents and run searches with.
+  - from: skills
+    to: skills
+    filter: ["**/*"]
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  allowToChangeInstallationDirectory: false
+  createDesktopShortcut: true
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
+  shortcutName: JobTracker
+  artifactName: JobTracker-Setup-${version}.${ext}
+  uninstallDisplayName: ${productName}
+publish:
+  provider: github
+  owner: ianlee74
+  repo: JobTracker
+  releaseType: release

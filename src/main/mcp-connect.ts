@@ -2,6 +2,7 @@ import { app } from "electron";
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { previewDesktopConfig, writeDesktopConfig } from "../core/mcp-config.js";
 import { findClaude, resolveEnv, userPath } from "../providers/programs.js";
 
 /**
@@ -60,6 +61,7 @@ export async function mcpStatus() {
     command: want.command,
     args: want.args,
     json: JSON.stringify({ mcpServers: { jobtracker: want } }, null, 2),
+    devBuild: !app.isPackaged,
     desktop,
     code,
   };
@@ -67,19 +69,12 @@ export async function mcpStatus() {
 
 /** What Connect Claude Desktop would write, for the confirmation step. */
 export function desktopPreview() {
-  const want = mcpCommand();
-  const file = desktopConfigFile();
-  let before: any = {};
-  if (fs.existsSync(file)) before = JSON.parse(fs.readFileSync(file, "utf8"));
-  const after = { ...before, mcpServers: { ...(before.mcpServers ?? {}), jobtracker: want } };
-  return { file, before: before.mcpServers?.jobtracker ?? null, after: want, text: JSON.stringify(after, null, 2) };
+  return { ...previewDesktopConfig(desktopConfigFile(), mcpCommand()), devBuild: !app.isPackaged };
 }
 
 export async function connectDesktop() {
-  const { file, text } = desktopPreview(); // throws on invalid JSON, so nothing is written
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  if (fs.existsSync(file)) fs.copyFileSync(file, `${file}.bak`);
-  fs.writeFileSync(file, text + "\n");
+  const file = desktopConfigFile();
+  writeDesktopConfig(file, mcpCommand());
   return { ok: true, file, note: "Restart Claude Desktop to load the change." };
 }
 
