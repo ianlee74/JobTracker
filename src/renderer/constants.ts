@@ -93,9 +93,17 @@ export function formatSalaryRange({ salary_min: min, salary_max: max }: any) {
 }
 
 // Browsers block file:// links from http pages, so local postings are served
-// through the server instead.
+// through the server instead. A posting saved without a scheme
+// ("www.acme.com/job/1") gets https://, or it would resolve as an app page.
+// A colon followed by a digit is a port, not a scheme.
+const HAS_SCHEME = /^[a-z][a-z0-9+.-]*:(?!\d)/i;
+const HOST_LIKE = /^(localhost|[\w-]+(\.[\w-]+)+)(:\d+)?(\/|$)/i;
+
 export function jobHref(url) {
-  return (url || '').startsWith('file:') ? apiUrl(`/api/local-file?url=${encodeURIComponent(url)}`) : url;
+  const u = url || '';
+  if (u.startsWith('file:')) return apiUrl(`/api/local-file?url=${encodeURIComponent(u)}`);
+  if (!HAS_SCHEME.test(u) && HOST_LIKE.test(u)) return `https://${u}`;
+  return u;
 }
 
 // Preset interview kinds (mirrors INTERVIEW_TYPES in src/core/db.ts); a custom
