@@ -92,6 +92,8 @@ exports[`lists the same tools with the same arguments 1`] = `
     "person",
   ],
   "list_companies": [
+    "brief",
+    "names",
     "person",
   ],
   "list_contacts": [
@@ -109,10 +111,12 @@ exports[`lists the same tools with the same arguments 1`] = `
     "include_not_interested_companies",
     "level",
     "limit",
+    "offset",
     "person",
     "q",
     "since",
     "status",
+    "until",
   ],
   "list_people": [],
   "research_company": [
