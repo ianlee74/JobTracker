@@ -40,6 +40,16 @@ export function normalizeProviders(list: unknown): ProviderEntry[] {
   return out;
 }
 
+/** The window theme. 'system' follows Windows' light/dark setting, live. */
+export type ThemePreference = "system" | "light" | "dark";
+export const THEMES: ThemePreference[] = ["system", "light", "dark"];
+export const DEFAULT_THEME: ThemePreference = "system";
+
+/** A saved or requested theme, with anything unknown (or missing) meaning the default. */
+export function normalizeTheme(value: unknown): ThemePreference {
+  return THEMES.includes(value as ThemePreference) ? (value as ThemePreference) : DEFAULT_THEME;
+}
+
 export function readConfig(): AppConfig {
   let raw: any = {};
   try {

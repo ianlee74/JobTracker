@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { files, homeDir } from "../core/paths.js";
 import { ORIGIN, SCHEME, handleScheme, registerScheme } from "./protocol.js";
 import { loadWindowState, saveWindowState } from "./window-state.js";
+import { initTheme, windowBackground } from "./theme.js";
 import { setSecretResolver } from "../core/secrets.js";
 import { secretFile } from "./secrets.js";
 
@@ -127,7 +128,7 @@ function runWindow(headless: boolean) {
             autoHideMenuBar: true,
             // App pages draw their own title bar; the email preview is a plain page and keeps the frame.
             ...(url.includes("editJob=") ? { titleBarStyle: "hidden" as const } : {}),
-            backgroundColor: "#101d32",
+            backgroundColor: windowBackground(),
             webPreferences: { preload: path.join(here, "../preload/index.cjs"), sandbox: true, contextIsolation: true },
           },
         };
@@ -161,7 +162,7 @@ function runWindow(headless: boolean) {
       // maximize and close buttons). "hidden" keeps the resize edges, snapping and shadow.
       titleBarStyle: "hidden",
       ...(dev ? { icon: path.join(app.getAppPath(), "build", "icon.png") } : {}),
-      backgroundColor: "#101d32",
+      backgroundColor: windowBackground(),
       webPreferences: {
         preload: path.join(here, "../preload/index.cjs"),
         sandbox: true,

@@ -1,5 +1,16 @@
+/*
+ * Theme palettes. Settings → App → Theme sets Electron's nativeTheme.themeSource (src/main/theme.ts),
+ * which decides what prefers-color-scheme reports here: Light, Dark, or Windows' own setting.
+ * :root holds the dark palette; the light block below overrides every colour in it. Keep colours
+ * that differ between themes here as variables, never as literals in the rules
+ * (test/theme.test.ts checks this).
+ */
 :root {
   color-scheme: dark;
+  --title-font: 'Century Gothic', 'Avenir Next', sans-serif;
+  --body-font: 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
+  --body-weight: 370;
+
   --bg: #101d32;
   --card: #16253e;
   --border: #30435d;
@@ -9,11 +20,111 @@
   --thead-bg: #14223b;
   --primary: #2469d7;
   --heading: #dae5f6;
-  --title-font: 'Century Gothic', 'Avenir Next', sans-serif;
-  --body-font: 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
-  --body-weight: 370;
   --recent: #ffd166;
   --ready: #4ade80;
+
+  --active-bg: #1a3968;
+  --control-border: #425975;
+  --selected: #062761;
+  --highlight: #53c4ff;
+  --rail-bg: #0e1a2d;
+  --list-bg: #112039;
+  --hover-bg: #112443;
+  --nav-active-bg: #174081;
+  --flash-text: #9ae4ff;
+  --scrollbar: #394b69;
+  --shadow: #0006;
+  --shadow-strong: #0009;
+  --favorite: #fbc055;
+  --danger-text: #ff9ca6;
+  --titlebar-bg: #0b1627;
+  --titlebar-border: #1c2c45;
+  --titlebar-hover: #ffffff1a;
+  --notice-bg: #3a2f10;
+  --notice-text: #fbbf24;
+  --code-bg: #0b1627;
+  --inline-code-bg: rgba(255, 255, 255, 0.06);
+  --subtle-bg: rgba(255, 255, 255, 0.02);
+  --switch-off: #2a3a52;
+  --switch-knob: #dbe6f5;
+  --run-failed: #f87171;
+  --run-warn: #fbbf24;
+
+  /* Job statuses (STATUS_COLORS in constants.ts): dots, pills and the status select. */
+  --status-new: #acbdd4;
+  --status-interested: #b599ff;
+  --status-not-interested: #a8a29e;
+  --status-applied: #509dff;
+  --status-no-response: #ffbf65;
+  --status-interviewing: #2cd4ff;
+  --status-offer: #54d9ae;
+  --status-accepted: #75e59a;
+  --status-declined-offer: #aebed5;
+  --status-rejected: #ff81aa;
+  --status-withdrew: #c5bab6;
+  --status-not-moving-forward: #b4c1d2;
+  --status-no-longer-available: #fc9090;
+  --status-duplicate: #94a3b8;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+
+    --bg: #f3f6fb;
+    --card: #ffffff;
+    --border: #d3dbe7;
+    --text: #2b3a52;
+    --text-muted: #4f6079;
+    --accent: #1a63c0;
+    --thead-bg: #eaf0f8;
+    --primary: #2469d7;
+    --heading: #13223a;
+    --recent: #ffd166;
+    --ready: #4ade80;
+
+    --active-bg: #dce8fb;
+    --control-border: #b5c2d4;
+    --selected: #cfe0fb;
+    --highlight: #1f8fe0;
+    --rail-bg: #e8eef7;
+    --list-bg: #f8fafd;
+    --hover-bg: #e6eef9;
+    --nav-active-bg: #cfe0fb;
+    --flash-text: #0b6aa8;
+    --scrollbar: #b9c5d6;
+    --shadow: #1a2b4426;
+    --shadow-strong: #1a2b4433;
+    --favorite: #b87700;
+    --danger-text: #c81e3a;
+    --titlebar-bg: #e3eaf4;
+    --titlebar-border: #cdd7e5;
+    --titlebar-hover: #0000000f;
+    --notice-bg: #fef3c7;
+    --notice-text: #92400e;
+    --code-bg: #eef2f8;
+    --inline-code-bg: rgba(0, 0, 0, 0.06);
+    --subtle-bg: rgba(0, 0, 0, 0.02);
+    --switch-off: #b8c4d4;
+    --switch-knob: #ffffff;
+    --run-failed: #dc2626;
+    --run-warn: #b45309;
+
+    --status-new: #5b6b82;
+    --status-interested: #7c4ddb;
+    --status-not-interested: #78716c;
+    --status-applied: #1a63c0;
+    --status-no-response: #9a5b00;
+    --status-interviewing: #01769a;
+    --status-offer: #0b7a58;
+    --status-accepted: #1a7d3e;
+    --status-declined-offer: #64748b;
+    --status-rejected: #d0346a;
+    --status-withdrew: #7a6d68;
+    --status-not-moving-forward: #5f6e83;
+    --status-no-longer-available: #c53030;
+    --status-duplicate: #64748b;
+  }
 }
 
 /* "Just added" badge for jobs inserted in the last 24 hours (split and table views). */
@@ -695,16 +806,12 @@ tr:hover .referral-summary.referral-empty, .referral-summary.referral-empty:focu
 .research-confidence {
   font-size: 11px;
   font-weight: 600;
-  color: #92400e;
-  background: #fef3c7;
+  color: var(--notice-text);
+  background: var(--notice-bg);
   border-radius: 999px;
   padding: 2px 8px;
   text-transform: capitalize;
 }
-@media (prefers-color-scheme: dark) {
-  .research-confidence { background: #3a2f10; color: #fbbf24; }
-}
-
 .research-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
@@ -745,16 +852,12 @@ tr:hover .referral-summary.referral-empty, .referral-summary.referral-empty:focu
 
 .ni-notice {
   margin-top: 8px;
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--notice-bg);
+  color: var(--notice-text);
   border-radius: 8px;
   padding: 8px 12px;
   font-size: 12px;
 }
-@media (prefers-color-scheme: dark) {
-  .ni-notice { background: #3a2f10; color: #fbbf24; }
-}
-
 .company-fields {
   display: flex;
   flex-direction: column;
@@ -921,13 +1024,13 @@ tr:hover .referral-summary.referral-empty, .referral-summary.referral-empty:focu
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--bg, #f5f6f8);
+  background: var(--bg);
 }
 
 .signin-card {
   background: var(--card);
   color: var(--text);
-  border: 1px solid var(--border, #ddd);
+  border: 1px solid var(--border);
   border-radius: 12px;
   padding: 40px 48px;
   text-align: center;
@@ -935,7 +1038,7 @@ tr:hover .referral-summary.referral-empty, .referral-summary.referral-empty:focu
 }
 
 .signin-card h1 { justify-content: center; margin: 0 0 6px; font-size: 24px; }
-.signin-sub { color: var(--text-muted, #777); margin: 0 0 20px; }
+.signin-sub { color: var(--text-muted); margin: 0 0 20px; }
 .signin-button { display: flex; justify-content: center; min-height: 44px; }
 .signin-card .error-banner { margin-top: 16px; }
 
@@ -944,7 +1047,7 @@ tr:hover .referral-summary.referral-empty, .referral-summary.referral-empty:focu
   align-items: center;
   gap: 8px;
   padding-left: 10px;
-  border-left: 1px solid var(--border, #ddd);
+  border-left: 1px solid var(--border);
 }
 
 .user-pic {
@@ -955,7 +1058,7 @@ tr:hover .referral-summary.referral-empty, .referral-summary.referral-empty:focu
   margin-right: 6px;
 }
 
-.user-name { font-size: 13px; color: var(--text-muted, #555); max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-name { font-size: 13px; color: var(--text-muted); max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .signout-btn { font-size: 12px; padding: 4px 10px; }
 
 .note-pair { display: flex; gap: 16px; height: 100%; }
@@ -965,22 +1068,22 @@ tr:hover .referral-summary.referral-empty, .referral-summary.referral-empty:focu
 
 .note-readonly {
   font-size: 13px;
-  color: var(--text, #333);
+  color: var(--text);
   white-space: pre-wrap;
   padding: 6px 8px;
-  background: var(--bg, #f5f6f8);
+  background: var(--bg);
   border-radius: 6px;
-  border: 1px dashed var(--border, #ddd);
+  border: 1px dashed var(--border);
   min-height: 20px;
 }
 
-.note-readonly.note-empty { color: var(--text-muted, #999); }
+.note-readonly.note-empty { color: var(--text-muted); }
 
 .users-dialog { min-width: 640px; }
 
 .users-table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
-.users-table th { text-align: left; font-size: 12px; color: var(--text-muted, #777); padding: 4px 8px; }
-.users-table td { padding: 6px 8px; border-top: 1px solid var(--border, #eee); font-size: 14px; }
+.users-table th { text-align: left; font-size: 12px; color: var(--text-muted); padding: 4px 8px; }
+.users-table td { padding: 6px 8px; border-top: 1px solid var(--border); font-size: 14px; }
 
 .invite-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .invite-row input[type="email"] { flex: 1; min-width: 200px; }
@@ -1483,7 +1586,7 @@ tr:hover .referral-summary.referral-empty, .referral-summary.referral-empty:focu
 .app-settings { margin-top: 32px; }
 .app-settings .settings-app-title { font-family: var(--title-font); font-weight: 400; color: var(--heading); font-size: 26px; margin: 0; }
 .code-block {
-  margin: 6px 0; padding: 10px 12px; background: #0b1627; border: 1px solid var(--border); border-radius: 8px;
+  margin: 6px 0; padding: 10px 12px; background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px;
   font: 13px/1.45 Consolas, 'Cascadia Mono', monospace; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere;
 }
 .settings-actions-inline { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
@@ -1492,7 +1595,7 @@ tr:hover .referral-summary.referral-empty, .referral-summary.referral-empty:focu
 
 /* Settings → AI: the ordered provider list. */
 .provider-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.provider-row { border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; background: rgba(255, 255, 255, 0.02); }
+.provider-row { border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; background: var(--subtle-bg); }
 .provider-row.off .provider-title { opacity: 0.6; }
 .provider-head { display: flex; align-items: center; gap: 12px; }
 .provider-grip { cursor: grab; color: var(--text-muted); letter-spacing: -2px; user-select: none; }
@@ -1511,8 +1614,8 @@ tr:hover .referral-summary.referral-empty, .referral-summary.referral-empty:focu
 .provider-steps { margin: 0; padding-left: 20px; }
 .switch { position: relative; display: inline-block; width: 38px; height: 22px; flex: none; }
 .switch input { opacity: 0; width: 0; height: 0; }
-.switch-track { position: absolute; inset: 0; background: #2a3a52; border-radius: 22px; transition: background 0.15s; cursor: pointer; }
-.switch-track::before { content: ""; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px; background: #dbe6f5; border-radius: 50%; transition: transform 0.15s; }
+.switch-track { position: absolute; inset: 0; background: var(--switch-off); border-radius: 22px; transition: background 0.15s; cursor: pointer; }
+.switch-track::before { content: ""; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px; background: var(--switch-knob); border-radius: 50%; transition: transform 0.15s; }
 .switch input:checked + .switch-track { background: var(--accent); }
 .switch input:checked + .switch-track::before { transform: translateX(16px); }
 .switch input:focus-visible + .switch-track { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -1555,8 +1658,8 @@ tr:hover .referral-summary.referral-empty, .referral-summary.referral-empty:focu
 .run-status { display: inline-block; font-size: 12px; padding: 2px 9px; border-radius: 10px; border: 1px solid var(--border); white-space: nowrap; }
 .run-status.status-running { border-color: var(--accent); color: var(--accent); }
 .run-status.status-succeeded { border-color: var(--ready); color: var(--ready); }
-.run-status.status-failed { border-color: #f87171; color: #f87171; }
-.run-status.status-timed_out, .run-status.status-cancelled { border-color: #fbbf24; color: #fbbf24; }
+.run-status.status-failed { border-color: var(--run-failed); color: var(--run-failed); }
+.run-status.status-timed_out, .run-status.status-cancelled { border-color: var(--run-warn); color: var(--run-warn); }
 .run-progress { font-size: 12px; color: var(--text-muted); margin-top: 3px; }
 .search-detail { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .search-detail-head { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
@@ -1569,7 +1672,7 @@ tr:hover .referral-summary.referral-empty, .referral-summary.referral-empty:focu
 .md p { margin: 0 0 8px; }
 .md ul { margin: 0 0 8px; padding-left: 20px; }
 .md h4 { font-family: var(--title-font); font-weight: 400; color: var(--heading); margin: 12px 0 6px; font-size: 17px; }
-.md code { background: rgba(255,255,255,0.06); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+.md code { background: var(--inline-code-bg); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
 .search-jobs { margin: 0; padding-left: 18px; font-size: 14px; display: flex; flex-direction: column; gap: 4px; }
 .search-jobs .muted { color: var(--text-muted); }
 

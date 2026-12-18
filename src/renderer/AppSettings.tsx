@@ -418,6 +418,17 @@ function AppSection() {
     <section className="settings-section" aria-labelledby="settings-app">
       <h2 id="settings-app">App</h2>
       {error && <div className="error-banner">{error}</div>}
+      <div className="settings-row">
+        <div className="settings-label"><label htmlFor="settings-theme">Theme</label></div>
+        <div className="settings-field">
+          <select id="settings-theme" value={s?.theme || 'system'} disabled={!s} onChange={e => toggle('theme', e.target.value)}>
+            <option value="system">Match system</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+          <span className="settings-hint">Match system follows the light or dark setting in Windows.</span>
+        </div>
+      </div>
       {row('keepInTray', 'Tray', 'Keep running in the tray when the window is closed, so scheduled searches run (on by default while a person has a search schedule)')}
       {row('startAtLogin', 'Start at sign-in', 'Start JobTracker in the tray when you sign in to Windows')}
       {row('catchUp', 'Catch-up searches', 'When JobTracker starts after a scheduled time it missed today, run that search then')}
