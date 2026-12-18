@@ -11,13 +11,18 @@ until step 8.
   behavior unchanged. The node tsconfig is `strict` but allows implicit `any` (no
   `noImplicitAny`), so the port stays a faithful translation. The types can be tightened later
   file by file.
-- **IPC keeps the REST shape.** The preload exposes
-  `jobTracker.request(method, path, body)`, and main dispatches to `src/main/router.ts`, a port
-  of `http-server.js`'s route handlers without HTTP, auth or roles. The renderer's `api.ts` keeps
-  every function name and swaps `fetch` for `request`. The renderer port is then mostly a
-  JSX→TSX rename, which protects the "appearance stays" constraint.
+- **The REST shape stays, without a server.** A privileged `jobtracker://app` protocol serves
+  the built renderer and answers `/api/...` in-process through `src/main/router.ts`, a port of
+  `http-server.js`'s route handlers without HTTP, auth or roles. Nothing listens on the network.
+  The renderer's `api.ts` keeps every function name and its `fetch` calls (prefixed with
+  `jobtracker://app` in dev, where Vite serves the page), so the renderer port is mostly a
+  JSX→TSX rename, which protects the "appearance stays" constraint. The preload adds only window
+  controls, native dialogs and `db.changed` events.
 - **One executable with three modes**, chosen in `src/main/index.ts` by argv: none (window),
-  `--mcp`, and `--run-search <person>`. In the dev build, `.mcp.json` runs `electron . --mcp`.
+  `--mcp`, and `--run-search <person>`. Electron's main process can't read stdin on Windows, so
+  `--mcp` runs the MCP server in a plain-Node copy of the executable (`ELECTRON_RUN_AS_NODE`)
+  that inherits the client's pipes; the Electron parent decrypts API keys for it over IPC. In
+  the dev build, `.mcp.json` runs `electron . --mcp`, switched over only after the data import.
 - **Data directory:** `src/core/paths.ts` resolves `JOBTRACKER_DATA_DIR`, falling back to
   `%LOCALAPPDATA%\JobTracker\data`. Every core module takes its paths from here, never from
   `__dirname`. Bundled resources (skills) are found through `process.resourcesPath`, or through
@@ -30,8 +35,8 @@ until step 8.
 2. **Core:** port `db`, `generate`, `research`, `interview`, `email`, `company-logos` and the
    MCP tools to `src/core`, with paths from `paths.ts`. Drop users, sessions and auth (the
    tables stay). Port `test-dates` and `test-docs` to Vitest, and add the DB compatibility test.
-3. **Renderer:** move `web/src` to `src/renderer` as TSX. Add `router.ts`, `api.ts` over IPC,
-   file handling (real paths, `shell.openPath`), the `jt-logo://` protocol, and `db.changed`
+3. **Renderer:** move `web/src` to `src/renderer` as TSX. Add `router.ts` behind the `jobtracker://`
+   protocol, file handling (real paths, `shell.openPath`), and `db.changed`
    events from `PRAGMA data_version`. Remove AuthGate, UsersDialog and resumeLink.
 4. **MCP:** the `--mcp` stdio entry (stdout guard), the tool snapshot test, and the Settings →
    MCP connections section (Claude Desktop, Claude Code, copy config).
