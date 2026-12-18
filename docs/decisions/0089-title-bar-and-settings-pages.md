@@ -1,62 +1,14 @@
 # 0089 — Title bar controls, collapsible rail, Settings pages, no blank window (#89)
 
-**Built:**
-- **Title bar** (`TitleBar.tsx`): two portal slots (`#tb-slot-start`, `#tb-slot-end`) that App
-  fills with ☰ (rail drawer ≤1130px, hide/show the rail wider), ⇤/⇥ (rail icons only), the
-  person `<select>` (same `handleSelectPerson` guard) and ⚙ (`navigate('settings')`, pressed
-  while open, not a toggle). The bar adds a full-screen toggle and stays visible in full screen
-  (min/max hidden, Close kept, double-click does nothing). Without the desktop bridge it renders
-  minus the window buttons and the toggle. Child windows (`window.opener`) get no App controls.
-  Every control sits in a `no-drag` box.
-- **Window op `fullscreen`** in main, preload and `desktop.ts`. **F11** is handled in main by
-  `before-input-event` with `preventDefault()`, which also stops the default menu's own F11
-  accelerator, so one press toggles once whether or not that accelerator is active.
-- **Rail**: `.brand`, `.rail-foot` and `.mobile-bar` removed. `railMode` (`full`/`icons`) and
-  `railHidden` persist in `localStorage` (`jt.railMode`, `jt.railHidden`) through
-  `parseRailMode`/`parseRailHidden` (`chrome.ts`). Icons only is a 60px rail, wide windows only;
-  labels and counts are visually hidden and become the `title`/`aria-label` ("Applied (12)").
-- **Settings**: a rail-less `.settings-shell` with `nav.settings-nav` (Back, "Settings / for
-  <person>", PERSON and APP groups from `SETTINGS_SECTIONS`) and one section mounted at a time.
-  The person form state stays in `SettingsPage`, so edits survive switching sections; per-section
-  unsaved dots; the Save bar only on person sections, saving all three. The form is `noValidate`
-  and Save checks `isValidEmail` first (jumps to Profile, shows the error, focuses Email).
-  `AppSettings.tsx` exports each section; its default export and "App settings" title are gone.
-  The Run now hint links to Settings → AI; the Searches page link opens Job search.
-- **Bug 3**: "Job #123" is a copy button ("Copied #123" / "Couldn't copy" for 1.5s, muted).
-  `ErrorBoundary` wraps `<App />` with the title bar outside it. Main: `will-navigate` allows
-  only `/` and `/index.html` on the app origins (`window-rules.ts`); the window-open handler
-  allows only `?editJob=` pages and the digest preview as app windows; `render-process-gone`
-  (not `clean-exit`) and main-frame `did-fail-load` (not -3) reload the window's own URL, at most
-  3 times a minute, then `showErrorBox`; `will-prevent-unload` asks Leave/Stay. `jobHref` adds
-  `https://` to host-like, scheme-less posting URLs.
+**Built:** the existing frameless `TitleBar` gets portal slots that `App` fills with ☰ (rail drawer at ≤1130px, otherwise hide/show the rail), a collapse-to-icons toggle, the person select and ⚙. The bar also adds a full-screen toggle and F11 (handled in main through `before-input-event`). It stays visible in full screen, with min/max hidden, and it renders without the desktop bridge. Child windows get no app controls. The rail loses its brand, Settings button, person select and `.mobile-bar`. `railMode`/`railHidden` persist in `localStorage`, and icons-only mode is a 60px rail with tooltips. Settings is a full-window page: Back, PERSON and APP section lists, one section mounted at a time. The person form state lives in `SettingsPage`, so edits survive switching sections, and one Save covers all three person sections. Bug 3: "Job #123" is now a copy button. `ErrorBoundary` wraps `App`, with the title bar outside it. Main allows navigation only to `/` and `/index.html`, and opens app windows only for `?editJob=` and the digest preview. It reloads after `render-process-gone`/`did-fail-load` (at most 3 per minute, then an error box) and asks Leave/Stay on `will-prevent-unload`. `jobHref` adds `https://` to scheme-less posting URLs. Pure helpers live in `chrome.ts` and `window-rules.ts`, unit-tested in `test/ui-chrome.test.ts`.
 
-**Cause of bug 3: not confirmed.** The build ran unattended without access to the GUI, so plan
-step 1 (reproduce on `main`) was not done. All of H1–H5 from the spec ship. One finding (pinned
-by a unit test): Node's `URL` gives `jobtracker://app` the origin `"null"`, so the old
-`will-navigate` check (`u.origin === ORIGIN`) never matched in the packaged app. Window rules now
-compare protocol + host.
+**Decisions and why:**
+- The cause of bug 3 was **not confirmed**: the unattended build couldn't launch the app. So every possible path to a blank window was closed (render error, bad navigation, scheme-less link, renderer crash, a close silently blocked by unsaved edits) instead of fixing only one guessed cause. One real defect was found: Node's `URL` gives `jobtracker://app` the origin `"null"`, so the old `will-navigate` check never matched. The rules now compare protocol + host.
+- Controls are portalled from `App` into the title bar instead of moving the title bar into `App`. That way an `App` crash still leaves Close and the full-screen exit usable.
+- F11 uses `preventDefault()`, which also blocks any menu accelerator, so one press toggles once. Esc was not bound to leave full screen because it already closes menus and dialogs.
+- One section mounted at a time, rather than all sections mounted and hidden. Component-local state (a half-typed API key, the Fill-from-text dialog) is lost on switch, and that is accepted. Since an unmounted email field can't be browser-validated, the form is `noValidate` and Save runs `isValidEmail`, jumping to Profile if it fails.
+- A window that starts on `?editJob=` counts as a child even without `window.opener`, because Interviews opens it with `rel="noopener"`. The drawer starts below the title bar, so ☰ and the window buttons stay reachable.
 
-**Departures from the spec:**
-- A window that starts on `?editJob=` also counts as a child window, besides `window.opener`.
-  The Interviews page opens its ✎ link with `rel="noopener"`, so `window.opener` is null there.
-- The rail drawer and its shade start below the title bar, so ☰, the person selector and the
-  window buttons stay usable while the drawer is open.
-- In full screen the whole title bar is `no-drag`, and F11 ignores key auto-repeat.
+**Turned down:** a pixel copy of "Dr. Skilz" (no screenshots; the palette stays and a restyle is CSS-only). An app menu behind ☰ (it controls the rail only). Routes/URLs for Settings sections. Persisting full screen. A styled modal for the unsaved-changes prompt (it stays `confirm`, per 0077). Leaving "Job #123" as inert text (a copy action is more useful). Native OS window frame (the window was already frameless).
 
-**Decisions and assumptions** (the issue's open questions are unanswered; see the spec's
-`intent.md`):
-- "Dr. Skilz" look unknown: the existing dark bar palette stays; restyling is CSS-only.
-- The window was already frameless; the work extends `TitleBar.tsx`.
-- ☰ controls the rail only (no app menu). Rail state persists; full screen doesn't.
-- "Job #123" copies the number. The gear is always shown (`isAdmin` is always true).
-- The Settings page's error banner and "✓ Saved" flash still come from App.
-
-**Known gaps:**
-- Unmounting a section loses component-local state (a half-typed API key, the "Fill fields from
-  text…" dialog, the Run now message), as the spec accepts.
-- "＋ Add person…" from the title bar can still drop unsaved Settings edits unasked (0077's gap).
-- No UI test harness: layout is covered by the manual checklist only.
-
-**Verification:** `npm test` (new `test/ui-chrome.test.ts`), `npm run typecheck` and
-`npm run build` pass. The manual checklist in the spec (checks 1–11) is **not yet run**: this
-build couldn't launch the app.
+**Known gaps:** "＋ Add person…" can still drop unsaved Settings edits (0077). No UI test harness. The spec's manual checks 1–11 (including reproducing bug 3) have **not been run**. `npm test`, typecheck and build pass.
