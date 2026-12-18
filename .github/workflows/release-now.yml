@@ -1,0 +1,66 @@
+# Automatic releases (as MarKus does). Every push to main starts this run; once main has been
+# quiet for 30 minutes it works out the next version from the PRs merged since the latest release
+# (scripts/release-plan.mjs) and builds that installer. When it succeeds, publish.yml commits the
+# version and publishes the GitHub release, which installed apps update from.
+# A new push to main cancels the waiting run, so a batch of merges becomes one release.
+# Run it by hand (Actions > Release now > Run workflow) to skip the wait.
+name: Release now
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: jobtracker-release-candidate-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      version: ${{ steps.final.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Determine the highest bump since the last public release
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Publish pushes its version commit before it creates the release tag, so the tag can
+          # appear after checkout; fetch tags so the latest release's tag is always present.
+          git fetch origin --tags
+          if [[ "$(git rev-parse origin/main)" == "$GITHUB_SHA" ]]; then
+            node scripts/release-plan.mjs
+          fi
+      - name: Wait for 30 quiet minutes
+        if: steps.plan.outputs.version != '' && github.event_name != 'workflow_dispatch'
+        run: sleep 1800
+      - name: Recheck the release baseline and labels before building
+        id: final
+        if: steps.plan.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch origin main --tags
+          if [[ "$(git rev-parse origin/main)" == "$GITHUB_SHA" ]]; then
+            node scripts/release-plan.mjs
+          fi
+
+  candidate:
+    needs: plan
+    if: needs.plan.outputs.version != ''
+    uses: ./.github/workflows/build-installer.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
