@@ -1,0 +1,17 @@
+# 0085 — "Generate documents" changes (#85)
+
+**Built:**
+- **Inline generate on the Documents tab** (`Documents`, `web/src/JobBrowser.jsx`). While a document is missing, a `<form id="generate-<id>">` shows the sub-heading "Generate {generateWhat(missing)}", the labelled special-instructions textarea and the hint. The primary button sits outside the form (`type="submit"`, `form=` the form id) and keeps its old labels: Generating… / Documents ready / Generate documents|resume|cover letter. It calls the new `onGenerateNow={handleGenerateOne}` prop from `App.jsx`. Upload document stays outside the form. The wording (`GENERATE_LABEL`, `GENERATE_PLACEHOLDER`, `GENERATE_HINT`, `generateWhat`) is now exported from `GenerateDialog.jsx` and used by both the dialog and the inline form.
+- **New → Interested** opens the Documents tab: `Detail` wraps the `StatusPicker`'s `onUpdate` and calls `setTab('Documents')` only after the save resolves successfully. It returns the same promise, so the picker's pending logic is unchanged.
+- **"✓ Docs ready" pill** on split-view list rows (`.docs-ready`, `--ready: #4ade80`, dark text, same colours on the selected row). It shows when `docsReady(job)` is true, the status is in `READY_BADGE_STATUSES` (`new`, `Interested`) and the job isn't generating.
+- `DOC_KINDS`, `docKindsOf` (trims spaces, drops empty entries), `docsReady` and `READY_BADGE_STATUSES` are now in `web/src/constants.js`. `JobTable.jsx` re-exports `DOC_KINDS`. `scripts/test-docs.mjs` is part of `npm test`. README and `Architecture.md` are updated.
+
+**Decisions and alternatives turned down:**
+- The table view's ✨ button keeps the modal, because the table has no Documents tab to open. The modal could have been removed everywhere. Shared wording exports keep the two paths saying the same thing.
+- A `submitting` flag (`busy = submitting || generatingIds.has(id)`) blocks a double click. Without it there is a gap before `generatingIds` is set (`handleGenerateOne` first awaits `refreshResume()`, which can wait on a file-permission prompt), and a second click there would start a second paid generation.
+- Only the textarea is inside the form; the buttons are outside it. Buttons here mostly have no `type`, so Upload inside the form would submit it. Enter in the textarea adds a new line.
+- The tab switches only after the save succeeds, not optimistically, so a failed save leaves the tab alone. There is no guard for quick arrow-key browsing in the picker; that was accepted as low impact.
+- The badge shows only for New and Interested jobs ("time to apply"). On other statuses it would be noise. This is the spec's default, not an owner answer; dropping the one condition would show it on every job that has both documents. The pill isn't shown in the table view (its row already lists the documents), and the textarea doesn't autofocus (that would steal focus on mobile when the tab opens by itself).
+- Departures from the plan: the inline form has a 20px margin above and below, its label is a flex column, and the textarea has a 1px `var(--border)` border so it shows on the dark card. The optional `JobRow` change to use `docKindsOf` was skipped.
+
+**Verification:** `npm test` and `npm run build` passed. One earlier `npm test` run had a single test-auth failure that I couldn't identify. Server code is untouched, and the next two runs passed 150/150. The spec's manual browser checks 1–8 were not run.
