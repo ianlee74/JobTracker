@@ -34,7 +34,7 @@ export function bundledSkillsDir(): string {
   return path.join(resourcesDir(), "skills");
 }
 
-/** The user's skill overrides (Settings → Resume & documents → Customize skills). */
+/** The user's skill overrides (Settings → Skills). */
 export function userSkillsDir(): string {
   return path.join(dataDir(), "skills");
 }

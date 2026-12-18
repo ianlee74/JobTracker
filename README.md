@@ -241,7 +241,7 @@ npm run dist       # installer in dist/ (never publishes)
 
 - **Scratch data:** set `JOBTRACKER_HOME` to a scratch folder so a dev run doesn't use your
   real data.
-- **MCP in this checkout:** `.mcp.json` runs `electron . --mcp` for Claude Code sessions here.
+- **MCP in this checkout:** `.mcp.json` runs the dev build with `--mcp` for Claude Code sessions here.
   Build first.
 - **Releasing:** bump `version` in `package.json`, then push a tag `vX.Y.Z`. The Release
   workflow builds the installer and publishes the GitHub release that installed copies update

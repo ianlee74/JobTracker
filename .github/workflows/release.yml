@@ -39,8 +39,9 @@ jobs:
           want="v$(node -p "require('./package.json').version")"
           if [ "$want" != "$GITHUB_REF_NAME" ]; then echo "Tag $GITHUB_REF_NAME but package.json says $want"; exit 1; fi
       - run: npm run typecheck
-      - run: npm test
+      # The MCP tests spawn the built entry, so build first.
       - run: npx electron-vite build
+      - run: npm test
       - name: Build installer
         shell: bash
         env:

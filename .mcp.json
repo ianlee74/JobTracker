@@ -1,12 +1,8 @@
 {
   "mcpServers": {
     "jobtracker": {
-      "command": "npx",
-      "args": [
-        "electron",
-        ".",
-        "--mcp"
-      ]
+      "command": "node",
+      "args": ["node_modules/electron/cli.js", ".", "--mcp"]
     }
   }
 }

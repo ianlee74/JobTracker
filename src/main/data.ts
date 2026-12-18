@@ -9,6 +9,8 @@ import { readConfig, writeConfig } from "../core/config.js";
  * The data folder: the first-run import from the old web app, Settings → Data's import (done
  * at the next start, before the database opens), and backups.
  */
+// Where the web version kept its data when run from its repo.
+const OLD_DEFAULT = "C:\\Code\\JobTracker\\data";
 const marker = () => path.join(homeDir(), "import-pending.json");
 const backupsDir = () => path.join(dataDir(), "backups");
 
@@ -46,14 +48,15 @@ export async function prepareData(o: { interactive: boolean }) {
     type: "question",
     title: "Welcome to JobTracker",
     message: "Do you have data from the earlier JobTracker?",
-    detail: "Import its data folder (the one with jobtracker.db) to keep your jobs, companies, contacts and documents. You can also do this later in Settings → Data.",
+    detail: `Import its data folder (the one with jobtracker.db) to keep your jobs, companies, contacts and documents.${looksLikeDataFolder(OLD_DEFAULT) ? ` One was found at ${OLD_DEFAULT}.` : ""} You can also do this later in Settings → Data.`,
     buttons: ["Import a data folder…", "Start fresh"],
     defaultId: 0,
     cancelId: 1,
   });
   if (choice.response !== 0) return;
+  const suggested = OLD_DEFAULT && looksLikeDataFolder(OLD_DEFAULT) ? OLD_DEFAULT : "";
   for (;;) {
-    const picked = await dialog.showOpenDialog({ title: "Choose the old JobTracker data folder", properties: ["openDirectory"] });
+    const picked = await dialog.showOpenDialog({ title: "Choose the old JobTracker data folder", properties: ["openDirectory"], ...(suggested ? { defaultPath: suggested } : {}) });
     if (picked.canceled || !picked.filePaths[0]) return;
     const from = picked.filePaths[0];
     if (!looksLikeDataFolder(from)) {

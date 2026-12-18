@@ -22,7 +22,7 @@ until step 8.
   `--mcp`, and `--run-search <person>`. Electron's main process can't read stdin on Windows, so
   `--mcp` runs the MCP server in a plain-Node copy of the executable (`ELECTRON_RUN_AS_NODE`)
   that inherits the client's pipes; the Electron parent decrypts API keys for it over IPC. In
-  the dev build, `.mcp.json` runs `electron . --mcp`, switched over only after the data import.
+  the dev build, `.mcp.json` runs `node node_modules/electron/cli.js . --mcp` (no shell needed).
 - **Data directory:** `src/core/paths.ts` resolves `JOBTRACKER_DATA_DIR`, falling back to
   `%LOCALAPPDATA%\JobTracker\data`. Every core module takes its paths from here, never from
   `__dirname`. Bundled resources (skills) are found through `process.resourcesPath`, or through

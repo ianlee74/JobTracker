@@ -67,6 +67,37 @@ export async function extraRoutes(req: Request, url: URL, _parts: string[]): Pro
       }
     }
 
+    // ---- Customize skills ----
+    if (url.pathname.startsWith("/api/skills")) {
+      const fsm = await import("node:fs");
+      const pathm = await import("node:path");
+      const { shell } = await import("electron");
+      const { bundledSkillsDir, userSkillsDir } = await import("../core/paths.js");
+      const names = fsm.readdirSync(bundledSkillsDir(), { withFileTypes: true })
+        .filter((d) => d.isDirectory() && fsm.existsSync(pathm.join(bundledSkillsDir(), d.name, "SKILL.md")))
+        .map((d) => d.name);
+      const mine = (n: string) => pathm.join(userSkillsDir(), n, "SKILL.md");
+      if (url.pathname === "/api/skills" && method === "GET") {
+        return json(200, { dir: userSkillsDir(), skills: names.map((name) => ({ name, customized: fsm.existsSync(mine(name)) })) });
+      }
+      const m = /^\/api\/skills\/([\w-]+)\/(customize|reset)$/.exec(url.pathname);
+      if (m && method === "POST" && names.includes(m[1]!)) {
+        const name = m[1]!;
+        if (m[2] === "customize") {
+          // Your copy starts as the bundled one and takes precedence from then on.
+          if (!fsm.existsSync(mine(name))) {
+            fsm.mkdirSync(pathm.dirname(mine(name)), { recursive: true });
+            fsm.copyFileSync(pathm.join(bundledSkillsDir(), name, "SKILL.md"), mine(name));
+          }
+          const error = await shell.openPath(mine(name));
+          return json(200, { customized: true, file: mine(name), error: error || null });
+        }
+        // Reset keeps the old copy beside it, as SKILL.md.bak.
+        if (fsm.existsSync(mine(name))) fsm.renameSync(mine(name), mine(name) + ".bak");
+        return json(200, { customized: false });
+      }
+    }
+
     // ---- Updates ----
     if (url.pathname === "/api/update" && method === "GET") return json(200, (await import("./updater.js")).updateState());
     if (url.pathname === "/api/update/check" && method === "POST") return json(200, (await import("./updater.js")).checkNow());
@@ -88,7 +119,7 @@ export async function extraRoutes(req: Request, url: URL, _parts: string[]): Pro
       }
       const c = readConfig();
       return json(200, {
-        keepInTray: c.keepInTray !== false,
+        keepInTray: (await import("./app-events.js")).keepsRunning(),
         catchUp: c.catchUp !== false,
         startAtLogin: app.getLoginItemSettings({ args: ["--hidden"] }).openAtLogin,
         version: app.getVersion(),

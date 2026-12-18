@@ -16,7 +16,10 @@ const home = fs.mkdtempSync(path.join(os.tmpdir(), "jt-mcp-"));
 let client: Client;
 
 beforeAll(async () => {
-  if (!built) return;
+  if (!built) {
+    if (process.env.CI) throw new Error("Run npm run build before the tests.");
+    return;
+  }
   fs.mkdirSync(path.join(home, "data"), { recursive: true });
   fs.copyFileSync(path.resolve("test/fixtures/legacy/jobtracker.db"), path.join(home, "data", "jobtracker.db"));
   const transport = new StdioClientTransport({
@@ -32,7 +35,7 @@ afterAll(async () => {
   await client?.close();
 });
 
-test.skipIf(!built)("lists the same tools with the same arguments", async () => {
+test.skipIf(!built && !process.env.CI)("lists the same tools with the same arguments", async () => {
   const { tools } = await client.listTools();
   const shape = Object.fromEntries(
     tools.map((t) => [t.name, Object.keys((t.inputSchema as { properties?: object }).properties ?? {}).sort()]),
@@ -40,7 +43,7 @@ test.skipIf(!built)("lists the same tools with the same arguments", async () => 
   expect(shape).toMatchSnapshot();
 });
 
-test.skipIf(!built)("reads and writes the database", async () => {
+test.skipIf(!built && !process.env.CI)("reads and writes the database", async () => {
   const add = await client.callTool({
     name: "add_jobs",
     arguments: { person: "Ann Example", jobs: [{ title: "Platform Engineer", company: "Hooli", url: "https://hooli.example/1" }] },

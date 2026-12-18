@@ -67,7 +67,7 @@ export function searchConfig(person: any) {
   };
 }
 
-/** The search engine skill: data/skills override (Customize skills), else the bundled copy. */
+/** The search engine skill: data/skills override (Settings → Skills), else the bundled copy. */
 export function searchSkill(): string {
   for (const dir of [userSkillsDir(), bundledSkillsDir()]) {
     const file = path.join(dir, "jobtracker-job-search", "SKILL.md");

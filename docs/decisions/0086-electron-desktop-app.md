@@ -46,6 +46,18 @@
 - **The provider setup is a single list** with switches and a model per provider. A per-task
   provider choice was considered and judged more than this app needs.
 - **The installer is not code-signed** for now. SmartScreen warns on first install.
+- **Departures from the spec's details:**
+  - **Search toasts:** the toast for a finished search opens the Searches page, not a filtered
+    Jobs view.
+  - **Jobs added:** the run's page lists the jobs it added, in place of a "View jobs added"
+    filter on the Jobs view.
+  - **REST in-process:** the renderer keeps REST over `jobtracker://` (with `/api/local-file`
+    and `/api/company-logo`), not a typed IPC client with a `jt-logo://` protocol. See the
+    decision above.
+  - **Customize skills:** this is a Settings → Skills section, because skills apply to everyone,
+    not only to the person whose settings are shown.
+  - **Tray default:** keep-running-in-the-tray defaults to "on while some person has a search
+    schedule". Once the toggle is set, it wins.
 
 **Verification:**
 

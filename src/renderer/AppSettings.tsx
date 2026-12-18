@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { fetchMcpStatus, fetchDesktopPreview, connectMcp, fetchProviders, saveProviders, saveProviderKey, fetchProviderModels, fetchAppSettings, saveAppSettings, fetchDataInfo, openDataFolder, backupData, importData, fillLogos } from './api';
+import { fetchMcpStatus, fetchDesktopPreview, connectMcp, fetchProviders, saveProviders, saveProviderKey, fetchProviderModels, fetchAppSettings, saveAppSettings, fetchDataInfo, openDataFolder, backupData, importData, fillLogos, fetchSkills, customizeSkill, resetSkill, fetchUpdateState, checkForUpdates } from './api';
+import { desktop } from './desktop';
 
 // Settings that apply to the whole app rather than the selected person. Each section keeps the
 // Settings page's look (settings-section / settings-row).
@@ -289,7 +290,7 @@ function DataSection() {
             <button type="button" className="clear-btn" onClick={() => act('open', openDataFolder)}>Open folder</button>
             <button type="button" className="clear-btn" disabled={!!busy} onClick={() => act('backup', async () => { const r = await backupData(); setMsg(`Backed up to ${r.file}`); load(); })}>{busy === 'backup' ? 'Backing up…' : 'Back up now'}</button>
           </div>
-          {info?.backupCount > 0 && <span className="settings-hint">{info.backupCount} backup{info.backupCount === 1 ? '' : 's'} in data\\backups; the latest is {info.backups[0]}.</span>}
+          {info?.backupCount > 0 && <span className="settings-hint">{info.backupCount} backup{info.backupCount === 1 ? '' : 's'} in data{'\\'}backups; the latest is {info.backups[0]}.</span>}
         </div>
       </div>
       <div className="settings-row">
@@ -328,6 +329,72 @@ function DataSection() {
   );
 }
 
+const SKILL_LABELS = {
+  'tailored-resume': 'Tailored resume',
+  'tailored-cover-letter': 'Tailored cover letter',
+  'research-company': 'Company research',
+  'research-job': 'Job posting parsing',
+  'interview-questions': 'Interview questions',
+  'jobtracker-job-search': 'Job search',
+};
+
+function SkillsSection() {
+  const [data, setData] = useState<any>(null);
+  const [error, setError] = useState<any>(null);
+  const load = () => fetchSkills().then(setData).catch(err => setError(err.message));
+  useEffect(() => { load(); }, []);
+  const act = async (fn) => { setError(null); try { const r = await fn(); if (r?.error) setError(r.error); } catch (err) { setError(err.message); } load(); };
+  return (
+    <section className="settings-section" aria-labelledby="settings-skills">
+      <h2 id="settings-skills">Skills</h2>
+      <p className="settings-hint">The instructions the AI follows for each task. Customize one to edit your own copy (it opens in your editor); it is used from then on, for every person. Reset goes back to the built-in version.</p>
+      {error && <div className="error-banner">{error}</div>}
+      {data?.skills.map(sk => (
+        <div className="settings-row" key={sk.name}>
+          <div className="settings-label">{SKILL_LABELS[sk.name] || sk.name}</div>
+          <div className="settings-field">
+            <div className="settings-actions-inline">
+              <span className="settings-value">{sk.customized ? 'Your copy' : 'Built-in'}</span>
+              <button type="button" className="clear-btn" onClick={() => act(() => customizeSkill(sk.name))}>{sk.customized ? 'Edit' : 'Customize…'}</button>
+              {sk.customized && (
+                <button type="button" className="clear-btn" onClick={() => { if (confirm(`Go back to the built-in ${SKILL_LABELS[sk.name] || sk.name} skill? Your copy is kept as SKILL.md.bak.`)) act(() => resetSkill(sk.name)); }}>Reset</button>
+              )}
+            </div>
+          </div>
+        </div>
+      ))}
+      {data && <span className="settings-hint">Your copies are in <code>{data.dir}</code>.</span>}
+    </section>
+  );
+}
+
+function UpdateRow({ version, packaged }) {
+  const [u, setU] = useState<any>(null);
+  useEffect(() => {
+    fetchUpdateState().then(setU).catch(() => {});
+    return desktop?.on('update.state', s => setU(s));
+  }, []);
+  const text = !packaged ? 'Development builds don\'t update.'
+    : u?.status === 'checking' ? 'Checking…'
+    : u?.status === 'none' ? 'You have the latest version.'
+    : u?.status === 'downloading' ? `Downloading ${u.version} (${u.percent}%)…`
+    : u?.status === 'ready' ? `${u.version} is ready: use Update in the title bar.`
+    : u?.status === 'error' ? `Couldn't check: ${u.message}`
+    : '';
+  return (
+    <div className="settings-row">
+      <div className="settings-label">Version</div>
+      <div className="settings-field">
+        <div className="settings-actions-inline">
+          <span className="settings-value">{version}{packaged ? '' : ' (development build)'}</span>
+          {packaged && <button type="button" className="clear-btn" disabled={u?.status === 'checking' || u?.status === 'downloading'} onClick={() => checkForUpdates().then(setU).catch(() => {})}>Check for updates</button>}
+        </div>
+        {text && <span className="settings-hint">{text}</span>}
+      </div>
+    </div>
+  );
+}
+
 function AppSection() {
   const [s, setS] = useState<any>(null);
   const [error, setError] = useState<any>(null);
@@ -351,10 +418,10 @@ function AppSection() {
     <section className="settings-section" aria-labelledby="settings-app">
       <h2 id="settings-app">App</h2>
       {error && <div className="error-banner">{error}</div>}
-      {row('keepInTray', 'Tray', 'Keep running in the tray when the window is closed, so scheduled searches run')}
+      {row('keepInTray', 'Tray', 'Keep running in the tray when the window is closed, so scheduled searches run (on by default while a person has a search schedule)')}
       {row('startAtLogin', 'Start at sign-in', 'Start JobTracker in the tray when you sign in to Windows')}
       {row('catchUp', 'Catch-up searches', 'When JobTracker starts after a scheduled time it missed today, run that search then')}
-      {s && <div className="settings-row"><div className="settings-label">Version</div><div className="settings-field settings-value">{s.version}{s.packaged ? '' : ' (development build)'}</div></div>}
+      {s && <UpdateRow version={s.version} packaged={s.packaged} />}
     </section>
   );
 }
@@ -368,6 +435,7 @@ export default function AppSettings() {
       </header>
       <AiSection />
       <McpSection />
+      <SkillsSection />
       <DataSection />
       <AppSection />
     </div>

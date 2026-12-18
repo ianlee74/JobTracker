@@ -31,8 +31,9 @@ export function startUpdater(o: NonNullable<typeof deps>) {
   const { autoUpdater } = electronUpdater;
   autoUpdater.logger = null;
   autoUpdater.autoDownload = true;
-  // Install-on-quit is decided in before-quit, so a running search can hold it off.
-  autoUpdater.autoInstallOnAppQuit = false;
+  // Must be on when the download finishes, or electron-updater never adds its quit handler;
+  // before-quit turns it off when a search is running.
+  autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.on("checking-for-update", () => state.status !== "ready" && set({ status: "checking" }));
   autoUpdater.on("update-not-available", () => state.status !== "ready" && set({ status: "none" }));
   autoUpdater.on("download-progress", (p) => set({ status: "downloading", version: (state as any).version ?? "", percent: Math.round(p.percent) }));
@@ -47,10 +48,9 @@ export function startUpdater(o: NonNullable<typeof deps>) {
     if (installWhenIdle && state.status === "ready" && !o.busy()) installNow();
   }, 15_000).unref?.();
   app.on("before-quit", () => {
-    if (state.status === "ready" && !o.busy()) {
-      o.backup();
-      autoUpdater.autoInstallOnAppQuit = true;
-    }
+    if (state.status !== "ready") return;
+    if (o.busy()) autoUpdater.autoInstallOnAppQuit = false;
+    else o.backup();
   });
 }
 

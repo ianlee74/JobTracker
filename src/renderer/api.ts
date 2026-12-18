@@ -170,3 +170,10 @@ export const openDataFolder = () => request('/api/data/open', { method: 'POST' }
 export const backupData = () => request('/api/data/backup', { method: 'POST' });
 export const importData = () => request('/api/data/import', { method: 'POST' });
 export const fillLogos = (apply) => request('/api/data/logos', { method: 'POST', body: JSON.stringify({ apply }) });
+
+// ---- Desktop: skills and updates ----
+export const fetchSkills = () => request('/api/skills');
+export const customizeSkill = (name) => request(`/api/skills/${name}/customize`, { method: 'POST' });
+export const resetSkill = (name) => request(`/api/skills/${name}/reset`, { method: 'POST' });
+export const fetchUpdateState = () => request('/api/update');
+export const checkForUpdates = () => request('/api/update/check', { method: 'POST' });
