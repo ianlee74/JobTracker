@@ -1,6 +1,11 @@
 # Plan — #89 UI Changes
 
-Build in this order. Each step should leave `npm test` and `npm run typecheck` green.
+Build in this order.
+
+Every step from 2 on has the same automated check: `npm test`, `npm run typecheck` and
+`npm run build` stay green. The manual checks named in each step come from the spec's
+checklist. The owner runs those (see spec → Tests). An unattended builder runs what it can and
+lists the rest as not yet run.
 
 1. **Reproduce bug 3 before changing anything.**
    - Files: none.
@@ -11,6 +16,8 @@ Build in this order. Each step should leave `npm test` and `npm run typecheck` g
      posting" row.
    - Check: the cause is written down for the decision record (H1–H5 in the spec, or a new
      one). If it is new, add its fix to step 6 or 7.
+   - This step doesn't block the build. If you can't run the GUI or can't reproduce the bug,
+     ship all of H1–H5 anyway and record "cause not confirmed" in 0089.
 
 2. **Pure helpers and their tests.**
    - Files: `src/renderer/chrome.ts` (new), `src/main/window-rules.ts` (new),
@@ -85,6 +92,9 @@ Build in this order. Each step should leave `npm test` and `npm run typecheck` g
      - Export each section from `AppSettings.tsx` and drop the default export.
      - `SearchSettings` loses any wrapper heading the page now supplies, if it duplicates.
      - `SearchesPage` passes `'job-search'`.
+     - Give the form `noValidate`, have `handleSave` check `isValidEmail` first (on failure,
+       jump to Profile with the error), and turn the Run now hint into a link to
+       Settings → AI.
      - Add the ≤820px stacked layout.
    - Check: manual check 6. The 0077 guard paths (back, person switch, rail/stage buttons via
      the hamburger drawer) each prompt exactly once.

@@ -183,6 +183,20 @@ Layout, left to right (labels and states are in `design.md`):
   name in the left panel (`aria-label` "<name>, unsaved changes"). If the user switches to an
   app section while edits are unsaved, the edits stay. The guard on leaving Settings
   (`confirmLeaveSettings`) still catches them.
+- **One section mounted at a time.** Only the current section is rendered, so the other
+  sections unmount. The person form's values live in `SettingsPage` and survive that.
+  Component-local state does not, and losing it is accepted:
+  - a half-typed API key in `ProviderRow` (`keyText`, which saves with its own button);
+  - `SearchSettings`' "Fill fields from text…" dialog and its Run now message.
+- **Save and validation:** `handleSave` has no client checks today beyond the browser's
+  `type="email"` check, and that check can't see an unmounted field. So the `<form>` gets
+  `noValidate`, and `handleSave` first runs `isValidEmail(email)` from `chrome.ts` (empty is
+  valid, otherwise the `x@y.z` shape). If the check fails, Save switches to **Profile**, shows
+  the error banner "Enter a valid email address, or leave it blank." and focuses the Email
+  field. Nothing is saved.
+- **Run now hint:** `SearchSettings`' "No AI provider is ready. Set one up under AI below."
+  becomes "No AI provider is ready. Set one up in Settings → AI." The words "Settings → AI" are
+  a link button that opens the `ai` section (a new `onOpenSection` prop).
 - **App sections** (`McpSection`, `AiSection`, `DataSection`, `SkillsSection`, `AppSection`) are
   exported individually from `AppSettings.tsx` and save themselves, as today. The default
   `AppSettings` export and its "App settings" title go away.
@@ -237,13 +251,18 @@ it in the decision record.
   toggle, so the window can always be closed, restored or taken out of full screen.
 
 ### 7. Main-process safety nets (`src/main/index.ts`, in `wireContents`/`createWindow`)
-- **`will-navigate`:** for the main window, allow same-app URLs only when the pathname is `/` or
-  `/index.html`. Everything else goes through `e.preventDefault()` and `openLink`, as other URLs
-  do today. In dev the Vite origin follows the same path rule.
+- **Scope:** `wireContents` runs for the main window and for child app windows (`?editJob=` and
+  the email preview). Every rule below applies to all of them unless a rule says otherwise.
+  "Reload" means `loadURL` of the URL that window was opened with: `index.html` for the main
+  window, its own `?editJob=` or preview URL for a child.
+- **`will-navigate`:** allow same-app URLs only when the pathname is `/` or `/index.html`.
+  Everything else goes through `e.preventDefault()` and `openLink`, as other URLs do today. In
+  dev the Vite origin follows the same path rule. Child windows only ever reload in place, so
+  the rule doesn't limit them.
 - **`setWindowOpenHandler`:** `appPage` becomes true only for the app pages listed in H3. Other
   same-origin, non-document URLs are denied.
-- **`render-process-gone`:** unless `details.reason === 'clean-exit'`, log it and reload the app
-  URL (`loadURL` of the dev URL or `${ORIGIN}/index.html`). Stop after 3 reloads within 60s and
+- **`render-process-gone`:** unless `details.reason === 'clean-exit'`, log it and reload that
+  window's URL (see Scope above). Stop after 3 reloads within 60s and
   show `dialog.showErrorBox("JobTracker stopped responding", …)` instead, so it can't loop.
 - **`did-fail-load`:** for the main frame only, and ignoring `errorCode === -3` (aborted), reload
   the app URL under the same limit.
@@ -282,6 +301,7 @@ Vitest runs in `node` only (`test/**/*.test.ts`, no DOM). Unit tests cover the p
 UI and Electron behaviour get a manual checklist.
 
 **`test/ui-chrome.test.ts` (new)**
+(`isValidEmail` also lives in `chrome.ts`.)
 - `parseRailMode`: `'full'` and `'icons'` pass through. `null`, `''` and `'x'` give `'full'`.
 - `parseRailHidden`: `'1'`/`'true'` give `true`. Anything else gives `false`.
 - `SETTINGS_SECTIONS`: the ids in order
@@ -291,9 +311,18 @@ UI and Electron behaviour get a manual checklist.
 - `settingsSectionsFor(hasPerson)`: without a person, no `person` group.
 - `resolveSettingsSection(requested, hasPerson)`: an unknown id gives the default. A person
   section without a person gives `'ai'`.
-- `jobHref` (`constants.ts`):
+- `isValidEmail`: `''` and `'a@b.co'` give `true`. `'a@b'`, `'a b@c.d'` and `'@c.d'` give
+  `false`.
+- `jobHref` (`constants.ts`). "No scheme" means the URL doesn't match
+  `/^[a-z][a-z0-9+.-]*:(?!\d)/i` (a colon followed by a digit is a port, not a scheme) and
+  does match the host-like test
+  `/^(localhost|[\w-]+(\.[\w-]+)+)(:\d+)?(\/|$)/i`. Note: Windows drive paths such as `C:\x`
+  match the scheme test, so they pass through unchanged.
   - `'www.acme.com/jobs/1'` → `'https://www.acme.com/jobs/1'`
   - `'acme.com/x'` → `'https://acme.com/x'`
+  - `'localhost:3000/x'` → `'https://localhost:3000/x'`
+  - `'C:\\jobs\\x.html'` is unchanged (it has a "scheme", so it isn't host-like)
+  - `'jobs'` (no dot) is unchanged
   - `'https://a.b/c'`, `'http://a.b'` and `'mailto:x@y.z'` are unchanged
   - `'file:///C:/x.html'` → the `/api/local-file?url=` form (unchanged)
   - `''`/`null`/`undefined` → `''`
@@ -306,7 +335,9 @@ UI and Electron behaviour get a manual checklist.
   `/api/x` and other origins → false.
 - `npm test` passes in full (no regressions), and `npm run typecheck`/build is clean.
 
-**Manual checklist (Electron build, Windows, plus macOS if available)**
+**Manual checklist (Electron build, Windows, plus macOS if available).** The owner runs this
+after the build, as for 0077. An unattended builder runs every check it can, then lists the
+rest as not yet run in the decision record and the PR.
 1. Reproduce bug 3 on `main` before the change and record the cause (console, URL,
    `did-fail-load`, `render-process-gone`). After the change: ⋯ → "Job #123" copies the id,
    shows "Copied #123" and the window stays intact.

@@ -29,6 +29,17 @@ Feature (items 1 and 2), with one bug (item 3).
   blanks the whole page, including the page-drawn title bar and its Close button. Full screen has
   the same trap: `TitleBar` returns null there, and nothing in the app leaves full screen.
 
+## Affected areas
+- `src/renderer/TitleBar.tsx`, `src/renderer/titlebar.css`, `src/renderer/main.tsx`
+- `src/renderer/App.tsx`: the rail, the `rail-foot` Settings button and person `<select>`, the
+  `mobile-bar` hamburger, `navigate`/`confirmLeaveSettings`
+- `src/renderer/SettingsPage.tsx`, `AppSettings.tsx`, `SearchSettings.tsx`, `jobs.css`,
+  `styles.css`
+- `src/renderer/JobBrowser.tsx` (the job ⋯ menu)
+- `src/main/index.ts`, `src/preload/index.ts`, `src/renderer/desktop.ts` (window ops; there is
+  no full-screen op yet)
+- `docs/decisions/0077-refactor-settings-page.md`
+
 ## Acceptance
 - The title bar shows a hamburger, a rail-collapse toggle, the person selector, a gear and a
   full-screen toggle, plus the existing minimize, maximize and close buttons. The rail no longer
