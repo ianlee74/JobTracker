@@ -1,66 +1,102 @@
 # JobTracker
 
-A standalone, local job-search tracker. All data lives in a single SQLite database on your machine — no hosting, no accounts. It can track jobs for **multiple people** (e.g. family members): each person has their own job list, standard resume, and documents folder, and the UI's header selector switches between them. It has two front doors:
+A local job-search tracker for a household, as a Windows desktop app. It tracks jobs,
+companies, contacts and interviews for **several people**, writes tailored resumes and cover
+letters, and runs **automated job searches** on a schedule. Everything stays on your PC in one
+SQLite database. There are no accounts and no server.
 
-- **A React web UI** (served locally) for viewing and editing your pipeline — status changes and notes save instantly.
-- **An MCP server** so Claude (a Cowork job, Claude Code, or Claude Desktop) can add each day's job suggestions and query/update the tracker in conversation.
+Claude (Claude Code or Claude Desktop) can use the same data through JobTracker's MCP server.
 
-Both share the same database (`data/jobtracker.db`), so an update from either side shows up in the other.
+## Install
 
-## Setup
+Download `JobTracker-Setup-<version>.exe` from the
+[latest release](https://github.com/ianlee74/JobTracker/releases/latest) and run it. It installs
+for your Windows account only and needs no admin rights. The installer isn't code-signed, so
+Windows SmartScreen may warn the first time: choose **More info → Run anyway**.
 
-```
-npm install
-npm run build
-```
+Installed copies update themselves. When an update has downloaded, the title bar shows
+**Update to x.y.z**. It installs then, or when you quit, but never during a job search.
 
-## Running the web UI
+**Coming from the web version?** On first start JobTracker offers to import your old data folder
+(the one with `jobtracker.db`, e.g. `C:\Code\JobTracker\data`). It copies the database,
+postings, logos and resume snapshots, and fixes paths that pointed into the old folder. You can
+also do this later from Settings → Data. The old folder is left untouched.
 
-Double-click **`Start JobTracker.cmd`**, or run:
+## AI providers
 
-```
-npm start
-```
+Document writing, research, posting parsing, interview questions and job searches use the
+providers in **Settings → AI**. You can put them in order and switch each one on or off.
+JobTracker uses the highest one that is on and ready, and moves to the next only when one is
+signed out, out of usage or overloaded.
 
-Then open http://localhost:7080. The UI auto-refreshes every 30 seconds, so changes Claude makes through the MCP server appear while the page is open.
+| Provider | Needs |
+|---|---|
+| Claude subscription | [Claude Code](https://claude.com/claude-code) installed and signed in (`claude`) |
+| ChatGPT subscription | [Codex CLI](https://github.com/openai/codex) installed and signed in (`codex login`) |
+| Anthropic API | An API key (stored encrypted), or `ANTHROPIC_API_KEY` in your environment |
+| OpenAI API | An API key (stored encrypted), or `OPENAI_API_KEY` in your environment |
 
-Selecting a job opens its details; the **View job posting & apply ↗** button under the salary/level/category facts opens the original posting in a new tab.
+Each provider has a model setting; leave it on the default unless you have a reason.
 
-Each job in the list shows the date it was found, and jobs added in the last 24 hours (for example by a scheduled job search) carry a yellow **Just added** badge in both the list and table views.
+## Automated job searches
+
+Each person's **Settings → Job search** describes what to look for:
+
+- **Fields:** candidate profile, hard requirements, role categories, industries, companies to
+  watch, roles to avoid, and extras for the report.
+- **Special instructions:** anything else, in free text.
+- **Fill fields from text…:** paste an old block of instructions and the AI proposes how to
+  split it into the fields. You pick which ones to fill.
+- **Schedule:** days of the week and a time. Searches run while JobTracker is open or in the
+  tray (Settings → App → keep running in the tray).
+- **Windows scheduled task:** tick it and the search also runs when JobTracker is closed. It
+  starts JobTracker in the background, runs the search and exits.
+- **Limits:** the most jobs one search may add (default 10) and how long it may run (default 30
+  minutes).
+- **Run now:** start a search straight away.
+
+**Searches** in the sidebar shows every run:
+
+- While a search runs: live progress and **Cancel**.
+- When it finishes: the AI's report, the jobs it added, and a link to the full transcript.
+
+A search follows the `jobtracker-job-search` skill:
+
+1. It reads the person's configuration.
+2. It learns from the statuses and company flags already tracked.
+3. It searches live postings and checks them on the employer's own pages.
+4. It adds the best matches straight to the person's jobs, and fills in profiles for new
+   companies.
+5. It may mark an older New or Interested job "No Longer Available" when its posting has closed.
+
+Nothing else is changed. Only one search runs per person at a time.
 
 ## Connecting Claude via MCP
 
-The MCP server is `server/mcp-server.js` (stdio). It does not need the web server running — it talks straight to the database.
+JobTracker is its own MCP server: `JobTracker.exe --mcp` speaks MCP over stdio. It works with
+or without the window open.
 
-**Claude Code**: this repo's `.mcp.json` registers the server automatically for sessions in this directory. From elsewhere:
+**Settings → MCP connections** shows Claude Code and Claude Desktop. Use **Connect** on either
+one to register JobTracker (replacing an older `jobtracker` entry), or copy the snippet to
+register it yourself:
 
 ```
-claude mcp add jobtracker -- node C:\Code\JobTracker\server\mcp-server.js
+claude mcp add --scope user jobtracker -- "%LOCALAPPDATA%\Programs\JobTracker\JobTracker.exe" --mcp
 ```
 
-**Claude Desktop / Cowork**: add to `%APPDATA%\Claude\claude_desktop_config.json`:
+Claude can then add each day's findings with `add_jobs`. Duplicate URLs are skipped, so it's
+always safe to send everything. For a search run by Claude itself, call `get_search_config`
+for the person and follow the `jobtracker-job-search` skill. JobTracker's own searches use the
+same configuration.
 
-```json
-{
-  "mcpServers": {
-    "jobtracker": {
-      "command": "node",
-      "args": ["C:\\Code\\JobTracker\\server\\mcp-server.js"]
-    }
-  }
-}
-```
-
-Then update the Cowork job's instructions: instead of generating a new HTML file, call the `add_jobs` tool with the day's findings. Duplicate URLs are skipped automatically, so it's always safe to send everything found.
-
-Each person can also carry their own **Job search instructions** (the **Settings** page in the sidebar, or the `update_person` MCP tool) — standing guidance like target roles, locations, salary floor, preferred sources, and deal-breakers. They're returned by `list_people`, so an AI doing the searching reads each person's instructions from the tracker itself instead of keeping them in its own notes.
+### MCP tools
 
 ### MCP tools
 
 | Tool | Purpose |
 |---|---|
 | `add_jobs` | Add new opportunities for one person (bulk); URLs that person already tracks are skipped, and so are titles they already marked Not Interested or Not Moving Forward at the same company (reposts) unless `include_previously_rejected` is set |
-| `list_jobs` | List/filter by person, status (one or an array), company, text search, or date |
+| `list_jobs` | List/filter by person, status (one or an array), company, text search, or date; `brief: true` returns just the key columns |
 | `get_job` | Fetch one job by id or URL |
 | `update_job` | Change status, rejection reason / missing skills, notes (replace or append), salary, etc. |
 | `delete_job` | Remove an entry (prefer status "Not Interested" or "Not Moving Forward") |
@@ -68,21 +104,21 @@ Each person can also carry their own **Job search instructions** (the **Settings
 | `list_companies` | Every company with tracked jobs or saved info, incl. profile fields and the given person's favorite / not-interested flags |
 | `add_company` | Add a company before any of its jobs are tracked, optionally with profile fields |
 | `update_company` | Save company info (website, type, size, ticker, revenue, interview questions), notes, and referrals; mark it a person's favorite (its jobs win sort ties for them) or "not interested" (its jobs hide for them) — both flags are per person and mutually exclusive: setting one clears the other |
-| `research_company` | Have the server research a company on the web (Anthropic API, following the `research-company` skill) and propose its profile; `apply: true` saves it |
-| `list_people` | The tracked candidates, with job counts, per-person config, and their job-search instructions |
+| `research_company` | Have JobTracker research a company on the web (with the AI provider, following the `research-company` skill) and propose its profile; `apply: true` saves it |
+| `list_people` | The tracked candidates, with job counts, per-person config and their job-search configuration |
 | `add_person` | Add a person to track jobs for |
-| `update_person` | Rename a person, set their preferred name (how cover letters are signed), email address, or job-search instructions |
+| `update_person` | Rename a person, set their preferred name (how cover letters are signed), email address, or any job-search field |
+| `get_search_config` | One person's job-search configuration, ready to follow: the fields, the rendered prompt section, the limits and whether it is complete enough to search |
 | `list_interviews` | A job's interviews, each with type, time, attendees (contacts), Markdown notes, and Q&A |
 | `add_interview` | Record an interview for a job (type, time, other jobs it also covers, attendees by name — contacts are created as needed — and questions to ask) |
 | `update_interview` | Change type/time/notes (replace or append), link/unlink jobs, add or remove attendees, add questions, record answers, delete questions |
 | `delete_interview` | Remove an interview and its Q&A (contacts stay) |
-| `generate_interview_questions` | Have the server propose questions for one interview (Anthropic API, following the `interview-questions` skill); save the keepers with `update_interview` |
+| `generate_interview_questions` | Have JobTracker propose questions for one interview (the AI provider, following the `interview-questions` skill); save the keepers with `update_interview` |
 | `list_contacts` / `add_contact` / `update_contact` | The recruiters, hiring managers and interviewers the candidate deals with, reused as interview attendees |
-| `generate_interested_email` | Compose the digest email of one person's `Interested` jobs, with candidate feedback links |
+| `generate_interested_email` | Compose the digest email of one person's `Interested` jobs |
 | `generate_documents` | Tailored resume + cover letter for one job |
 | `configure_document_generation` | View/set one person's standard resume path and documents folder |
 
-Tools that need a person (`add_jobs`, `configure_document_generation`, …) take a `person` argument — the person's name. It can be omitted while only one person is tracked. Job posting URLs are unique **per person**, so two people can track the same posting independently; URL-based lookups accept `person` to disambiguate.
 
 Statuses: `new`, `Interested`, `Not Interested`, `Applied`, `No Response`, `Interviewing`, `Offer`, `Accepted`, `Declined Offer`, `Rejected`, `Withdrew`, `Not Moving Forward`, `No Longer Available`, `Duplicate`.
 
@@ -103,9 +139,9 @@ The closed-out statuses (`Not Interested`, `Declined Offer`, `Rejected`, `Withdr
 
 ## Companies
 
-The **Jobs / Companies** switch in the header opens a page that lists every company — those with tracked jobs and those added directly — with its type, employee count, ticker symbol, revenue, website, and how many of the selected person's jobs it has; filter by text, sort by any column, star favorites in place, and click a name to open the company's page. Favorites and **Not Interested** are per person — starring a company for the selected person leaves everyone else's view alone, and a signed-in user sets their own. They are also mutually exclusive: starring a not-interested company clears that flag, and marking a favorite not interested drops the star. **+ Add company** creates a company before any of its jobs are tracked (only the name is required; spell it the way its postings will, since jobs are matched to companies by name) and opens its page, where the rest can be filled in or researched. Claude can do the same with the `add_company` MCP tool or `POST /api/companies`.
+**Companies** in the sidebar opens a page that lists every company — those with tracked jobs and those added directly — with its type, employee count, ticker symbol, revenue, website, and how many of the selected person's jobs it has; filter by text, sort by any column, star favorites in place, and click a name to open the company's page. Favorites and **Not Interested** are per person — starring a company for the selected person leaves everyone else's view alone, and a signed-in user sets their own. They are also mutually exclusive: starring a not-interested company clears that flag, and marking a favorite not interested drops the star. **+ Add company** creates a company before any of its jobs are tracked (only the name is required; spell it the way its postings will, since jobs are matched to companies by name) and opens its page, where the rest can be filled in or researched. Claude can do the same with the `add_company` MCP tool or `POST /api/companies`.
 
-Each company's page (click its name on a job or on the companies page) has its **website**, **company type**, **employee count**, **ticker symbol** (`ticker` — if the company is publicly traded; it links to Fidelity's research page for that symbol), **gross revenue** (`gross_revenue` — the current annual figure as free text, e.g. `$245.1B (FY2024)`), notes, **interview questions** (`interview_questions` — questions to ask the company if you interview with them, one per line), and referrals. **✨ Research with Claude** on that page has Claude search the web for the company (it needs the same `ANTHROPIC_API_KEY` as document generation, see below) and come back with a proposal: values for the profile fields, shown next to what is saved now, a set of interview questions grounded in what it found, plus a short briefing — what the company does, size and ownership, engineering signals, employer reputation, recent news — with its sources. Nothing changes until you click **Apply**, which fills the fields, adds the questions to the list (duplicates skipped), and appends the dated briefing to the notes; **Discard** throws it away. A confidence badge appears when Claude wasn't sure it found the right company (the tracked job postings' URLs are given to it to disambiguate). The same research is available to Claude through the `research_company` MCP tool and to scripts via `POST /api/company/research`.
+Each company's page (click its name on a job or on the companies page) has its **website**, **company type**, **employee count**, **ticker symbol** (`ticker` — if the company is publicly traded; it links to Fidelity's research page for that symbol), **gross revenue** (`gross_revenue` — the current annual figure as free text, e.g. `$245.1B (FY2024)`), notes, **interview questions** (`interview_questions` — questions to ask the company if you interview with them, one per line), and referrals. **✨ Research with Claude** on that page has Claude search the web for the company (it needs an AI provider, see below) and come back with a proposal: values for the profile fields, shown next to what is saved now, a set of interview questions grounded in what it found, plus a short briefing — what the company does, size and ownership, engineering signals, employer reputation, recent news — with its sources. Nothing changes until you click **Apply**, which fills the fields, adds the questions to the list (duplicates skipped), and appends the dated briefing to the notes; **Discard** throws it away. A confidence badge appears when Claude wasn't sure it found the right company (the tracked job postings' URLs are given to it to disambiguate). The same research is available to Claude through the `research_company` MCP tool.
 
 What the research looks for and how it reports it is the **`research-company` skill** (`skills/research-company/SKILL.md`): its body is the research prompt and its `model:` frontmatter picks the model, so edit that file to change what gets researched. The skill is also written to be followed directly — a Claude session that can search the web itself (Claude Code, Cowork) can research a company by that procedure and save the result with `update_company` (`ticker`, `gross_revenue`, `add_interview_questions`, `append_note`), which is what the job-search skill does for new companies.
 
@@ -113,7 +149,7 @@ Any job can record who **referred** you to it (`referred_by` — a person's name
 
 ### Adding a job
 
-**+ Add job** in the header opens the **Add a job** page (the job list comes back on save or cancel). The posting can be a web URL, a path on the server machine, or a file: **Choose file…** opens the browser's file dialog (the same one the per-job resume / cover-letter upload uses) and drag-and-drop from File Explorer works too — either way the server stores a copy under `data/postings/` and the job links to it. Once a posting is uploaded, and the server has Anthropic API credentials (see below), the form offers to have Claude **fill it in**: Claude reads the posting and proposes the title, company, level, category, salary (as listed and as a min/max range), and a one-line note about the role — remote stance, must-have requirements, anything unusual — all of which you can edit before adding the job. The **✨ Parse** button next to the URL does the same for any posting, including an `http(s)` page (fetched by Claude). If the posting names a company that isn't tracked yet, it is added as a company and researched in the background with the `research-company` skill, so its profile is ready by the time the job is saved; a company that is already tracked is matched by name (ignoring case) so the job joins it.
+**+ Add job** opens the **Add a job** page (the job list comes back on save or cancel). The posting can be a web URL, a path on this PC, or a file: **Choose file…** opens a file dialog (the same one the per-job resume / cover-letter upload uses) and drag-and-drop from File Explorer works too — either way JobTracker stores a copy under `data/postings/` and the job links to it. Once a posting is uploaded, and an AI provider is ready (see below), the form offers to have Claude **fill it in**: Claude reads the posting and proposes the title, company, level, category, salary (as listed and as a min/max range), and a one-line note about the role — remote stance, must-have requirements, anything unusual — all of which you can edit before adding the job. The **✨ Parse** button next to the URL does the same for any posting, including an `http(s)` page (fetched by Claude). If the posting names a company that isn't tracked yet, it is added as a company and researched in the background with the `research-company` skill, so its profile is ready by the time the job is saved; a company that is already tracked is matched by name (ignoring case) so the job joins it.
 
 What Claude extracts, and how, is the **`research-job` skill** (`skills/research-job/SKILL.md`): its body is the parsing prompt and its `model:` frontmatter picks the model — edit that file to change what gets filled in. Like `research-company`, it is written to be followed directly by a Claude session reading a posting itself before calling `add_jobs`. Scripts reach the same parser through `POST /api/job/research`.
 
@@ -121,23 +157,36 @@ Every job also has a seniority **level** used for grouping and filtering: `Senio
 
 ## Tailored resumes & cover letters
 
-JobTracker can generate a resume and cover letter tailored to a specific posting, using the Anthropic API (Claude Opus). The standard resume and documents folder are configured **per person** — open the **Settings** page (sidebar) with a person selected in the sidebar's person picker and you're editing that person's config (generation for a job always uses the resume of the person the job belongs to). Setup:
+JobTracker can write a resume and cover letter tailored to one posting, with the first ready AI
+provider. The standard resume and documents folder are set **per person** in Settings →
+Resume & documents:
 
-1. Set `ANTHROPIC_API_KEY` in the environment the server runs in, then start the server. The key is never stored by the app.
-2. Open the **Settings** page (sidebar) and set the selected person's **Standard resume** — use **Choose file…** (native Windows dialog) or drag-and-drop. The page is grouped into Profile, Job search, Resume & documents and AI sections; changes are kept until you click **Save settings**, and leaving with unsaved changes asks first. Either way the server stores a snapshot it can read, and the browser keeps a link to your original file (File System Access API), refreshing the snapshot from it automatically before every generation — so edits to your resume are always picked up. A **⟳ Refresh from original now** button in Settings forces a sync, and typing/pasting a path into the field still points at a server-side file directly (read in place, no snapshot). Supported formats: PDF, Word `.docx`, Markdown, or plain text. The resume is the source of truth for **content** — generated documents never claim anything that isn't in it — but not for formatting: every generated document is a `.docx` built on the app-wide template at `skills/templates/resume.docx`, so all resumes and cover letters, for every person, come out in the same layout and style regardless of what the standard resume looks like.
-3. Optionally change the **Documents folder** (default: `data/documents`).
+- **Standard resume:** choose a file or drag one in (`.docx`, `.pdf`, `.md` or `.txt`).
+- **Documents folder:** optional; the default is `data/documents`.
 
-Generate from the job's **Documents** tab, the ✨ button on any table-view row, or from Claude via the `generate_documents` MCP tool. Either way, generation starts by asking for **special instructions** for that application — what to emphasize or leave out, tone, a project to foreground, what a recruiter said. The Documents tab has the special-instructions box and the Generate button inline, the table view's ✨ button opens a dialog for them (leave it blank to skip), and the MCP tool's description tells Claude to ask before calling it, passing the answer as `instructions`. They are folded into the generation prompt as guidance that steers both documents, not pasted into them, and they never override the rule that the standard resume is the only source of facts. Each job gets its own subfolder (`<id> - <company> - <title>`) containing the resume and cover letter as `.docx` files; the `job_documents` table stores their relative paths. Local `file://` postings are sent to the model directly; http(s) postings are fetched by the model via web fetch. Changing a job from New to Interested opens its Documents tab so generation is one click away, and the jobs list marks a New or Interested job **✓ Docs ready** once it has both a resume and a cover letter — time to apply.
+You can generate from:
 
-You don't have to generate at all: the **📎** button on a job row uploads your own resume or cover letter (`.docx`, `.pdf`, `.md`, `.txt`, or `.html`) into that job's folder, and it then behaves exactly like a generated document — listed under the job title, downloadable, replaceable, deletable. Generating only ever produces the document kinds a job is still missing, so you can upload one and generate the other. Scripts can do the same with `POST /api/jobs/<id>/document?kind=resume|cover_letter&name=<filename>` (raw file body).
+- the job's **Documents** tab;
+- the ✨ button on a table-view row;
+- Claude, with the `generate_documents` tool.
 
-The writing instructions live in `skills/tailored-resume/SKILL.md` and `skills/tailored-cover-letter/SKILL.md` — edit those files to change how the documents are written. Each skill's frontmatter can also set:
+Generation starts by asking for **special instructions** for that one application. You don't
+have to generate: the **📎** button uploads your own resume or cover letter into the job's
+folder.
 
-- `model:` — the model for that document type (e.g. `model: claude-sonnet-5`); without one, the server's default (`claude-opus-5`) is used.
-- `template:` — the `.docx` formatting template, relative to `skills/` (both skills use `templates/resume.docx`). Its named styles define the look; the model writes structure and text only, and the output is packaged into a copy of the template. Without a template, the skill produces Markdown.
-- `max_words:` — a hard cap on the document's visible words. The model can't see pages, so length is given to it as a word budget and checked after generation; an over-budget document is rejected and regenerated with the overage as feedback (up to three attempts). The resume's cap (920) fills two pages in the template.
+The writing instructions are `skills/tailored-resume/SKILL.md` and
+`skills/tailored-cover-letter/SKILL.md`. Each skill's frontmatter can set:
 
-The template is generated by `node scripts/build-resume-template.mjs` — edit the style definitions or placeholder skeleton there and re-run it rather than editing the `.docx` in Word.
+- `model:` — a Claude model for that document type. It applies with the Claude providers;
+  other providers use their own model.
+- `template:` — the `.docx` formatting template, relative to `skills/`
+  (`templates/resume.docx`). Its named styles define the look; the AI writes structure and text
+  only.
+- `max_words:` — a hard cap on visible words. An over-budget document is regenerated.
+
+To change a skill without editing the installed copy, put your version at
+`%LOCALAPPDATA%\JobTracker\data\skills\<skill-name>\SKILL.md`. It takes precedence. The
+template is built by `node scripts/build-resume-template.mjs`.
 
 ## Interviews & contacts
 
@@ -151,73 +200,50 @@ Once a job is `Interviewing` (or has interviews recorded), a **🎤 Interviews**
 
 Everything on the page saves automatically. The generation prompt is the **`interview-questions` skill** (`skills/interview-questions/SKILL.md`) — edit it to change what the questions cover — and, like the other skills, it is written to be followed directly by a Claude session that can search the web itself, saving the result with `update_interview`.
 
-**Contacts** (the third view in the header switch) are everyone you deal with along the way — recruiters, hiring managers, interviewers — with title, company, email, phone, LinkedIn and notes, and how many interviews each has attended. They are shared across people, like companies; a company's page lists its contacts. Anyone signed in can add and edit contacts (a candidate records their own interviewers); deleting is admin-only.
+**Contacts** (in the sidebar) are everyone you deal with along the way — recruiters, hiring managers, interviewers — with title, company, email, phone, LinkedIn and notes, and how many interviews each has attended. They are shared across people, like companies; a company's page lists its contacts. Anyone signed in can add and edit contacts (a candidate records their own interviewers); deleting is admin-only.
 
-## Interested-jobs digest email & candidate feedback
+## Interested-jobs digest email
 
-JobTracker can compose an email digest of every job currently in `Interested` status, addressed to the person the jobs belong to (set their **Email address** on the Settings page, or via the `update_person` MCP tool). Each job in the email has a link to the posting, a short summary of why it looks like a good fit (the job's `fit` field), and three feedback links for the candidate:
+JobTracker can compose an email of every job in `Interested` status, addressed to the person
+the jobs belong to (their **Email address** in Settings). The email asks them to reply with what
+they applied for or want to drop. The web version's one-click feedback links needed a server
+and are gone.
 
-- **✅ I applied** — marks the job `Applied`.
-- **👍 Still interested** — notes the confirmation on the job.
-- **👎 Not interested** — opens a small form asking why ("just not interested", the standard rejection reasons, or free text), then marks the job `Not Interested`, or `Not Moving Forward` with the chosen reason.
+JobTracker composes the email but never sends it:
 
-Feedback links carry a per-job unguessable token and are served by the web server (`/respond/<token>/…`), so clicking them updates the tracker directly — no login needed. The email also explains how to reply by email instead, referencing each job's `#id` (e.g. "Job #12: applied"), for candidates who can't reach the tracker's URL; apply those answers yourself or let Claude do it via `update_job`.
+- **In the app:** **✉ Email Interested** opens a preview with **Copy email**, to paste into
+  Gmail or Outlook.
+- **From Claude:** `generate_interested_email` returns `to`, `subject`, `html` and `text`,
+  for a connected email tool to send.
 
-The app **composes** the email but never sends it. Get it out via:
+## Data
 
-- **UI**: the **✉ Email Interested** header button opens a preview with a *Copy email* button — paste into any compose window (Gmail, Outlook) as rich text.
-- **MCP**: the `generate_interested_email` tool returns `to`/`subject`/`html`/`text`, so Claude can send it through a connected email integration.
-- **REST**: `POST /api/interested-email?person=<id>`.
+Everything lives in `%LOCALAPPDATA%\JobTracker\data`:
 
-By default the server only listens on `127.0.0.1`, so feedback links only work on the tracker machine. For a candidate on another device in your home network, start the server with `JOBTRACKER_HOST=0.0.0.0` and set `JOBTRACKER_BASE_URL` to the tracker machine's LAN address (e.g. `http://192.168.1.20:7080`) so the links in the email point somewhere reachable. Only do this on a network you trust — the app has no authentication.
+- `jobtracker.db`
+- postings, documents, company logos
+- search transcripts and backups
 
-## Importing old daily tracker files
-
-Each daily HTML file the Cowork job produced embeds its job data. Import one file or a whole folder:
-
-```
-npm run import -- "C:\Users\you\Downloads\tracker_3.html"
-npm run import -- "C:\Users\you\Downloads\trackers\"
-```
-
-Already-imported jobs (same URL) are skipped, so re-running is safe.
-
-## REST API
-
-The web server also exposes the data at `http://localhost:7080/api`:
-
-- `GET /api/jobs` — query params: `person` (id), `status` (repeatable or comma-separated for any-of), `company`, `level`, `q`, `since`, `limit`
-- `POST /api/jobs` — body: job object or array (requires `title`, `company`, `url`; each job may carry `person_id`, otherwise `?person=<id>` applies)
-- `GET /api/jobs/:id`, `PATCH /api/jobs/:id`, `DELETE /api/jobs/:id`
-- `GET /api/people`, `POST /api/people`, `GET|PATCH|DELETE /api/people/:id` — the tracked candidates (delete requires the person to have no jobs)
-- `GET /api/companies?person=<id>` — every company with tracked jobs or saved info, with that person's `favorite` and `not_interested` flags (a `user` account always gets its own person's; an admin omitting `person` gets no flags); `POST /api/companies` — add a company (body: `{ name, ...profile fields }`; 409 if the name already exists, case-insensitively)
-- `GET|PATCH /api/company?name=<name>&person=<id>` — one company's info; PATCH upserts the shared profile fields (`website`, `note`, `company_type`, `employee_count`, `ticker` — stored upper-case, `gross_revenue`, `interview_questions` — newline-delimited string or array, `referrals` — comma-delimited string or array) and the per-person flags (`not_interested`, `favorite`), which need a `person` (400 without one; a `user` account's own person is implied) and exclude each other (setting one true clears the other; both true in one request is a 400)
-- `POST /api/company/research?name=<name>` — Claude researches the company on the web (slow; needs the Anthropic key) and returns proposed `website`, `company_type`, `employee_count`, `ticker`, `gross_revenue`, `headquarters`, `founded`, `confidence`, `summary`, `interview_questions`, `sources`, the `note_section` Apply would append, and the `current` field values; body `{ "apply": true }` saves the proposal and adds the updated `company`
-- `POST /api/job/research?person=<id>` — body `{ "url": "<file:// or http(s) posting>" }`; Claude reads the posting (slow; needs the Anthropic key) and returns proposed `title`, `company` (matched to a tracked company's spelling), `company_website`, `level`, `category`, `salary`, `salary_min`, `salary_max`, `salary_uncertain`, `location`, `remote`, `note`, `confidence`, and `company_status` (`existing`, `created` — the company was added and its research started in the background — or `none`); `person` scopes the category suggestions
-- `GET /api/ai-status` — `{ api_credentials_found }`: whether the server can call the Anthropic API
-- `GET /api/stats` — query param: `person` (id)
-- `GET /api/settings?person=<id>`, `PATCH /api/settings?person=<id>` — that person's document-generation settings (and `name`, `email`)
-- `POST /api/interested-email?person=<id>` — compose the Interested-jobs digest email (`{ to, subject, html, text }`); `GET /api/interested-email/preview?person=<id>` renders it with copy buttons
-- `GET|POST /respond/<token>/<action>` — candidate feedback endpoints linked from the digest email (`applied`, `interested`, `not-interested`)
-- `GET /api/jobs/:id/interviews` — the Interviews page's data: `{ job, company, interviews, types }`, each interview with `attendees` and `questions`; `POST` adds an interview (`{ type, scheduled_at, notes }`)
-- `GET|PATCH|DELETE /api/interviews/:id` — one interview (PATCH: `type`, `scheduled_at`, `notes`); each carries the `jobs` it covers
-- `POST /api/interviews/:id/jobs` — body `{ job_id }` links another of the same person's jobs the interview covers; `DELETE /api/interviews/:id/jobs/:jobId` unlinks (400 for the last one)
-- `POST /api/interviews/:id/attendees` — body `{ contact_id }` to attach an existing contact, or `{ contact: { name, title, … } }` to create one (at the job's company unless given) and attach it; `DELETE /api/interviews/:id/attendees/:contactId` detaches
-- `POST /api/interviews/:id/questions` — body `{ questions: [...strings or { question, answer }], source? }` appends (duplicates skipped); `PATCH` with `{ order: [ids] }` reorders; `PATCH|DELETE /api/interviews/:id/questions/:qid` edits (`question`, `answer`) or removes one
-- `POST /api/interviews/:id/generate` — Claude proposes questions for the interview (slow; needs the Anthropic key): `{ questions: [{ question, why, topic }], sources }`, nothing saved
-- `GET /api/contacts?company=&q=`, `POST /api/contacts`, `GET|PATCH|DELETE /api/contacts/:id` — contacts (`name`, `title`, `company`, `email`, `phone`, `linkedin`, `note`); POST is 409 when the name already exists at that company; DELETE is admin-only
-- `POST /api/jobs/:id/generate` — generate tailored resume + cover letter
-- `GET /api/document?job=:id&kind=resume|cover_letter` — serve a generated document (`&download=1` for attachment)
+Settings → Data opens the folder, makes a backup (a consistent copy, safe while the app runs),
+imports another data folder and fills in missing company logos. Uninstalling leaves the data
+folder alone.
 
 ## Development
 
 ```
-npm start        # backend on :7080
-npm run dev      # Vite dev server on :5173, proxying /api to :7080
+npm ci
+npm run dev        # the app with hot reload
+npm run app        # build, then run the built app
+npm run typecheck
+npm test
+npm run dist       # installer in dist/ (never publishes)
 ```
 
-## Data
-
-Everything is in `data/jobtracker.db` (gitignored). Back it up by copying the file.
-
-Databases from before multi-person support migrate automatically on first start: existing jobs and the resume/documents settings move to a seeded person named "Default" — rename them on the Settings page or the `update_person` MCP tool.
+- **Scratch data:** set `JOBTRACKER_HOME` to a scratch folder so a dev run doesn't use your
+  real data.
+- **MCP in this checkout:** `.mcp.json` runs the dev build with `--mcp` for Claude Code sessions here.
+  Build first.
+- **Releasing:** bump `version` in `package.json`, then push a tag `vX.Y.Z`. The Release
+  workflow builds the installer and publishes the GitHub release that installed copies update
+  from.
+- **Design:** [Architecture.md](Architecture.md).

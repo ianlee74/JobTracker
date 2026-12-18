@@ -1,0 +1,173 @@
+import { json } from "./router.js";
+
+/**
+ * Desktop-only API routes (MCP connections, providers, searches, data folder). Each returns a
+ * Response when it handles the request, or null to let router.ts carry on.
+ */
+export async function extraRoutes(req: Request, url: URL, _parts: string[]): Promise<Response | null> {
+  const method = req.method;
+  const body = async () => {
+    const t = await req.text();
+    return t ? JSON.parse(t) : {};
+  };
+  try {
+    if (url.pathname === "/api/mcp/status" && method === "GET") {
+      const m = await import("./mcp-connect.js");
+      return json(200, await m.mcpStatus());
+    }
+    if (url.pathname === "/api/mcp/desktop-preview" && method === "GET") {
+      const m = await import("./mcp-connect.js");
+      return json(200, m.desktopPreview());
+    }
+    if (url.pathname === "/api/mcp/connect" && method === "POST") {
+      const m = await import("./mcp-connect.js");
+      const { client } = await body();
+      if (client === "claude-desktop") return json(200, await m.connectDesktop());
+      if (client === "claude-code") return json(200, await m.connectCode());
+      return json(400, { error: 'client must be "claude-desktop" or "claude-code"' });
+    }
+    if (url.pathname === "/api/ai/status" && method === "GET") {
+      const { aiStatus } = await import("../providers/index.js");
+      return json(200, await aiStatus(url.searchParams.get("fresh") === "1"));
+    }
+    if (url.pathname === "/api/ai/providers" && method === "PUT") {
+      const { writeConfig } = await import("../core/config.js");
+      const { aiStatus } = await import("../providers/index.js");
+      writeConfig({ providers: (await body()).providers });
+      return json(200, await aiStatus());
+    }
+    if (url.pathname === "/api/ai/key" && method === "PUT") {
+      const { provider, key } = await body();
+      if (provider !== "anthropic" && provider !== "openai") return json(400, { error: "provider must be anthropic or openai" });
+      const { secretFile } = await import("./secrets.js");
+      const { aiStatus, forgetStatus } = await import("../providers/index.js");
+      await secretFile().set(provider, String(key ?? "").trim());
+      forgetStatus(provider);
+      return json(200, await aiStatus());
+    }
+    if (url.pathname === "/api/ai/models" && method === "GET") {
+      const { PROVIDERS } = await import("../providers/index.js");
+      const p = PROVIDERS[url.searchParams.get("provider") as keyof typeof PROVIDERS];
+      if (!p) return json(400, { error: "unknown provider" });
+      return json(200, { models: await p.models(), defaultModel: p.defaultModel });
+    }
+    // ---- Settings → Data ----
+    if (url.pathname.startsWith("/api/data")) {
+      const data = await import("./data.js");
+      if (url.pathname === "/api/data" && method === "GET") return json(200, data.dataInfo());
+      if (url.pathname === "/api/data/open" && method === "POST") return json(200, { error: (await data.openDataFolder()) || null });
+      if (url.pathname === "/api/data/backup" && method === "POST") return json(200, { file: data.backupNow() });
+      if (url.pathname === "/api/data/import" && method === "POST") {
+        const { BrowserWindow } = await import("electron");
+        return json(200, await data.scheduleImport(BrowserWindow.getFocusedWindow()));
+      }
+      if (url.pathname === "/api/data/logos" && method === "POST") {
+        const { fillMissingLogos } = await import("../core/company-logos-backfill.js");
+        return json(200, await fillMissingLogos({ apply: !!(await body()).apply }));
+      }
+    }
+
+    // ---- Customize skills ----
+    if (url.pathname.startsWith("/api/skills")) {
+      const fsm = await import("node:fs");
+      const pathm = await import("node:path");
+      const { shell } = await import("electron");
+      const { bundledSkillsDir, userSkillsDir } = await import("../core/paths.js");
+      const names = fsm.readdirSync(bundledSkillsDir(), { withFileTypes: true })
+        .filter((d) => d.isDirectory() && fsm.existsSync(pathm.join(bundledSkillsDir(), d.name, "SKILL.md")))
+        .map((d) => d.name);
+      const mine = (n: string) => pathm.join(userSkillsDir(), n, "SKILL.md");
+      if (url.pathname === "/api/skills" && method === "GET") {
+        return json(200, { dir: userSkillsDir(), skills: names.map((name) => ({ name, customized: fsm.existsSync(mine(name)) })) });
+      }
+      const m = /^\/api\/skills\/([\w-]+)\/(customize|reset)$/.exec(url.pathname);
+      if (m && method === "POST" && names.includes(m[1]!)) {
+        const name = m[1]!;
+        if (m[2] === "customize") {
+          // Your copy starts as the bundled one and takes precedence from then on.
+          if (!fsm.existsSync(mine(name))) {
+            fsm.mkdirSync(pathm.dirname(mine(name)), { recursive: true });
+            fsm.copyFileSync(pathm.join(bundledSkillsDir(), name, "SKILL.md"), mine(name));
+          }
+          const error = await shell.openPath(mine(name));
+          return json(200, { customized: true, file: mine(name), error: error || null });
+        }
+        // Reset keeps the old copy beside it, as SKILL.md.bak.
+        if (fsm.existsSync(mine(name))) fsm.renameSync(mine(name), mine(name) + ".bak");
+        return json(200, { customized: false });
+      }
+    }
+
+    // ---- Updates ----
+    if (url.pathname === "/api/update" && method === "GET") return json(200, (await import("./updater.js")).updateState());
+    if (url.pathname === "/api/update/check" && method === "POST") return json(200, (await import("./updater.js")).checkNow());
+    if (url.pathname === "/api/update/install" && method === "POST") return json(200, (await import("./updater.js")).installNow());
+
+    // ---- Settings → App ----
+    if (url.pathname === "/api/app-settings" && (method === "GET" || method === "PUT")) {
+      const { app } = await import("electron");
+      const { readConfig, writeConfig } = await import("../core/config.js");
+      if (method === "PUT") {
+        const b = await body();
+        const patch: any = {};
+        if (typeof b.keepInTray === "boolean") patch.keepInTray = b.keepInTray;
+        if (typeof b.catchUp === "boolean") patch.catchUp = b.catchUp;
+        if (Object.keys(patch).length) writeConfig(patch);
+        if (typeof b.startAtLogin === "boolean") {
+          app.setLoginItemSettings({ openAtLogin: b.startAtLogin, args: ["--hidden"] });
+        }
+      }
+      const c = readConfig();
+      return json(200, {
+        keepInTray: (await import("./app-events.js")).keepsRunning(),
+        catchUp: c.catchUp !== false,
+        startAtLogin: app.getLoginItemSettings({ args: ["--hidden"] }).openAtLogin,
+        version: app.getVersion(),
+        packaged: app.isPackaged,
+      });
+    }
+
+    // ---- Job searches ----
+    if (url.pathname === "/api/searches" && method === "GET") {
+      const { listRuns } = await import("../core/search.js");
+      const { activeRuns } = await import("./search-schedule.js");
+      const personId = Number(url.searchParams.get("person")) || undefined;
+      return json(200, { runs: listRuns({ personId, limit: 200 }), active: activeRuns() });
+    }
+    if (url.pathname === "/api/searches/run" && method === "POST") {
+      const { startSearch } = await import("./search-schedule.js");
+      const { person_id } = await body();
+      return json(201, await startSearch(Number(person_id), "manual"));
+    }
+    const runMatch = /^\/api\/searches\/(\d+)(\/cancel|\/transcript)?$/.exec(url.pathname);
+    if (runMatch) {
+      const id = Number(runMatch[1]);
+      const { getRun } = await import("../core/search.js");
+      if (runMatch[2] === "/cancel" && method === "POST") {
+        const { cancelSearch } = await import("./search-schedule.js");
+        return cancelSearch(id) ? json(200, { cancelled: true }) : json(409, { error: "That search isn't running in this app." });
+      }
+      if (runMatch[2] === "/transcript" && method === "POST") {
+        const run = getRun(id);
+        if (!run?.transcript_path) return json(404, { error: "This run has no transcript." });
+        const { shell } = await import("electron");
+        const { dataDir } = await import("../core/paths.js");
+        const file = (await import("node:path")).join(dataDir(), run.transcript_path);
+        const err = await shell.openPath(file);
+        return err ? json(400, { error: err }) : json(200, { opened: file });
+      }
+      if (!runMatch[2] && method === "GET") {
+        const run = getRun(id);
+        return run ? json(200, run) : json(404, { error: "Not found" });
+      }
+    }
+    if (url.pathname === "/api/searches/fill-fields" && method === "POST") {
+      const { fillSearchFields } = await import("../search/fill-fields.js");
+      const { text } = await body();
+      return json(200, await fillSearchFields(String(text ?? "")));
+    }
+  } catch (err) {
+    return json(400, { error: err.message });
+  }
+  return null;
+}

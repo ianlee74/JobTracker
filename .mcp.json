@@ -2,7 +2,7 @@
   "mcpServers": {
     "jobtracker": {
       "command": "node",
-      "args": ["server/mcp-server.js"]
+      "args": ["node_modules/electron/cli.js", ".", "--mcp"]
     }
   }
 }

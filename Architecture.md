@@ -1,380 +1,247 @@
 # JobTracker Architecture
 
-This document explains how JobTracker is put together and, more importantly, **why** it is put together that way. Most of the design falls out of one governing constraint:
+JobTracker is a Windows desktop app (Electron + TypeScript) for tracking job applications for a
+household: jobs, companies, contacts, interviews, tailored documents and automated job searches.
+One rule shapes most of the design:
 
-> **This is a local-first tool that scales to one household.** It runs fully on one machine with no accounts and no network exposure — and can *optionally* be hosted for a few invited users (family members) behind Google sign-in. The hosted mode is strictly additive: with no auth configured, the app behaves exactly as the original single-user local tool.
+> **Local-first, one machine, no server.** Everything runs in one app on the user's PC, against
+> one SQLite file. Nothing listens on the network. Claude reaches the data through a stdio MCP
+> server that is the same executable started with `--mcp`.
 
-Nearly every architectural choice below — SQLite over a server database, polling over websockets, a hand-rolled router over Express, inline migrations over a framework — is the simplest option that satisfies that constraint. Where the app *does* take on real complexity (Word-document generation, the resume-sync mechanism, the auth/role layer, the hardened self-hosted CI runner), it's because the problem genuinely demands it.
+The app was a Node web server with a React UI on `:7080` and an optional hosted mode until v2.
+[docs/decisions/0086-electron-desktop-app.md](docs/decisions/0086-electron-desktop-app.md)
+records why it moved and what was dropped.
 
 ## System overview
 
-The system has **one data store and three front doors**. The SQLite database is the integration point; everything else is a client of it.
-
 ```mermaid
 flowchart TB
-    subgraph clients["Front doors"]
-        UI["React web UI<br/>(dist/, served on :7080)"]
-        Claude["Claude<br/>(Claude Code / Desktop / Cowork)"]
-        CAND["Candidate's email client<br/>(digest feedback links)"]
+    subgraph app["JobTracker.exe (Electron)"]
+        R["Renderer (React)<br/>src/renderer"]
+        P["jobtracker://app protocol<br/>src/main/protocol.ts"]
+        RT["router.ts + routes-extra.ts<br/>the REST API, in-process"]
+        S["Scheduler, tray, updater<br/>src/main"]
+        RUN["Search runner<br/>src/search/runner.ts"]
     end
-
-    CADDY["Caddy reverse proxy (TLS)<br/><i>hosted mode only</i>"]
-
-    subgraph node["Node.js server (http-server.js)"]
-        AUTH["auth.js<br/>Google sign-in, sessions,<br/>MCP bearer token"]
-        API["REST API + static files<br/>role-enforced routes"]
-        MCPH["/mcp endpoint<br/>Streamable HTTP, stateless"]
-        RESP["respond.js<br/>/respond/&lt;token&gt; feedback pages"]
-        EMAIL["email.js<br/>digest composition"]
+    subgraph core["src/core (plain Node)"]
+        DB["db.ts<br/>schema, migrations, domain rules"]
+        TOOLS["mcp-tools.ts"]
+        GEN["generate / research / interview"]
+        SEARCH["search.ts<br/>config, runs, lock"]
     end
+    PROV["src/providers<br/>Claude Code CLI · Codex CLI · Anthropic API · OpenAI API"]
+    MCP["JobTracker.exe --mcp<br/>(plain-Node child, stdio)"]
+    CL["Claude Code / Desktop"]
+    DATA[("%LOCALAPPDATA%\\JobTracker\\data<br/>jobtracker.db (WAL), postings, documents, logos")]
 
-    STDIO["mcp-server.js<br/>stdio entry point"]
-    TOOLS["mcp-tools.js<br/>shared MCP tool definitions"]
-    GEN["generate.js<br/>document generation"]
-    DB["db.js<br/>schema, migrations,<br/>domain logic"]
-
-    subgraph storage["Data directory (JOBTRACKER_DATA_DIR)"]
-        SQLITE[("jobtracker.db<br/>SQLite, WAL mode")]
-        DOCS["documents/"]
-        POSTINGS["postings/"]
-        SNAP["standard-resume-&lt;person&gt;.*"]
-    end
-
-    API_EXT["Anthropic API<br/>(claude-opus-5 by default)"]
-    SKILLS["skills/*/SKILL.md"]
-
-    UI --> CADDY --> API
-    CAND --> CADDY --> RESP
-    Claude -->|"stdio (local)"| STDIO
-    Claude -->|"HTTP + bearer token (remote)"| CADDY --> MCPH
-    STDIO --> TOOLS
-    MCPH --> TOOLS
-    API --> AUTH
-    API --> DB
-    API --> GEN
-    API --> EMAIL
-    TOOLS --> DB
+    R -->|fetch /api/*| P --> RT --> DB
+    RT --> GEN --> PROV
+    S --> RUN --> PROV
+    PROV -->|search runs spawn| MCP
+    CL -->|stdio| MCP --> TOOLS --> DB
     TOOLS --> GEN
-    TOOLS --> EMAIL
-    RESP --> DB
-    GEN --> DB
-    GEN -->|Messages API| API_EXT
-    GEN --> SKILLS
-    DB --> SQLITE
-    GEN --> DOCS
+    RUN --> SEARCH --> DB
+    DB --> DATA
 ```
 
-Key properties:
+- **The REST shape survives without a server.** The renderer still calls `fetch('/api/...')`.
+  A privileged `jobtracker://app` scheme serves the built page and answers `/api/*` in-process
+  through `router.ts`, a port of the old HTTP handlers without HTTP, auth or roles. This kept the
+  renderer port to a JSX→TSX rename, which protected the "appearance stays the same" requirement.
+- **One executable, three modes**, chosen in [src/main/index.ts](src/main/index.ts) by its
+  arguments:
+  - None: the window.
+  - `--mcp`: the stdio MCP server.
+  - `--run-search <person>`: a headless search for the Windows scheduled task. When the app is
+    already running, the run is handed to it.
 
-- **The stdio MCP server and the web server are independent processes that never talk to each other.** An update made through either is visible to the other because both read and write the same database file. SQLite's WAL journal mode (set in [db.js](server/db.js)) is what makes this safe — readers don't block the writer and vice versa, so the UI can poll while Claude inserts.
-- **All MCP tools live in one module, [mcp-tools.js](server/mcp-tools.js), consumed by two transports:** [mcp-server.js](server/mcp-server.js) is a seven-line stdio entry point for local use, and the web server exposes the identical tools at `/mcp` over Streamable HTTP for remote use. One definition, two front doors — the same philosophy as sharing db.js between HTTP and MCP.
-- **Auth is an opt-in layer, not a rewrite.** Setting `JOBTRACKER_GOOGLE_CLIENT_ID` turns on sign-in; without it, every request acts as a local admin and the app is its original single-user self ([auth.js](server/auth.js)). This keeps the local dev/single-user path zero-config while letting the same codebase run hosted.
+  Electron's main process can't read stdin on Windows, so `--mcp` starts
+  [mcp-node.ts](src/main/mcp-node.ts) as a plain-Node copy of itself (`ELECTRON_RUN_AS_NODE`).
+  That copy inherits the client's pipes, and the parent decrypts API keys for it over IPC.
+- **Processes share only the database.** The window, an MCP server started by Claude and a
+  headless search are separate processes on one SQLite file in WAL mode with
+  `busy_timeout = 5000`. The window polls `PRAGMA data_version` every 2 seconds and broadcasts
+  `db.changed`, so writes from Claude or a search show up live.
+- **The window has no Windows frame** (like Night Shift). [TitleBar.tsx](src/renderer/TitleBar.tsx)
+  draws the controls and, when an update is ready, the Update button.
 
-## Module responsibilities
+## Modules
 
-| Module | Role | Depends on |
+| Area | Files | Role |
 |---|---|---|
-| [server/db.js](server/db.js) | Schema, migrations, and **all domain logic** (validation, salary parsing, level classification, dedup rules, users/sessions, feedback tokens) | `node:sqlite`, `node:crypto` |
-| [server/http-server.js](server/http-server.js) | REST API with per-route role enforcement, static files, `/mcp`, request routing | db.js, generate.js, research.js, auth.js, email.js, respond.js, mcp-tools.js |
-| [server/auth.js](server/auth.js) | Google ID-token verification, session cookies, MCP bearer-token check | db.js, `node:crypto` |
-| [server/mcp-tools.js](server/mcp-tools.js) | MCP tool definitions (Zod schemas) mapped onto db.js/generate.js/research.js/email.js | db.js, generate.js, research.js, email.js, MCP SDK |
-| [server/mcp-server.js](server/mcp-server.js) | Thin stdio entry point around mcp-tools.js | mcp-tools.js |
-| [server/generate.js](server/generate.js) | Tailored resume/cover-letter generation via the Anthropic API; owns the shared streaming Messages-API call | db.js, Anthropic SDK, mammoth, jszip |
-| [server/research.js](server/research.js) | Company research via the Anthropic API's web search, driven by the `research-company` skill — proposes profile fields, interview questions + a briefing, applies on request; job-posting parsing (`research-job` skill) that proposes the add-job form's fields and adds + researches a company the posting names that isn't tracked yet | db.js, generate.js |
-| [server/email.js](server/email.js) | Composes (never sends) the Interested-jobs digest email | db.js |
-| [server/respond.js](server/respond.js) | Candidate-facing `/respond/<token>` feedback pages | db.js |
-| [web/src/](web/src/App.jsx) | React SPA — presentation and optimistic editing only | `/api` REST endpoints |
-| [scripts/](scripts/import-html.mjs) | Legacy importer, auth/role/MCP smoke test, deploy + runner-hardening scripts | — |
-| [skills/](skills/tailored-resume/SKILL.md) | Prompt instructions for document generation, company research, and job-posting parsing, as editable Markdown | — |
+| Domain | [src/core/db.ts](src/core/db.ts) | Schema, idempotent migrations and every domain rule: validation, salary parsing, level classification, per-person URL dedup, person search fields. |
+| MCP | [src/core/mcp-tools.ts](src/core/mcp-tools.ts) | The tool set: 25 tools, the 24 legacy ones plus `get_search_config`. It also has a restricted search-run mode. |
+| AI work | [generate.ts](src/core/generate.ts), [research.ts](src/core/research.ts), [interview.ts](src/core/interview.ts), [email.ts](src/core/email.ts) | Documents, company and posting research, interview questions, digest composition. Each calls `generate()` from the provider layer. |
+| Providers | [src/providers](src/providers/index.ts) | Four providers with one interface: `status`, `models`, `generate` and an agent `run`. They sit in one priority list. |
+| Searches | [src/core/search.ts](src/core/search.ts), [src/search](src/search/runner.ts), [src/main/search-schedule.ts](src/main/search-schedule.ts) | Search configuration and prompt, the `search_runs` records and lock, the runner, the scheduler, and Windows tasks. |
+| Data | [src/core/paths.ts](src/core/paths.ts), [import.ts](src/core/import.ts), [src/main/data.ts](src/main/data.ts) | The data folder, the first-run import from the old app, backups. |
+| Settings | [src/core/config.ts](src/core/config.ts), [secrets.ts](src/main/secrets.ts) | `config.json` holds the provider list and app switches. API keys are encrypted with Electron `safeStorage`. |
+| Shell | [index.ts](src/main/index.ts), [tray.ts](src/main/tray.ts), [updater.ts](src/main/updater.ts), [mcp-connect.ts](src/main/mcp-connect.ts) | Window, tray, single instance, updates, and Settings → MCP connections. |
+| UI | [src/renderer](src/renderer/App.tsx) | React 19, plain `useState`, optimistic edits reconciled on `db.changed`. |
+| Skills | [skills/](skills) | Editable Markdown prompts: documents, research, posting parsing, interview questions, the job-search workflow. `data/skills/<name>/SKILL.md` overrides a bundled one. |
 
-### Why domain logic lives in db.js
+Domain rules live in `db.ts`, not in routes or tools, because three front doors use them: the UI
+API, MCP and the search runner. A rule written into one route would be missing from the others.
 
-`db.js` is not just a data-access layer — status validation, seniority-level classification, salary parsing, the "clear rejection_reason when leaving Not Moving Forward" rule (and its sibling for `missing_skills`, which only survives a `Not Qualified` reason), per-person URL dedup, and user/session management all live there. This was deliberate: **there are multiple independent entry points (HTTP, stdio MCP, remote MCP, respond pages), and any rule implemented in a route handler would exist in one and not the others.** Pushing every rule down into the shared module means all front doors get identical behavior for free, and the route/tool layers stay thin adapters (parse input → check role → call function → serialize output).
+## AI providers
 
-## Technology choices and rationale
+Settings → AI holds **one priority list** of four providers, each with an on/off switch and a
+model:
 
-### SQLite via `node:sqlite` (no ORM, no native modules)
+| Provider | How it runs | Credentials |
+|---|---|---|
+| Claude subscription | `claude -p` (Claude Code CLI) | The CLI's own sign-in |
+| ChatGPT subscription | `codex exec` (Codex CLI) | The CLI's own sign-in |
+| Anthropic API | `@anthropic-ai/sdk`, with web search and fetch as server tools | API key (encrypted), or `ANTHROPIC_API_KEY` |
+| OpenAI API | `openai` Responses API, web search, plus a local `fetch_url` tool | API key (encrypted), or `OPENAI_API_KEY` |
 
-- **Why SQLite:** a handful of users, one machine, moderate data volume. A single file is trivially backed up (copy it), survives without a running service, and supports the multi-process access pattern via WAL. Even the hosted deployment stays comfortably within SQLite's write capacity. A client-server database would add operational burden for zero benefit here.
-- **Why `node:sqlite` (built-in) instead of `better-sqlite3`:** no native compilation step on install — `npm install` works on a fresh Windows machine without build tools. The built-in module's synchronous API is also a *feature* at this scale: every query is a local file read measured in microseconds, so async plumbing would add ceremony without concurrency benefit.
-- **Why no ORM:** the schema is seven tables. Hand-written prepared statements are shorter than model definitions would be, and dynamic UPDATE construction (see `updateJob`) covers the "patch arbitrary fields" need directly.
+- **Dispatch:** the highest provider that is on and ready does the work.
+  - A provider falls through to the next only on a `ProviderError` of `not_ready`,
+    `signed_out`, `usage_limit` or `overloaded`. Real failures surface.
+  - Status is cached for 60 seconds.
+- **Subscription CLIs are hermetic:**
+  - API-key variables are removed from their environment.
+  - Prompts go on stdin, and system prompts go in a file (`--system-prompt-file`).
+  - User settings are ignored: Claude gets `--setting-sources ""` and `--strict-mcp-config`;
+    Codex gets `--ignore-user-config` and `--ephemeral`.
+  - Tools are allow-listed.
+  - PDFs reach them as extracted text.
+- A skill's `model:` applies only to `claude-*` models on the two Claude providers. Elsewhere,
+  the provider's own model is used.
 
-### Inline, idempotent migrations
+## Automated job searches
 
-Migrations run at module load in [db.js](server/db.js): each one checks `PRAGMA table_info` for a missing column (or `CREATE TABLE IF NOT EXISTS`) and applies itself only when needed. There is no migration framework, no version table, no down-migrations.
+Each person has search settings in Settings → Job search:
 
-- **Why:** with a handful of databases in the wild (the user's own machines plus the hosted deployment), the only requirement is "old databases upgrade themselves on next start" — which also makes deploys migration-free: the service restarts and the schema is current. Idempotent checks satisfy that with zero infrastructure. Migrations also **backfill** (e.g. classifying levels for pre-existing rows, parsing salary ranges from stored strings) so new features immediately work on old data.
-- The most involved migration — adding `person_id` — rebuilds the jobs table (SQLite can't alter a UNIQUE constraint), moving URL uniqueness from global to **per person** so two people can track the same posting independently.
+- **What to look for:** structured fields (candidate profile, hard requirements, role
+  categories, industries, companies, roles to avoid, report extras) and **Special
+  instructions**. "Fill fields from text…" splits pasted free text into the fields.
+- **When:** a weekly schedule (days and a time), and optionally a Windows scheduled task, so
+  searches run while the app is closed.
+- **Limits:** how many jobs a run may add, and its time limit.
 
-### Hand-rolled HTTP server on `node:http`
+A run ([runner.ts](src/search/runner.ts)) works like this:
 
-[http-server.js](server/http-server.js) uses no Express/Fastify — just `node:http`, a URL parse, and a chain of `if` route matches.
+1. **Lock:** `startRun` inserts a `search_runs` row inside `BEGIN IMMEDIATE`. It refuses if the
+   person already has a running run with a heartbeat less than 2 minutes old. Older ones are
+   marked failed ("Interrupted"). The runner writes a heartbeat every 30 seconds.
+2. **Agent:** the provider's `run` gets the system prompt: the `jobtracker-job-search` skill
+   plus the person's configuration. The CLIs spawn `JobTracker.exe --mcp --search-run <id>` as
+   their MCP server. The API providers use the same tools in-process through an in-memory
+   transport.
+3. **Guard rails in the MCP search-run mode:**
+   - Only the search tools are listed.
+   - `add_jobs` is limited to the run's person and stops at the job limit (`limit_reached`).
+   - `update_job` may only mark an older New or Interested job "No Longer Available".
+4. **End:**
+   - The final message becomes the run's report (Markdown).
+   - The transcript goes to `data/search-runs/<id>.jsonl`.
+   - A toast opens the Searches page.
+   - A failed provider falls through to the next one only if no job was added yet.
 
-- **Why:** the API is a few dozen routes with uniform JSON handling. A framework would add a dependency tree to save perhaps 50 lines. Fewer dependencies matter more than usual here because this app is meant to keep working, untouched, for years.
-- **Routing order encodes the auth model** ([http-server.js:628-649](server/http-server.js:628)): `/mcp` has its own bearer-token check; `/api/auth/*` and `/respond/*` work without a session (sign-in itself, and the tokenized candidate links); every other `/api` route requires a signed-in user; static files stay public because the SPA shell *is* the sign-in page.
-- **Network posture:** the server binds to `127.0.0.1` by default; in the hosted deployment it stays on localhost and Caddy is the public TLS listener. Path checks guard static serving and document serving (path-traversal), and the `/api/local-file` endpoint — which reads arbitrary `file://` URLs — only serves a file if that exact URL is a tracked job's posting URL (a non-admin's *own* job's URL). That check is what stops the endpoint from being a generic local-file reader.
-- `server.requestTimeout = 0` because document generation legitimately holds a request open for minutes; Node's default 300s timeout would kill it mid-generation.
-
-### MCP: one tool set, two transports
-
-- **Stdio for local** ([.mcp.json](.mcp.json) registers it for this repo; Claude Desktop config elsewhere): the MCP client spawns the process itself, so there's no port to manage and no auth story needed — it talks straight to the local database, web server or not.
-- **Streamable HTTP for remote** (`/mcp` on the web server): lets Claude sessions on any machine reach the hosted tracker. It is guarded by a single static bearer token (`JOBTRACKER_MCP_TOKEN`, compared with `timingSafeEqual`), disabled entirely when the token is unset, and **stateless** — each POST gets a fresh server + transport, so there is no session bookkeeping to leak or expire. A static token was chosen over OAuth deliberately: there is exactly one authorized MCP caller (the admin), and full OAuth would be a lot of machinery to protect one credential the admin already controls.
-- **Why rich Zod descriptions:** the tool schemas double as the model-facing documentation. Descriptions embed the valid enums (statuses, levels, rejection reasons, company types) so Claude sends canonical values without a round trip; `normalizeLevel`/`normalizePreset` in db.js then forgive near-misses ("sr. manager" → "Senior Manager") rather than erroring.
-- **Design-for-idempotence:** `add_jobs` skips URLs the person already tracks (`ON CONFLICT(person_id, url) DO NOTHING`) so a daily Claude job can blindly re-send everything it finds without clobbering statuses and notes. This one decision is what makes the automation safe to run unattended.
-
-### React + Vite frontend, served as static files
-
-- Vite builds `web/` into `dist/`; the Node server serves it with an SPA fallback. In development, Vite's dev server proxies `/api` to :7080 ([vite.config.js](vite.config.js)) so both modes hit the same backend.
-- **Why polling (30s) instead of websockets:** the other writers are Claude via MCP and, at most, a couple of family members; a half-minute staleness window is imperceptible for a job tracker. Polling costs one cheap query per 30s.
-- **Why no state library / router:** the app is one main view plus dialogs. `useState` in [App.jsx](web/src/App.jsx) with filters persisted to `localStorage` covers it. Edits are applied optimistically and reconciled by the next refresh.
-
-## Authentication and roles
-
-Auth was added for the hosted deployment and designed to disappear when unused:
-
-```mermaid
-flowchart LR
-    OFF["JOBTRACKER_GOOGLE_CLIENT_ID unset<br/>→ every request is a local admin<br/>(original single-user behavior)"]
-    ON["set → Google sign-in required<br/>invite-only users, admin/user roles"]
-    OFF -.->|"one env var"| ON
-```
-
-- **Google Identity Services ID tokens, verified in-process.** The web UI gets a signed JWT from Google's sign-in button; the server verifies its signature against Google's published JWKS using `node:crypto` — no OAuth redirect flow, no client secret, and **no new dependencies** ([auth.js](server/auth.js)). The public client id doubles as the `aud`-claim gate on which tokens are accepted.
-- **Invite-only, with a lockout escape hatch.** A successful Google sign-in only works if the email already exists in the `users` table (invited by an admin) — except emails in `JOBTRACKER_ADMIN_EMAILS`, which self-provision as admins on first sign-in, so a fresh deployment is never locked out.
-- **Sessions are SQLite-backed HttpOnly cookies** (30-day expiry, opportunistic cleanup on creation) rather than signed stateless tokens — revocation is a row delete, and the database is already right there.
-- **Two roles, enforced per-route, scoped by data ownership.** A `user` account is linked to one person and is hard-scoped to that person's world: their own jobs (whatever filters they request), a restricted field set on edits (`status`, `rejection_reason`, `missing_skills`, `user_note` — the admin's `note` stays read-only to them), their own favorite / not-interested flags on companies (never the shared profile), and their own documents. Admin-only surfaces: filesystem endpoints (posting upload, posting parsing), people/settings/user management, the email digest, and job deletion. Two details worth noting:
-  - Ownership misses return **404, not 403**, so one user's job/document ids aren't confirmed to exist to another.
-  - Admins cannot demote or delete their own signed-in account — the deployment can't be locked out by a misclick.
-- **`user_note` exists because of roles:** the original `note` column became the admin's; candidates got their own column rather than a shared free-for-all field, so neither side can clobber the other.
+The in-app scheduler checks every 30 seconds while the app runs, in the window or the tray.
+**Catch-up** runs a search that was missed today when the app starts. The Windows task
+(`schtasks /Create /XML`, interactive token, `StartWhenAvailable`, `IgnoreNew`) covers times
+when the app isn't running.
 
 ## Data model
 
 ```mermaid
 erDiagram
-    people ||--o{ jobs : "person_id"
-    people |o--o{ users : "person_id (role=user)"
-    users ||--o{ sessions : "user_id"
-    jobs ||--o{ job_documents : "job_id"
-    companies |o..o{ jobs : "matched by company name"
-    companies ||--o{ company_flags : "matched by company name"
-    people ||--o{ company_flags : "person_id"
-
-    people {
-        int id PK
-        text name UK
-        text email "digest recipient"
-        text resume_path "standard resume (snapshot or direct path)"
-        text documents_dir "empty = data/documents"
-    }
-    users {
-        int id PK
-        text email UK "Google identity"
-        text role "admin / user"
-        int person_id FK "which person a 'user' sees"
-    }
-    sessions {
-        text token PK "random 256-bit"
-        int user_id FK
-        text expires_at
-    }
-    jobs {
-        int id PK
-        int person_id FK
-        text url "UNIQUE per (person_id, url)"
-        text title
-        text company
-        text status "new / Interested / Applied / ..."
-        text level "classified from title if omitted"
-        text salary "raw string as listed"
-        int salary_min "parsed annual USD"
-        int salary_max "parsed annual USD"
-        text status_changed_at "when the status last changed"
-        text rejection_reason "only with Not Moving Forward"
-        text missing_skills "comma-delimited; only with Not Qualified"
-        int proposed_salary "min asked for in the application; kept across statuses"
-        text application_notes "application process notes; kept across statuses"
-        text referred_by "who referred the candidate; feeds companies.referrals"
-        text note "admin's note"
-        text user_note "candidate's note"
-        text feedback_token "unguessable; digest email links"
-        text fit
-        text date_found
-    }
-    companies {
-        int id PK
-        text name UK
-        text website
-        text note
-        text company_type
-        text employee_count
-        text ticker "stock symbol; UI links to Fidelity research"
-        text gross_revenue "free text, e.g. $245.1B (FY2024)"
-        text interview_questions "newline-delimited"
-        text referrals "comma-delimited names; auto-fed by jobs.referred_by"
-    }
-    company_flags {
-        text company PK "company name"
-        int person_id PK
-        int favorite "this person's — their jobs at it win sort ties"
-        int not_interested "this person's — hides its jobs for them"
-    }
-    job_documents {
-        int id PK
-        int job_id FK
-        text kind "resume / cover_letter — UNIQUE(job_id, kind)"
-        text path "relative to person's documents dir"
-    }
-    settings {
-        text key PK "legacy single-person config"
-        text value
-    }
+    people ||--o{ jobs : person_id
+    people ||--o{ search_runs : person_id
+    jobs ||--o{ job_documents : job_id
+    companies |o..o{ jobs : "by company name"
+    companies ||--o{ company_flags : "by company name"
+    people ||--o{ company_flags : person_id
+    contacts }o..o{ companies : "by company name"
+    interviews ||--o{ interview_jobs : ""
+    interviews ||--o{ interview_attendees : ""
+    interviews ||--o{ interview_questions : ""
 ```
 
-Notable modeling decisions:
-
-- **Companies are joined by name, not foreign key.** Jobs arrive from an LLM with a free-text company name; forcing FK integrity would require an upsert-and-resolve step on every insert for little gain. Instead, `listCompanies()` synthesizes the company list from `GROUP BY company` over jobs, overlaid with any saved `companies` rows — so a company "exists" the moment a job mentions it, and saving a note upserts the row lazily. The cost is that renaming a company on its jobs orphans its saved info; acceptable at this scale.
-- **Favorite and not-interested are per person, the company profile is shared.** Everything factual about a company (website, size, ticker, interview questions, notes) is the same whoever is looking, but whether it is a favorite or off the table is a preference — one candidate can pass on an airline another is keen on. So the two flags live in `company_flags`, keyed by (company, person), and every reader takes the person whose flags it wants: the API from `?person=` (a `user` account's own person is implied), MCP from its `person` argument, and `listJobs` from each job's own owner, so a cross-person listing still hides and prioritizes correctly. Setting a flag without a person is an error rather than a guess. The two flags also contradict each other — a company cannot be both a favorite and off the table for the same person — so `setCompanyFlags` (the one write path) clears one when the other is set, rejects a request for both at once, and a startup migration drops the favorite from any older row that carried both.
-- **Both raw and parsed salary are stored.** `salary` keeps exactly what the posting said (for display and trust); `salary_min`/`salary_max` are best-effort parsed annual figures (for sorting/filtering). `parseSalary` deliberately returns nulls for anything untrustworthy — hourly rates, "Competitive" — so the UI falls back to the raw string rather than showing a wrong number. Explicit values from a caller always beat the parser.
-- **`job_documents` stores relative paths** (forward-slashed) under the person's documents directory, so the whole documents tree can be relocated by changing one setting, and the DB file stays portable across machines.
-- **`people` and `users` are distinct concepts on purpose.** A person is a *candidate whose jobs are tracked*; a user is a *web account*. An admin tracks jobs for people who may never sign in, and linking a user to a person is an explicit admin action — conflating the two would force every candidate to have a Google account.
-- **The `settings` table is vestigial** — it held single-person config before the `people` migration, and is read once to seed the first person.
-
-### Multi-person support
-
-The app tracks multiple candidates (e.g. family members). The design threads one `person` concept through every layer rather than partitioning databases:
-
-- Each job belongs to a person; URL uniqueness is per person.
-- Resume path, documents folder, digest email address, and preferred name (the name generated cover letters are signed with; empty = the resume's name) are **per-person columns on `people`**, not global settings — generation for a job always uses the config of the job's owner.
-- MCP tools take an optional `person` argument (name or id) resolved by `resolvePerson`, which is only allowed to be omitted while exactly one person exists — the "just works" single-user case stays frictionless, and ambiguity is an explicit error rather than a silent guess.
+- **`jobs`** is unique per `(person_id, url)`, so `add_jobs` can resend a whole day's findings
+  without touching tracked statuses or notes.
+- **`people`** carries per-person settings: resume path, documents folder, digest address,
+  preferred name, and the search fields and schedule.
+- **`companies`** is shared. Favorite and not-interested flags are per person in
+  `company_flags`.
+- **`users`, `sessions` and the feedback-token column** belong to the dropped hosted mode. They
+  stay in the schema so a v1 database opens unchanged, and nothing reads them.
+- **Migrations** run when `db.ts` loads. Each one checks `PRAGMA table_info` and applies itself
+  only if needed, so any older database upgrades on first open.
 
 ## Document generation
 
-This is the most complex subsystem, and each piece of complexity is there to hit a specific quality bar: **generated documents must look like the user's real resume and must never fabricate their history.**
+Generated documents must look like the user's real resume and must never invent their history.
+The design follows from that:
 
-```mermaid
-sequenceDiagram
-    participant C as Caller (UI button / MCP tool)
-    participant G as generate.js
-    participant DB as db.js
-    participant A as Anthropic API (claude-opus-5 by default)
-    participant FS as documents dir
+- **The `.docx` template trick:**
+  - The model gets the skeleton and named styles of an app-wide template
+    ([skills/templates/resume.docx](skills/templates/resume.docx), built by
+    [scripts/build-resume-template.mjs](scripts/build-resume-template.mjs)).
+  - It writes a `document.xml` that formats only through those styles.
+  - That XML is zipped into a copy of the template, so every person's documents share one look.
+- **Validation and retries:** Word rejects malformed XML. Each output is checked for
+  well-formedness and for the skill's `max_words` budget, with up to 3 attempts that feed the
+  problem back.
+- **Facts and injection:**
+  - The standard resume is the only source of facts.
+  - The posting is framed as data, not instructions.
+  - Special instructions for this one application go in their own prompt section.
+- **Skills are Markdown.** `model:`, `template:` and `max_words:` in each skill's frontmatter
+  configure each document type. Research and posting parsing use the same pattern, and their
+  skills double as the procedure Claude follows over MCP.
 
-    Note over C: asks the candidate for special instructions<br/>for this application first (Documents tab / dialog / chat)
-    C->>G: generateJobDocuments(job, instructions)
-    G->>DB: job + owning person + company info
-    G->>G: load skills/*/SKILL.md (instructions, model,<br/>template .docx, max_words)
-    G->>G: resumeContentBlock(person)
-    Note over G: .docx → extracted text; PDF → document block;<br/>text/md → text block (content only, never formatting)
-    G->>A: resume call — resume + job context (cached blocks)<br/>+ skill + special instructions + length budget<br/>+ template skeleton & styles
-    Note over A: http(s) posting fetched by the model<br/>via web_fetch (max 3 uses)
-    A-->>G: new word/document.xml
-    G->>G: validate well-formedness + word count<br/>(up to 3 attempts, problem fed back)
-    G->>FS: repackage into copy of the template .docx, save
-    G->>A: cover-letter call — same context<br/>+ tailored resume as plain text
-    A-->>G: cover letter
-    G->>FS: save
-    G->>DB: upsert job_documents rows
-    G-->>C: result (paths / error)
-```
+## Files and postings
 
-The rationale behind the main pieces:
+- **Real paths:** the renderer can get a dropped file's real path (`webUtils.getPathForFile`
+  through the preload bridge). So the old browser workaround (resume snapshots in the data
+  folder) is now only a fallback.
+- **Dropped postings** are copied to `data/postings/` and tracked by their `file://` URL.
+- **Opening local files:** `/api/local-file` serves a local file only if that exact URL is a
+  tracked job's posting.
 
-- **The `.docx` template trick.** Rather than generating a document from scratch (generic-looking) or using a templating library (rigid), the model is given an app-wide template's `word/document.xml` (a placeholder skeleton) and `styles.xml` (named styles such as `SectionHeading`, `RoleHeader`, `Bullet`, plus character styles for right-aligned dates and bold labels) and asked to write a `document.xml` that formats *only* through those styles — no direct formatting, numbering ids, or relationship ids of its own. The output is zipped into a **copy of the template package** ([skills/templates/resume.docx](skills/templates/resume.docx), built by [scripts/build-resume-template.mjs](scripts/build-resume-template.mjs)), so every reference resolves and every person's documents share one look. The standard resume contributes content only — a `.docx` is reduced to its text ([generate.js](server/generate.js)).
-- **Validation gate with retries.** Word refuses malformed XML outright, so `docXmlProblem` checks well-formedness with `fast-xml-parser` before packaging, and `visibleWordCount` checks the document against the skill's `max_words`; a failure of either kind feeds the problem back to the model (up to three attempts). The word count exists because the model cannot see pages: a "two pages" instruction alone barely moved output length, while a stated word budget plus a mechanical check makes it a real constraint.
-- **Skills as editable Markdown.** The writing instructions live in [skills/tailored-resume/SKILL.md](skills/tailored-resume/SKILL.md) and [skills/tailored-cover-letter/SKILL.md](skills/tailored-cover-letter/SKILL.md), loaded at generation time. The user can change *how documents are written* without touching code — the same philosophy as Claude's own skill system. Frontmatter keys configure each document type: `model:` overrides the default model (`claude-opus-5`), `template:` names the `.docx` formatting template (without one the skill produces Markdown), and `max_words:` sets the enforced length budget. Company research follows the same pattern: [skills/research-company/SKILL.md](skills/research-company/SKILL.md) is the system prompt for [research.js](server/research.js) (with the tracker's preset lists substituted for `{{COMPANY_TYPES}}` / `{{EMPLOYEE_COUNTS}}` so the enums stay single-sourced in db.js), and it doubles as the procedure a web-capable Claude session follows before calling `update_company` — one definition of "what a company profile should contain" for both the server and the agent. Job-posting parsing is the third instance: [skills/research-job/SKILL.md](skills/research-job/SKILL.md) (with `{{LEVELS}}` substituted) is the system prompt behind the "Add a job" page's ✨ parse offer and `POST /api/job/research`, and the procedure a Claude session follows when reading a posting itself before `add_jobs`.
-- **Special instructions as a prompt section, not pasted text.** Before anything is generated, the caller asks the candidate for special instructions for this one application (inline on the job's Documents tab, or the table view's ✨ dialog, in the UI; the `generate_documents` tool description tells Claude to ask in chat). `specialInstructionsSection` folds them into both documents' prompts as guidance — what to emphasize, tone, what to leave out — framed so the model applies rather than reproduces them, and subordinate to the anti-fabrication rules below.
-- **Anti-fabrication and prompt-injection defenses in the system prompt.** The standard resume is declared the single source of truth (never invent employers, dates, metrics), and the job posting is explicitly framed as *data, not instructions* — a real concern, since postings are arbitrary web content fed into the prompt.
-- **Prompt caching and call ordering.** The resume block and job-context block carry `cache_control` breakpoints; the instruction comes last. So the second call (cover letter) reuses the cached prefix of the first. The cover-letter call receives the just-written resume as **plain text** rather than XML — enough for consistency at a fraction of the tokens.
-- **Streaming + `pause_turn` loop.** Responses stream to avoid HTTP timeouts on multi-minute generations, and the loop continues through `pause_turn` stop reasons (which web_fetch produces). A server-side fallback to `claude-opus-4-8` covers model unavailability.
-- **The API key is never stored.** The SDK resolves credentials from the environment at request time; the settings API only reports *whether* credentials were found.
+## Data folder, import and updates
 
-## The digest email and candidate feedback loop
+- **Data folder:** `%LOCALAPPDATA%\JobTracker\data` by default. `JOBTRACKER_HOME` or
+  `JOBTRACKER_DATA_DIR` override it, for tests and scratch copies.
+- **First-run import:** on first start, the app offers to import the old app's data folder:
+  - `VACUUM INTO` takes a consistent copy, even while the old server has the database open.
+  - Postings, logos and resume snapshots are copied.
+  - Paths that pointed into the old folder are rewritten.
 
-[email.js](server/email.js) and [respond.js](server/respond.js) close the loop between the tracker and a candidate who never opens the UI:
+  Settings → Data can import again later, after a restart, and keeps the replaced database in
+  `data/backups`.
+- **Updates:**
+  - electron-updater checks GitHub Releases at startup and hourly, and downloads in the
+    background.
+  - The title bar shows **Update** when an update is ready.
+  - Installing (now or on quit) waits for any running search and backs up the database first.
+  - The installer is per-user NSIS and **not code-signed**.
+- **Releases:** pushing a `vX.Y.Z` tag runs [release.yml](.github/workflows/release.yml) on a
+  Windows runner and publishes the installer and `latest.yml`. [ci.yml](.github/workflows/ci.yml)
+  runs typecheck, tests and the build for pull requests.
 
-```mermaid
-sequenceDiagram
-    participant A as Admin / Claude
-    participant S as Server
-    participant M as Candidate's inbox
-    participant J as jobs table
+## Testing
 
-    A->>S: compose digest (UI preview / MCP tool)
-    S->>J: ensureFeedbackToken per Interested job
-    S-->>A: recipient + subject + HTML/text bodies
-    A->>M: sends via own mail client / email tool
-    M->>S: GET /respond/<token>/applied
-    S->>J: status → Applied, dated note line
-    M->>S: GET /respond/<token>/not-interested
-    S-->>M: reason form (POST records it)
-```
+`npm test` (Vitest) covers:
 
-- **The app composes but never sends email.** Sending would mean SMTP credentials, deliverability, and provider config; composing hands a ready-made message (recipient, subject, rich HTML + plain text) to whatever the admin already has — a compose window via clipboard, or Claude via a connected email tool.
-- **Feedback links are capability URLs.** Each job gets a lazily-minted, unguessable `feedback_token` (128-bit random, unique-indexed); `/respond/<token>/<action>` needs no login and can change nothing beyond that one job's status/reason/note. This is deliberate least-privilege: the candidate clicks a link on their phone, and the worst a leaked link can do is mis-flag one job — every change also appends a dated `[email feedback]` line to the note, so nothing happens silently.
-- **GET semantics match email-client reality.** Mail clients only GET, so the two safe actions (applied / still interested) record on GET, while "not interested" — which needs a reason — shows a form and records on its POST. The handlers are also written to be re-click-safe: an "applied" link on an already-Applied job changes nothing, and "still interested" never drags an advanced job (Applied, Interviewing…) back to Interested.
+- **Legacy compatibility:** the legacy database fixture opens and round-trips.
+- **MCP:** the tool set against a snapshot of names and arguments.
+- **Search runs:** the lock, tool filtering, the job cap and the restricted `update_job`.
+- **Pieces:** the import's path rewriting, the Windows task XML, provider dispatch and the
+  date/document helpers.
 
-## The resume-snapshot / file-link mechanism
+`e2e/smoke.mjs` starts the built app with Playwright against a scratch home and takes
+screenshots. Real AI runs are checked by hand on scratch copies of the database, never the live
+one.
 
-A quiet but subtle piece of design in [web/src/resumeLink.js](web/src/resumeLink.js) solves a browser-imposed problem: **the server needs to read the user's resume file, but browsers never reveal real file paths.**
+## Left out on purpose
 
-```mermaid
-flowchart LR
-    ORIG["User's original resume<br/>(anywhere on disk)"]
-    HANDLE["FileSystemFileHandle<br/>stored in browser IndexedDB"]
-    SNAP["Server snapshot<br/>data/standard-resume-&lt;id&gt;.docx"]
-    GENP["Document generation"]
-
-    ORIG -.->|"picked once via<br/>File System Access API"| HANDLE
-    HANDLE -->|"re-read + upload before<br/>every generation (if changed)"| SNAP
-    SNAP --> GENP
-```
-
-- When the user picks or drops their resume, the browser uploads the bytes and the server stores a **managed snapshot** (`data/standard-resume-<person>.<ext>`), pointing the person's `resume_path` at it. The server can now always read the resume — but a snapshot alone would go stale.
-- So the UI *also* keeps the `FileSystemFileHandle` to the original file in IndexedDB (Chrome/Edge). Before each generation it re-reads the original through the handle and re-uploads if `lastModified` changed — the user edits their real resume and the app silently stays current. The handle survives reloads; after a browser restart the first sync may need a one-click permission grant.
-- Escape hatches preserve simplicity for other cases: typing a literal path into Settings bypasses the whole mechanism (the server reads that file in place), and the sync is skipped whenever `resume_path` no longer points at the managed snapshot.
-
-The same "server keeps a copy" idea applies to job postings dragged onto the UI: `/api/upload-posting` stores the file under `data/postings/` and tracks the copy's `file://` URL, so the posting survives the original being moved or deleted. And because browsers refuse `file://` links from an http page, the UI (and digest emails) open local postings through `/api/local-file` — gated, as noted above, to URLs that are actually tracked by a job the requester may see.
-
-## Deployment and CI/CD
-
-The hosted mode (fully described in [docs/deployment.md](docs/deployment.md)) keeps the app itself unchanged and layers infrastructure around it:
-
-```mermaid
-flowchart LR
-    PUSH["push / merge to main"] --> GATE["self-hosted runner<br/>pre-job gate script"]
-    GATE --> BUILD["npm ci + build + test"]
-    BUILD --> DEPLOY["deploy.ps1<br/>stop service → mirror app dir → start"]
-    DEPLOY --> SVC["Windows service (NSSM)<br/>Node on 127.0.0.1:7080"]
-    NET["Internet :443"] --> CADDYP["Caddy (TLS)"] --> SVC
-    SVC --> DATA[("C:\JobTrackerData<br/>never touched by deploys")]
-```
-
-The decisions worth understanding:
-
-- **App directory and data directory are strictly separated.** Deploys wipe and rewrite the app dir; `JOBTRACKER_DATA_DIR` points at a directory `deploy.ps1` never touches. Combined with self-applying migrations, a deploy is just "replace code, restart service."
-- **TLS is Caddy's job, not the app's.** The Node server stays a plain-HTTP localhost listener in every mode; Caddy terminates TLS (with automatic Let's Encrypt) and proxies. The app's only concession is reading `x-forwarded-proto` to set the session cookie's `Secure` flag correctly.
-- **The self-hosted runner is treated as the main attack surface.** A self-hosted runner on a public repo is dangerous (fork PRs can submit arbitrary workflows), so three independent layers guard it: a **pre-job gate script** installed *outside the repo* (so a PR can't rewrite it) that rejects any job that isn't a push to `main` of this repo by an allowed actor, before even checkout runs; a **dedicated low-privilege account** with write access only to the app and runner dirs — pointedly *not* the data dir; and **repo settings** (fork-PR approval required, protected `main`). PR CI runs on GitHub-hosted runners so untrusted code never reaches the machine.
-- **Testing is a deployed-surface smoke test, not a unit suite.** [scripts/test-auth.mjs](scripts/test-auth.mjs) (`npm test`) boots the server and drives ~37 checks over the surfaces where a regression is dangerous rather than cosmetic: auth gating, role scoping, and MCP token enforcement. The highest-risk generation path (docx XML) is guarded by its runtime validation gate instead.
-
-## Cross-cutting conventions
-
-- **Lenient in, canonical out.** Anywhere an LLM or human supplies an enum-ish value (level, company type, employee count), a normalizer maps near-misses to the canonical preset and passes unrecognized values through as free text rather than rejecting them. Validation hard-fails only where correctness demands it (unknown person, invalid status, invalid role).
-- **Derived data is computed at write time, not read time.** Level classification and salary parsing happen on insert/update and are stored, so list queries stay simple and fast, and a misclassification can be corrected by hand without being overwritten on the next read.
-- **Deletes are conservative.** Deleting a job removes its DB rows but leaves generated files on disk; deleting a person requires them to have no jobs; deleting a user also deletes their sessions; the MCP `delete_job` description steers Claude toward status changes instead of deletion.
-- **Sorting encodes preference, not just order:** newest first, the job owner's favorite companies win ties within a date, then company/id — implemented in SQL so the UI, the API, and MCP all agree.
-- **Secrets live in the environment, never the database:** the Anthropic key, the Google client id, the MCP token, and the admin-email seed list are all env vars; the DB stores no credential material beyond random session/feedback tokens it minted itself.
-
-## What was deliberately left out
-
-| Not present | Why |
+| Not built | Why |
 |---|---|
-| Passwords / a homegrown identity system | Google sign-in delegates credential storage entirely; the app only ever sees a verified email. And with no client id set, there's no auth at all — local mode needs none |
-| OAuth for the MCP endpoint | One authorized caller (the admin); a static bearer token compared in constant time is the right-sized mechanism |
-| Email sending (SMTP) | Composing is the hard, valuable part; sending is delegated to the admin's own mail client or Claude's email tooling |
-| TypeScript / build step for the server | Server files run directly under Node; typing wasn't worth a compile step at this size |
-| Unit-test suite | Replaced by a deployed-surface smoke test (`npm test`) covering auth/roles/MCP — the places where silent regressions are dangerous |
-| WebSockets / SSE | 30s polling is imperceptibly stale for this workload |
-| ORM / migration framework / web framework | Each replaced by a few dozen lines with zero dependencies (see above) |
-| Docker / cloud hosting | The deployment target is a Windows box the admin owns; NSSM + Caddy + a deploy script cover it without a container layer |
-
-The general rule: infrastructure earns its place only when the local-first premise stops covering the need. The Anthropic API, Google sign-in, and the hardened CI runner each crossed that bar; everything else stayed simple on purpose.
+| Hosted mode, sign-in, roles, remote MCP | One machine, one household. The desktop app plus stdio MCP covers it without a server to secure. |
+| Digest feedback links | They needed a public server. The digest is still composed, and replies come back by email. |
+| Code signing | Cost and setup for a household app. SmartScreen warns on first install. |
+| An ORM, a router or a state library | Hand-written SQL, a few views and `useState` are smaller than the frameworks. |
