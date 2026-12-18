@@ -30,8 +30,9 @@ manage jobs, including while the app is closed.
    This also lets the old server open a database the new app has used, which matters during the
    cutover.
 3. **MCP tool compatibility.** The tool names, arguments and result shapes of all 24 current MCP
-   tools stay the same, so existing skills (`jobtracker-job-search`, `ian-job-search`,
-   `gabe-job-search`) and saved Claude setups keep working. There are two exceptions.
+   tools stay the same, so saved Claude setups keep working. New tools and new optional
+   arguments may be added, such as `get_search_config` and the search fields on
+   `add_person` / `update_person`. There are two exceptions.
    `generate_interested_email` no longer has per-job action links (see Interested email).
    `configure_document_generation` reports `ai_ready` (from the configured provider) alongside a
    deprecated `api_credentials_found` that holds the same value.
@@ -50,8 +51,8 @@ Everything else is open to redesign.
   IndexedDB). Electron gives real file paths, so the app reads the resume where it is.
 - **macOS and Linux builds.** The code doesn't rule them out, but only Windows is built and
   tested.
-- **A different provider or model per person.** AI accounts and models are chosen per task (see
-  AI providers), not per person.
+- **A different provider or model per person.** One provider list (see AI providers) applies
+  to every person and feature.
 - **`scripts/import-html.mjs`**, the legacy importer for Cowork HTML trackers, is not ported.
 
 Left untouched in the database: the `users` and `sessions` tables and the `feedback_token`
@@ -196,23 +197,20 @@ Each of the four modes implements all three:
     with `dontAsk` and an allow list, and Codex with `approval_policy="never"`.
   - Usage-limit and signed-out errors become clear messages ("Your Claude subscription hit its
     usage limit; resets at 3:00 PM").
-- **Accounts and tasks, like Night Shift's Settings → AI:**
-  - **Accounts & models:** the user adds one or more accounts. Each account is one of the four
-    modes, with its own name, sign-in or key, and status. Several accounts of the same type are
-    allowed: a second Claude sign-in uses its own `CLAUDE_CONFIG_DIR`, and a second Codex
-    sign-in its own `CODEX_HOME`, as in Night Shift. Each account lists the models it offers,
-    and the user picks which of them to offer.
-  - **Per task:** Job search, Documents (resume and cover letter), Research (company research
-    and posting parse), Interview questions, and Email. Each task has an ordered list of account
-    and model steps. When a step fails on a usage limit or sign-out, the task tries the next
-    step. By default every task uses the first account and its default model: the newest
-    Opus-class model for Claude, and the provider's default for the others.
-  - This is a smaller version of Night Shift's model. It has no budgets, spend tracking or
-    price tables.
-  - These are stored in `config.json` (accounts and task chains), and the keys in
-    `secrets.json` under the account's id.
-- **Skill `model:` frontmatter** applies only when the model it names is offered by the account
-  of the step being run. Otherwise it is ignored and the choice is logged.
+- **Provider list:** this is a much smaller version of Night Shift's Settings → AI. There are
+  no per-task chains, budgets, spend tracking or price tables.
+  - Settings holds one ordered list of the four providers. Each entry has an on/off switch, its
+    sign-in or key, its status, and one model (a picker with a default: the newest Opus-class
+    model for Claude, and the provider's default for the others).
+  - Every AI feature (searches, documents, research, interview questions, email) uses the
+    highest provider that is on and ready. When it fails on a usage limit or sign-out, the app
+    tries the next one that is on. If none is ready, the feature shows "AI not configured" with
+    a link to Settings.
+  - Each provider appears once in the list. Multiple accounts of the same type are out of scope.
+  - The list order, on/off switches and models are stored in `config.json`, and keys in
+    `secrets.json`.
+- **Skill `model:` frontmatter** applies only when the model it names belongs to the provider
+  being used. Otherwise that provider's chosen model is used and the choice is logged.
 - **Generation quality gates stay for every provider:** docx well-formedness, the word-count
   budget, up to 3 retries, the template skeleton, and the anti-fabrication and posting-as-data
   framing. Prompt caching is used only with the Anthropic API.
@@ -221,19 +219,46 @@ Each of the four modes implements all three:
   never sent to the renderer or logged. When the stored key is empty, an `ANTHROPIC_API_KEY` or
   `OPENAI_API_KEY` in the environment is used, and Settings shows that it came from the
   environment.
-- `/api/ai-status` becomes `ai.status(task)`: for each task, its first ready step (CLI found and
-  signed in, or key valid), the model, and the last error. The UI's "AI not configured" states
-  read the task they need.
+- `/api/ai-status` becomes `ai.status`: each provider's on/off state, readiness (CLI found and
+  signed in, or key valid), model and last error, plus which provider is used now. The UI's "AI
+  not configured" states read this.
 
 ## Automated job searches
 
 ### What a search is
 - `core/search` runs `provider.run()` on behalf of one person. Its system prompt is made of:
   - the bundled `skills/jobtracker-job-search/SKILL.md` (the engine)
-  - a person section built from `people.search_instructions`, which plays the part of the
-    "person skill": candidate profile, hard requirements, targets, selection policy, categories
-    and report extras
+  - a person section rendered from that person's **search configuration** (below)
   - framing that the person is `<name>`, today's date, and the run limits
+- **All person-specific search information comes from the configuration.** There are no
+  person skills any more: `ian-job-search` and `gabe-job-search` are retired (see Migrating
+  the person skills). `jobtracker-job-search` is rewritten so it gets its inputs from
+  `get_search_config(person)` instead of from a person skill. Searches run from the Claude app
+  then follow the same configuration as in-app runs.
+
+### Search configuration (per person)
+Structured fields, one per input the old person skills supplied, plus free text. Each is a
+multi-line text field, and empty means "not specified".
+
+| Field (`people` column) | Holds |
+|---|---|
+| `search_profile` | Candidate profile: background, location, education, stack and skills; used for fit scoring and the `fit` rationale |
+| `search_requirements` | Hard requirements a posting must pass: remote or location, employment type, salary floor, benefits, seniority ceiling, deal-breakers |
+| `search_roles` | Role categories, in priority order |
+| `search_industries` | Industries to favor |
+| `search_companies` | Companies to check every run |
+| `search_avoid` | Known false-positive patterns to deprioritize or skip |
+| `search_categories` | `category` labels to use in `add_jobs` |
+| `search_report_extras` | What to call out in the end-of-run report |
+| `search_instructions` (existing) | **Special instructions**: free text for anything else, such as salary-confidence rules or one-off focus. It keeps its column, so old data stays put. |
+
+- The selection policy is the existing max-jobs limit (`search_max_jobs`), so the curated top N
+  and the cap are one setting.
+- A search is refused, with a clear message, when both `search_profile` and
+  `search_requirements` are empty. The old skills had the same rule: never guess a profile.
+- The rendered person section uses fixed headings (Candidate profile, Hard requirements, Search
+  targets, Category labels, Report extras, Special instructions). Special instructions come last
+  and are framed as adding to, not overriding, the hard requirements.
 - **Tools offered:** `list_people`, `list_jobs`, `get_job`, `list_companies`, `get_summary`,
   `add_jobs`, `add_company`, `update_company`, `research_company`, `list_contacts`, plus web
   search and fetch. Withheld: `update_job`, `delete_job` and the interview and person write
@@ -254,7 +279,7 @@ CREATE TABLE IF NOT EXISTS search_runs (
   id INTEGER PRIMARY KEY,
   person_id INTEGER NOT NULL REFERENCES people(id),
   triggered_by TEXT NOT NULL,     -- manual | schedule | task | catch_up
-  account TEXT NOT NULL, model TEXT NOT NULL DEFAULT '',  -- the step that actually ran
+  provider TEXT NOT NULL, model TEXT NOT NULL DEFAULT '',  -- the provider that actually ran
   status TEXT NOT NULL,           -- running | succeeded | failed | cancelled | timed_out
   started_at TEXT NOT NULL, finished_at TEXT,
   heartbeat_at TEXT, pid INTEGER, -- cross-process lock
@@ -267,7 +292,8 @@ CREATE TABLE IF NOT EXISTS search_runs (
   exists for that person with a heartbeat newer than 2 minutes. Runs update their heartbeat
   every 30 seconds. A stale `running` row is marked `failed` ("interrupted") before a new run
   starts.
-- **New `people` columns** (additive, with defaults): `search_enabled INTEGER DEFAULT 0`,
+- **New `people` columns** (additive, with defaults): the search configuration text columns
+  above (`TEXT NOT NULL DEFAULT ''`), `search_enabled INTEGER DEFAULT 0`,
   `search_schedule TEXT DEFAULT ''` (JSON `{days:[1..7], time:"07:00"}`),
   `search_use_windows_task INTEGER DEFAULT 0`, `search_max_jobs INTEGER DEFAULT 10` and
   `search_max_minutes INTEGER DEFAULT 30`.
@@ -291,6 +317,29 @@ CREATE TABLE IF NOT EXISTS search_runs (
   run of any kind since then, the app starts one with `triggered_by = catch_up`. Settings has a
   toggle for this, on by default.
 
+### Migrating the person skills
+- **"Fill fields from text…"** (Settings → Job search) is an AI-assisted action using the
+  provider list:
+  - The user pastes any text: an old person skill, a resume summary, or notes. The dialog starts
+    with the person's current `search_instructions`.
+  - The AI proposes a value for each structured field. Text that fits no field goes to Special
+    instructions.
+  - The dialog shows each proposal next to the current value with a checkbox, as the company
+    research preview does. Nothing is saved until the user applies it.
+- **One-time migration, done once the feature ships:**
+  - **Ian:** split his current `search_instructions` into fields. `ian-job-search` only points
+    at that field, apart from two rules: salary confidence goes to Special instructions, and
+    category naming goes to Category labels.
+  - **Gabe:** paste the body of `gabe-job-search/SKILL.md` (profile, hard requirements,
+    targets, categories, report extras). It exists only in that skill today.
+- **Retiring the skills:**
+  - `ian-job-search` and `gabe-job-search` are removed from the Claude plugin catalog. That is a
+    manual step in claude.ai, recorded in the release notes, because the repo doesn't hold them.
+  - The catalog's `jobtracker-job-search` is replaced with the rewritten version from this
+    repo's `skills/`.
+  - From then on, "run Gabe's job search" in the Claude app means `jobtracker-job-search` with
+    `person: "Gabe"`.
+
 ### Searches view (new page in the existing nav)
 - A list of runs: person, when it ran, trigger, status, added and skipped counts, and duration.
 - A live progress line for running searches, plus Cancel.
@@ -303,8 +352,11 @@ CREATE TABLE IF NOT EXISTS search_runs (
 - `JobTracker.exe --mcp` is a stdio server with all 24 tools, ported from `mcp-tools.js` with
   the same names, arguments, descriptions and behavior. It uses the same data directory, so it
   works whether the window is open or not.
+- **New tool `get_search_config(person)`:** returns the person's search configuration, the
+  rendered person section (the same text in-app runs use), and the run limits. `add_person` and
+  `update_person` gain optional arguments for each search field, and `list_people` returns them.
 - The AI tools (`generate_documents`, `research_company`, `generate_interested_email`,
-  `generate_interview_questions`) use their task's account chain. In subscription modes a tool
+  `generate_interview_questions`) use the provider list. In subscription modes a tool
   called from Claude starts a nested CLI. That works, but it is slow, so the tool descriptions
   keep steering the calling assistant to do the work itself where it can.
 - **Settings → MCP connections:**
@@ -323,15 +375,20 @@ CREATE TABLE IF NOT EXISTS search_runs (
 The existing per-person sections keep their look and layout: Profile, Job search, Resume &
 documents (plus "Customize skills…") and AI. The Users section is removed. New and changed
 sections are built from the same components:
-1. **AI** (replaces today's status-only section) has two views, as in Night Shift:
-   - **Accounts & models:** add an account (one of the four types). For each account: its
-     status (CLI found, signed in, version, checked when pressed) or an API-key field (masked,
-     with Test, and a note when the key comes from the environment); a sign-in hint (`claude` /
-     `codex login`); and which models to offer.
-   - **Per task:** each task's ordered account and model steps.
+1. **AI** (replaces today's status-only section) is the provider list. Rows can be dragged to
+   reorder, and Move up / Move down buttons do the same from the keyboard. Each row has:
+   - an on/off switch and a model picker
+   - its status (CLI found, signed in, version, checked when pressed), or an API-key field
+     (masked, with Test, and a note when the key comes from the environment)
+   - a sign-in hint (`claude` / `codex login`)
+   - a "Used now" marker on the provider that is currently used
 2. **Job search** (per person) extends today's section, which holds only the search
-   instructions. It adds: enabled, days and time, "Also run when JobTracker is closed (Windows
-   task)", max jobs, max minutes, and Run now.
+   instructions. It shows:
+   - the search configuration fields, in the table's order, with Special instructions last
+     (today's field, relabeled)
+   - "Fill fields from text…"
+   - enabled, days and time, "Also run when JobTracker is closed (Windows task)", max jobs, max
+     minutes, and Run now
 3. **MCP connections** (above).
 4. **Data:** location, open folder, back up now, import from another folder, and "Fill missing
    logos" (what `scripts/backfill-logos.mjs` does, as an action with a preview).
@@ -447,21 +504,22 @@ Each step lands as its own PR on `main`. The old app keeps working until the cut
 4. Port the `--mcp` entry, the tool snapshot test, and the MCP connections settings.
 5. Provider layer (all four modes) and the AI features: generation, research, interview
    questions and email.
-6. Job searches: runner, limits, `search_runs`, Searches view, scheduler, Windows tasks and
-   catch-up.
+6. Job searches: search configuration fields, "Fill fields from text…", `get_search_config`,
+   the rewritten `jobtracker-job-search`, runner, limits, `search_runs`, Searches view,
+   scheduler, Windows tasks and catch-up. Then the one-time migration of Ian's and Gabe's
+   configuration, and retiring the person skills.
 7. Data import, packaging, auto-update and the release workflow.
 8. Cutover: delete `server/`, `web/`, the hosted-mode scripts and docs; rewrite
    `Architecture.md` and `README.md`.
 
-## Open questions
-1. **Digest action links:** is dropping the Applied / Not interested links acceptable, or should
-   the digest offer reply-by-email wording ("reply APPLIED 123")?
-2. **Search instructions format:** keep the single free-text field, or split it into structured
-   fields (profile, hard requirements, targets, categories)?
-3. **Person-specific skills outside the repo** (`ian-job-search`, `gabe-job-search`): copy what
-   they add into each person's `search_instructions` during import, or leave them as they are?
-4. **AI account model:** is the slimmed-down version of Night Shift's (accounts, plus per-task
-   fallback chains, without budgets or spend) right, or should it be simpler (one account for
-   everything) or fuller (Night Shift's budgets and spend tracking)?
-5. **Code signing** for the installer: none at first (SmartScreen warning), or set it up as
-   Night Shift did?
+## Resolved decisions
+1. **Digest action links:** dropped. The digest has no reply-by-email actions either.
+2. **Search instructions:** split into structured fields, plus a free-text Special instructions
+   field (the existing `search_instructions` column).
+3. **Person skills:** their content moves into each person's search configuration, and
+   `ian-job-search` and `gabe-job-search` are retired. All person-specific search information
+   comes from the configuration.
+4. **AI setup:** one ordered list of providers. Each can be turned on or off and dragged into
+   priority order. The app uses the highest enabled one and falls back down the list.
+5. **Code signing:** none for now. The installer ships unsigned, and SmartScreen will warn on
+   first install.
