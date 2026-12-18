@@ -938,7 +938,7 @@ export function deleteJobDocuments(jobId, kind) {
   else db.prepare('DELETE FROM job_documents WHERE job_id = ?').run(jobId);
 }
 
-export function listJobs({ personId, status, company, level, q, since, limit, excludeNotInterestedCompanies }: any = {}) {
+export function listJobs({ personId, status, company, level, q, since, until, limit, offset, excludeNotInterestedCompanies }: any = {}) {
   const where: any[] = [];
   const params: any[] = [];
   // Flags are per person, so each job is judged against its own owner's flags.
@@ -952,6 +952,7 @@ export function listJobs({ personId, status, company, level, q, since, limit, ex
   if (company) { where.push('company LIKE ?'); params.push(`%${company}%`); }
   if (level) { where.push('level = ?'); params.push(level); }
   if (since) { where.push('date_found >= ?'); params.push(since); }
+  if (until) { where.push('date_found <= ?'); params.push(until); }
   if (q) {
     where.push('(title LIKE ? OR company LIKE ? OR category LIKE ? OR fit LIKE ? OR note LIKE ? OR user_note LIKE ? OR salary LIKE ? OR rejection_reason LIKE ? OR missing_skills LIKE ? OR application_notes LIKE ? OR referred_by LIKE ?)');
     const like = `%${q}%`;
@@ -970,7 +971,9 @@ export function listJobs({ personId, status, company, level, q, since, limit, ex
   if (where.length) sql += ' WHERE ' + where.join(' AND ');
   // Newest first; the owner's favorite companies win ties within a date.
   sql += ' ORDER BY date_found DESC, EXISTS (SELECT 1 FROM company_flags f WHERE f.company = jobs.company AND f.person_id = jobs.person_id AND f.favorite = 1) DESC, company ASC, id ASC';
-  if (limit) { sql += ' LIMIT ?'; params.push(limit); }
+  // SQLite needs a LIMIT before an OFFSET; -1 means no limit.
+  if (limit || offset) { sql += ' LIMIT ?'; params.push(limit || -1); }
+  if (offset) { sql += ' OFFSET ?'; params.push(offset); }
   return db.prepare(sql).all(...params);
 }
 
@@ -1520,7 +1523,14 @@ function companyFlagsFor(personId) {
 // Every company referenced by a job (with defaults when it has no saved row)
 // plus any saved companies whose jobs are gone. The favorite / not_interested
 // flags are the given person's.
-export function listCompanies({ personId }: any = {}) {
+export function listCompanies({ personId, names }: any = {}) {
+  const result = allCompanies(personId);
+  if (!names?.length) return result;
+  const wanted = new Set(names.map((n: string) => n.trim().toLowerCase()));
+  return result.filter(c => wanted.has(c.name.toLowerCase()));
+}
+
+function allCompanies(personId) {
   const saved = db.prepare('SELECT * FROM companies').all();
   const byName = new Map(saved.map(r => [r.name, r]));
   const flags = companyFlagsFor(personId);

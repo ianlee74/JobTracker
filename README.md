@@ -114,12 +114,12 @@ same configuration.
 | Tool | Purpose |
 |---|---|
 | `add_jobs` | Add new opportunities for one person (bulk); URLs that person already tracks are skipped, and so are titles they already marked Not Interested or Not Moving Forward at the same company (reposts) unless `include_previously_rejected` is set |
-| `list_jobs` | List/filter by person, status (one or an array), company, text search, or date; `brief: true` returns just the key columns |
+| `list_jobs` | List/filter by person, status (one or an array), company, text search, or date range (`since` / `until`), paged with `limit` / `offset`; `brief: true` returns just the key columns |
 | `get_job` | Fetch one job by id or URL |
 | `update_job` | Change status, rejection reason / missing skills, notes (replace or append), salary, etc. |
 | `delete_job` | Remove an entry (prefer status "Not Interested" or "Not Moving Forward") |
 | `get_summary` | Counts by status + latest find date (optionally per person) |
-| `list_companies` | Every company with tracked jobs or saved info, incl. profile fields and the given person's favorite / not-interested flags |
+| `list_companies` | Every company with tracked jobs or saved info, incl. profile fields and the given person's favorite / not-interested flags; `names` picks companies, `brief: true` drops the long text fields |
 | `add_company` | Add a company before any of its jobs are tracked, optionally with profile fields |
 | `update_company` | Save company info (website, type, size, ticker, revenue, interview questions), notes, and referrals; mark it a person's favorite (its jobs win sort ties for them) or "not interested" (its jobs hide for them) — both flags are per person and mutually exclusive: setting one clears the other |
 | `research_company` | Have JobTracker research a company on the web (with the AI provider, following the `research-company` skill) and propose its profile; `apply: true` saves it |

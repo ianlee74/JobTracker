@@ -153,7 +153,9 @@ server.registerTool('list_jobs', {
     level: z.string().optional().describe(`Filter by seniority level (exact match), e.g. ${LEVELS.slice(0, 4).join(', ')}`),
     q: z.string().optional().describe('Free-text search across title, company, category, fit, notes, salary, rejection reason, missing skills, application notes, and referred_by'),
     since: z.string().optional().describe('Only jobs found on/after this date (YYYY-MM-DD)'),
+    until: z.string().optional().describe('Only jobs found on/before this date (YYYY-MM-DD); with since, reads a long history one date range at a time'),
     limit: z.number().int().positive().optional().describe('Max rows to return'),
+    offset: z.number().int().nonnegative().optional().describe('Skip this many rows first (newest first), to page through a long list with limit: offset 0, then limit, then 2 × limit… until fewer than limit rows come back'),
     include_not_interested_companies: z.boolean().optional().describe('Jobs from companies their owner marked "not interested" are hidden by default; pass true to include them'),
     brief: z.boolean().optional().describe('Return only id, title, company, status, url, date_found and rejection_reason per job, for scanning a long history (duplicates, past rejections) without the full notes')
   }
@@ -293,9 +295,16 @@ server.registerTool('list_companies', {
   title: 'List companies',
   description: 'List every company with tracked jobs (plus any with saved info): website, logo_url, company type, employee count, ticker symbol, gross revenue, note, interview questions (newline-delimited), job boards (newline-delimited URLs of the sites listing its openings, filtered to the company), referrals (comma-delimited names of everyone who has referred the candidate to this company\'s jobs), the given person\'s not-interested and favorite flags (they are per person), and job count (across everyone).',
   inputSchema: {
-    person: z.string().optional().describe('Whose favorite / not_interested flags to report — the person\'s name (or numeric id). Optional while only one person is tracked; with several and no person, both flags read false for every company.')
+    person: z.string().optional().describe('Whose favorite / not_interested flags to report — the person\'s name (or numeric id). Optional while only one person is tracked; with several and no person, both flags read false for every company.'),
+    names: z.array(z.string()).optional().describe('Only these companies (exact names, case ignored), e.g. the companies in today\'s search batch'),
+    brief: z.boolean().optional().describe('Return only name, website, company_type, employee_count, has_logo, favorite, not_interested and job_count per company, without notes, interview questions, job boards or referrals, for scanning a long company list')
   }
-}, async ({ person }) => ok(listCompanies({ personId: flagsPerson(person) })));
+}, async ({ person, names, brief }) => {
+  const rows = listCompanies({ personId: flagsPerson(person), names });
+  return ok(brief
+    ? rows.map((c: any) => ({ name: c.name, website: c.website, company_type: c.company_type, employee_count: c.employee_count, has_logo: !!c.logo_url, favorite: !!c.favorite, not_interested: !!c.not_interested, job_count: c.job_count }))
+    : rows);
+});
 
 server.registerTool('add_company', {
   title: 'Add a company',

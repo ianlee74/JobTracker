@@ -52,3 +52,30 @@ test.skipIf(!built && !process.env.CI)("reads and writes the database", async ()
   const list = await client.callTool({ name: "list_jobs", arguments: { person: "Ann Example", company: "Hooli" } });
   expect(JSON.stringify(list.content)).toContain("Platform Engineer");
 });
+
+const rows = (r: any) => JSON.parse(r.content[0].text);
+
+test.skipIf(!built && !process.env.CI)("pages list_jobs and trims list_companies", async () => {
+  await client.callTool({
+    name: "add_jobs",
+    arguments: {
+      person: "Ann Example",
+      jobs: [
+        { title: "Pager One", company: "Initech", url: "https://initech.example/1", date_found: "2026-01-01" },
+        { title: "Pager Two", company: "Initech", url: "https://initech.example/2", date_found: "2026-01-02" },
+        { title: "Pager Three", company: "Initech", url: "https://initech.example/3", date_found: "2026-01-03" },
+      ],
+    },
+  });
+  const page = (offset: number) => client.callTool({ name: "list_jobs", arguments: { person: "Ann Example", company: "Initech", brief: true, limit: 2, offset } });
+  expect(rows(await page(0)).map((j: any) => j.title)).toEqual(["Pager Three", "Pager Two"]);
+  expect(rows(await page(2)).map((j: any) => j.title)).toEqual(["Pager One"]);
+  const ranged = await client.callTool({ name: "list_jobs", arguments: { person: "Ann Example", company: "Initech", since: "2026-01-02", until: "2026-01-02" } });
+  expect(rows(ranged).map((j: any) => j.title)).toEqual(["Pager Two"]);
+
+  await client.callTool({ name: "update_company", arguments: { name: "Initech", person: "Ann Example", note: "long note", not_interested: true } });
+  const brief = rows(await client.callTool({ name: "list_companies", arguments: { person: "Ann Example", names: ["initech"], brief: true } }));
+  expect(brief).toHaveLength(1);
+  expect(brief[0]).toMatchObject({ name: "Initech", not_interested: true, has_logo: expect.any(Boolean) });
+  expect(brief[0].note).toBeUndefined();
+});
