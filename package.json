@@ -16,9 +16,7 @@
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
     "test": "vitest run",
     "dist": "electron-vite build && electron-builder --win --publish never",
-    "dist:dir": "electron-vite build && electron-builder --win --dir --publish never",
-    "start:legacy": "node server/http-server.js",
-    "mcp:legacy": "node server/mcp-server.js"
+    "dist:dir": "electron-vite build && electron-builder --win --dir --publish never"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.121.0",

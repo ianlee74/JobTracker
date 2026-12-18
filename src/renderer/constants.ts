@@ -98,7 +98,7 @@ export function jobHref(url) {
   return (url || '').startsWith('file:') ? apiUrl(`/api/local-file?url=${encodeURIComponent(url)}`) : url;
 }
 
-// Preset interview kinds (mirrors INTERVIEW_TYPES in server/db.js); a custom
+// Preset interview kinds (mirrors INTERVIEW_TYPES in src/core/db.ts); a custom
 // free-text type is also allowed.
 export const INTERVIEW_TYPES = ['Recruiter', 'Hiring Manager', 'Technical', 'System Design', 'Behavioral', 'Panel', 'Executive', 'Team Fit', 'Final', 'Other'];
 

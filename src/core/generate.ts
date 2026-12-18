@@ -8,7 +8,7 @@ import path from 'node:path';
 import { getJob, getCompany, getPerson, getJobDocument, upsertJobDocument, listJobDocuments, deleteJobDocuments, DB_PATH } from './db.js';
 import { aiReady, generate as aiGenerate } from "../providers/index.js";
 
-import { bundledSkillsDir } from './paths.js';
+import { bundledSkillsDir, userSkillsDir } from './paths.js';
 
 const SKILLS_DIR = bundledSkillsDir();
 
@@ -38,8 +38,12 @@ export async function hasApiCredentials() {
 // enforced after generation (the model can't see pages, so length is given to
 // it as a word budget and checked mechanically). The skills define how each
 // document is written, so they are user-editable without touching code.
+//
+// A copy at data/skills/<name>/SKILL.md takes precedence over the bundled skill, so a user can
+// change how documents are written without editing the installed app.
 export async function loadSkill(name) {
-  const file = path.join(SKILLS_DIR, name, 'SKILL.md');
+  const override = path.join(userSkillsDir(), name, 'SKILL.md');
+  const file = existsSync(override) ? override : path.join(SKILLS_DIR, name, 'SKILL.md');
   let raw;
   try {
     raw = await readFile(file, 'utf8');
@@ -64,8 +68,11 @@ export async function loadSkill(name) {
 // document.xml and styles.xml, which are shown to the model as the skeleton
 // and style catalogue to write against.
 async function loadTemplate(relativePath, skillFile) {
-  const file = path.resolve(SKILLS_DIR, relativePath);
-  if (!file.startsWith(SKILLS_DIR + path.sep)) {
+  // A template in data/skills wins too; otherwise the bundled one.
+  const userFile = path.resolve(userSkillsDir(), relativePath);
+  const inUser = userFile.startsWith(userSkillsDir() + path.sep) && existsSync(userFile);
+  const file = inUser ? userFile : path.resolve(SKILLS_DIR, relativePath);
+  if (!inUser && !file.startsWith(SKILLS_DIR + path.sep)) {
     throw new Error(`The template ${relativePath} in ${skillFile} must live under ${SKILLS_DIR}`);
   }
   let buffer;

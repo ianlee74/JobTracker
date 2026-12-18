@@ -20,7 +20,7 @@ function ProposedField({ label, proposed, current }: any) {
 }
 
 // The fields research proposes a value for; Apply copies the non-blank ones
-// onto the company (mirrors RESEARCHED_FIELDS in server/research.js).
+// onto the company (mirrors RESEARCHED_FIELDS in src/core/research.ts).
 const RESEARCHED_FIELDS = ['website', 'logo_url', 'company_type', 'employee_count', 'ticker', 'gross_revenue'];
 
 // Merges proposed interview questions into the existing list (one per line),

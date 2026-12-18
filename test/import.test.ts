@@ -40,3 +40,16 @@ test("imports a legacy data folder: database, files, rewritten paths", () => {
   n.close();
   expect(() => importDataFolder(old, target)).toThrow(/already exists/);
 });
+
+test("a skill in data/skills overrides the bundled one", async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "jt-skill-"));
+  process.env.JOBTRACKER_DATA_DIR = path.join(tmp, "data");
+  fs.mkdirSync(path.join(tmp, "data", "skills", "research-company"), { recursive: true });
+  fs.writeFileSync(path.join(tmp, "data", "skills", "research-company", "SKILL.md"), "---\nmodel: claude-test-1\n---\nMy own research steps.");
+  const { loadSkill } = await import("../src/core/generate.js");
+  const mine = await loadSkill("research-company");
+  expect(mine.instructions).toBe("My own research steps.");
+  expect(mine.model).toBe("claude-test-1");
+  const bundled = await loadSkill("tailored-resume");
+  expect(bundled.template).toBeTruthy();
+});
