@@ -129,6 +129,13 @@
 .job-found { font-size: 14px; color: var(--text-muted); white-space: nowrap; }
 .job-item[aria-current=true] .job-found { color: var(--text); }
 .job-item[aria-current=true] .just-added { background: var(--recent); color: #10223a; }
+/* "Docs ready" badge: a not-yet-applied job has a resume and a cover letter. */
+.docs-ready {
+  display: inline-block; padding: 1px 8px; border-radius: 999px;
+  background: var(--ready); color: #10223a;
+  font-size: 12px; font-weight: 600; line-height: 1.5; white-space: nowrap;
+}
+.job-item[aria-current=true] .docs-ready { background: var(--ready); color: #10223a; }
 .digest { justify-content: center; font: inherit; padding: 12px; margin: 16px var(--gutter) 30px; }
 .digest:not(:disabled):hover, .job-controls .multi-select-btn:hover { background: var(--selected); }
 .table-view .jobs-toolbar { padding: 0 0 12px; max-width: 780px; }
@@ -198,6 +205,14 @@
   field-sizing: content; max-height: 40dvh; background: var(--card); font: var(--body-weight) 17px/1.55 var(--body-font); color: var(--text);
   padding: 13px 16px; min-height: 82px; resize: vertical; border-radius: 8px; display: block;
 }
+.generate-inline { margin: 20px 0; }
+.generate-inline h4 { margin: 0 0 10px; color: var(--heading); font-size: 17px; font-weight: 600; }
+.generate-inline label { display: flex; flex-direction: column; gap: 6px; color: var(--text-muted); font-size: 15px; }
+.generate-inline textarea {
+  width: 100%; min-height: 110px; background: var(--card); font: var(--body-weight) 17px/1.55 var(--body-font); color: var(--text);
+  padding: 13px 16px; resize: vertical; border-radius: 8px; display: block;
+}
+.generate-inline .settings-hint { display: block; margin-top: 6px; }
 .document-actions { display: flex; gap: 12px; flex-wrap: wrap; }
 .document-actions .edit-btn, .detail-section .doc-menu-btn { font-size: 15px; color: var(--accent); }
 .detail-section .doc-links { display: flex; gap: 14px; margin: 23px 0; }

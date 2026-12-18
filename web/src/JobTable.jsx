@@ -1,6 +1,6 @@
 import CompanyMark from './CompanyMark.jsx';
 import React, { useEffect, useRef, useState } from 'react';
-import { STATUSES, STATUS_COLORS, LEVELS, REJECTION_REASONS, STALE_APPLIED_DAYS, CUSTOM_REASONS_LIST_ID, formatSalaryRange, formatDollars, jobHref, parseSkills, isRecentlyAdded, addedTitle } from './constants.js';
+import { STATUSES, STATUS_COLORS, LEVELS, REJECTION_REASONS, STALE_APPLIED_DAYS, CUSTOM_REASONS_LIST_ID, formatSalaryRange, formatDollars, jobHref, parseSkills, isRecentlyAdded, addedTitle, DOC_KINDS } from './constants.js';
 import { documentUrl } from './api.js';
 import SkillsPicker from './SkillsPicker.jsx';
 
@@ -354,7 +354,8 @@ export function ReferredBy({ job, referrals, onUpdate }) {
 }
 
 const DOC_LABELS = { resume: 'Resume', cover_letter: 'Cover letter' };
-export const DOC_KINDS = ['resume', 'cover_letter'];
+// DOC_KINDS lives in constants.js; re-exported so existing imports keep working.
+export { DOC_KINDS };
 const DOC_ACCEPT = '.docx,.pdf,.md,.txt,.html';
 
 // A small popup menu anchored to a button. Returns the menu's position

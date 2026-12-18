@@ -146,6 +146,25 @@ export function addedTitle(job) {
   return 'Added ' + new Date(job.created_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
+// Every document kind a job can have; a job with all of them is "ready".
+export const DOC_KINDS = ['resume', 'cover_letter'];
+
+// A job's document kinds (stored comma-delimited in doc_kinds), trimmed and
+// without blanks.
+export function docKindsOf(job) {
+  return (job?.doc_kinds || '').split(',').map(s => s.trim()).filter(Boolean);
+}
+
+// Whether the job has every kind in DOC_KINDS.
+export function docsReady(job) {
+  const kinds = docKindsOf(job);
+  return DOC_KINDS.every(kind => kinds.includes(kind));
+}
+
+// Statuses whose list rows get the "Docs ready" badge: jobs not yet applied
+// to or closed, where ready documents mean it's time to apply.
+export const READY_BADGE_STATUSES = ['new', 'Interested'];
+
 export const STATUS_COLORS = {
   'new': '#acbdd4',
   'Interested': '#b599ff',
