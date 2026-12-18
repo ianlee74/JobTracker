@@ -229,8 +229,8 @@ and are gone.
 
 JobTracker composes the email but never sends it:
 
-- **In the app:** **✉ Email Interested** opens a preview with **Copy email**, to paste into
-  Gmail or Outlook.
+- **In the app:** **Preview digest**, at the bottom of the jobs list (admin only), opens a
+  preview window with **Copy email**, to paste into Gmail or Outlook, and **Copy raw HTML**.
 - **From Claude:** `generate_interested_email` returns `to`, `subject`, `html` and `text`,
   for a connected email tool to send.
 

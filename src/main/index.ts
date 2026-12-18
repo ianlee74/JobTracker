@@ -8,7 +8,7 @@ import { files, homeDir } from "../core/paths.js";
 import { ORIGIN, SCHEME, handleScheme, registerScheme } from "./protocol.js";
 import { loadWindowState, saveWindowState } from "./window-state.js";
 import { initTheme, windowBackground } from "./theme.js";
-import { isAllowedMainNavigation, isAppWindowUrl } from "./window-rules.js";
+import { isAllowedNavigation, isAppWindowUrl } from "./window-rules.js";
 import { setSecretResolver } from "../core/secrets.js";
 import { secretFile } from "./secrets.js";
 
@@ -146,10 +146,11 @@ function runWindow(headless: boolean) {
       void openLink(url, w);
       return { action: "deny" };
     });
-    // In place, a window only ever (re)loads the app's own document. Any other app path would
-    // get index.html from the SPA fallback at a deep URL and could stay blank.
+    // In place, a window only loads the app's document, or reloads the page it was opened on
+    // (the email preview's first load is a navigation too). Any other app path would get
+    // index.html from the SPA fallback at a deep URL and could stay blank.
     w.webContents.on("will-navigate", (e, url) => {
-      if (isAllowedMainNavigation(url, appOrigins)) return;
+      if (isAllowedNavigation(url, homeUrl, appOrigins)) return;
       e.preventDefault();
       void openLink(url, w);
     });
