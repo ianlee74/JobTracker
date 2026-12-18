@@ -210,7 +210,7 @@
 .generate-inline label { display: flex; flex-direction: column; gap: 6px; color: var(--text-muted); font-size: 15px; }
 .generate-inline textarea {
   width: 100%; min-height: 110px; background: var(--card); font: var(--body-weight) 17px/1.55 var(--body-font); color: var(--text);
-  padding: 13px 16px; resize: vertical; border-radius: 8px; display: block;
+  padding: 13px 16px; resize: vertical; border: 1px solid var(--border); border-radius: 8px; display: block;
 }
 .generate-inline .settings-hint { display: block; margin-top: 6px; }
 .document-actions { display: flex; gap: 12px; flex-wrap: wrap; }
