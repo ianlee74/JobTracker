@@ -31,10 +31,17 @@
   `https://` to host-like, scheme-less posting URLs.
 
 **Cause of bug 3: not confirmed.** The build ran unattended without access to the GUI, so plan
-step 1 (reproduce on `main`) was not done. All of H1–H5 from the spec ship. One finding from
-reading the code: Node's `URL` gives `jobtracker://app` the origin `"null"`, so the old
+step 1 (reproduce on `main`) was not done. All of H1–H5 from the spec ship. One finding (pinned
+by a unit test): Node's `URL` gives `jobtracker://app` the origin `"null"`, so the old
 `will-navigate` check (`u.origin === ORIGIN`) never matched in the packaged app. Window rules now
 compare protocol + host.
+
+**Departures from the spec:**
+- A window that starts on `?editJob=` also counts as a child window, besides `window.opener`.
+  The Interviews page opens its ✎ link with `rel="noopener"`, so `window.opener` is null there.
+- The rail drawer and its shade start below the title bar, so ☰, the person selector and the
+  window buttons stay usable while the drawer is open.
+- In full screen the whole title bar is `no-drag`, and F11 ignores key auto-repeat.
 
 **Decisions and assumptions** (the issue's open questions are unanswered; see the spec's
 `intent.md`):

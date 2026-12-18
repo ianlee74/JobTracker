@@ -70,6 +70,12 @@ test('jobHref', () => {
   assert.equal(jobHref('/relative'), '/relative');
 });
 
+test('custom-scheme URLs have no usable origin in node', () => {
+  // Why window-rules.ts compares protocol + host instead of URL.origin.
+  assert.equal(new URL('jobtracker://app/').origin, 'null');
+  assert.equal(new URL('jobtracker://app').pathname, '');
+});
+
 test('isAppWindowUrl', () => {
   assert.equal(isAppWindowUrl('jobtracker://app/?editJob=5', ORIGINS), true);
   assert.equal(isAppWindowUrl('jobtracker://app/index.html?editJob=5', ORIGINS), true);

@@ -8,6 +8,8 @@
   font: 400 13px var(--body-font);
 }
 .titlebar.mac { padding-left: 80px; }
+/* Full screen: nothing to drag, and the OS mustn't treat a double-click as maximize. */
+.titlebar.full { -webkit-app-region: no-drag; }
 .titlebar:has(#tb-slot-start:not(:empty)) { padding-left: 0; }
 .titlebar.mac:has(#tb-slot-start:not(:empty)) { padding-left: 80px; }
 .titlebar .tb-name { font-family: var(--title-font); color: var(--heading); letter-spacing: -.02em; font-size: 14px; }

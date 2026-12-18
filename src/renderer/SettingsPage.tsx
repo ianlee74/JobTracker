@@ -130,8 +130,11 @@ export default function SettingsPage({ personId, personName, section: requested,
     if (!dirty || saving) return;
     if (!isValidEmail(email)) {
       setError('Enter a valid email address, or leave it blank.');
-      focusEmail.current = true;
-      onSection?.('profile');
+      if (section === 'profile') document.getElementById('settings-email')?.focus();
+      else {
+        focusEmail.current = true;
+        onSection?.('profile');
+      }
       return;
     }
     setSaving(true);

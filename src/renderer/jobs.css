@@ -231,8 +231,9 @@
 @media (max-width: 1130px) {
   .shell { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr); }
   .rail { display: none; }
-  .rail.expanded { display: flex; position: fixed; inset: 0 auto 0 0; width: min(285px,86vw); z-index: 61; }
-  .nav-shade { display: block; position: fixed; inset: 0; border: none; background: #0009; z-index: 60; }
+  /* Below the title bar, so its ☰ (and the window buttons) stay reachable while the drawer is open. */
+  .rail.expanded { display: flex; position: fixed; inset: var(--titlebar-h) auto 0 0; width: min(285px,86vw); z-index: 61; }
+  .nav-shade { display: block; position: fixed; inset: var(--titlebar-h) 0 0 0; border: none; background: #0009; z-index: 60; }
 }
 @media (max-width: 1000px) {
   .detail-tabs button { font-size: 16px; }

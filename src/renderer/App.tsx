@@ -256,7 +256,9 @@ export default function App() {
   // The title bar's slots for App's controls (TitleBar mounts in the same commit).
   const [slots, setSlots] = useState<{ start: HTMLElement | null; end: HTMLElement | null }>({ start: null, end: null });
   // A child window (a job's edit page opened from the app) gets no app controls.
-  const isChildWindow = Boolean(window.opener);
+  // The Interviews page opens it with rel="noopener" (no window.opener), so a
+  // window that started on ?editJob= counts too.
+  const [isChildWindow] = useState(() => Boolean(window.opener) || new URLSearchParams(window.location.search).has('editJob'));
   const [selectedId, setSelectedId] = useState<any>(null);
   const [detailOpen, setDetailOpen] = useState(false);
   const [jobs, setJobs] = useState<any[]>([]);

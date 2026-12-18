@@ -190,7 +190,7 @@ function runWindow(headless: boolean) {
     // F11 toggles full screen even when the page is broken. preventDefault stops the default
     // menu's own F11 accelerator, so one press toggles exactly once.
     w.webContents.on("before-input-event", (e, input) => {
-      if (input.type === "keyDown" && input.key === "F11" && !input.control && !input.alt && !input.shift && !input.meta) {
+      if (input.type === "keyDown" && input.key === "F11" && !input.isAutoRepeat && !input.control && !input.alt && !input.shift && !input.meta) {
         e.preventDefault();
         w.setFullScreen(!w.isFullScreen());
       }
