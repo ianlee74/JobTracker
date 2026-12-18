@@ -1,6 +1,7 @@
 # Builds the Windows installer and publishes it as a GitHub release, which installed apps
 # update from (electron-updater reads latest.yml). Start it by pushing a tag vX.Y.Z that matches
 # package.json's version, or run it by hand with publish off to get the installer as an artifact.
+# A release needs a new version: bump package.json first, or installed apps see no update.
 # The installer is not code-signed, so Windows SmartScreen warns on first install.
 name: Release
 
@@ -38,6 +39,20 @@ jobs:
         run: |
           want="v$(node -p "require('./package.json').version")"
           if [ "$want" != "$GITHUB_REF_NAME" ]; then echo "Tag $GITHUB_REF_NAME but package.json says $want"; exit 1; fi
+      # A manual publish uses package.json's version, so without a version bump it would overwrite
+      # the release installed apps already have and they would see no update. Re-running a tag push
+      # is still the way to replace a release's files.
+      - name: No release yet for this version
+        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="v$(node -p "require('./package.json').version")"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "::error::Release $tag already exists. Bump the version in package.json, or re-run the $tag tag's Release run to replace its files."
+            exit 1
+          fi
       - run: npm run typecheck
       # The MCP tests spawn the built entry, so build first.
       - run: npx electron-vite build
