@@ -22,12 +22,13 @@ Feature. These improve existing UI that works; nothing is broken.
   status changes from `new` (stored lowercase) to `Interested`.
 - The split-view list rows (`job-item` → `job-side`) show status, date found and "Just added", but
   nothing about documents. Readiness can be worked out from `job.doc_kinds` against `DOC_KINDS`
-  (`resume`, `cover_letter`).
+  (`resume`, `cover_letter`). The detail tab only adds a dot when any document exists.
 
 ## Affected areas
 - `web/src/JobBrowser.jsx`: `Documents`, `Detail` tab state, list rows
 - `web/src/GenerateDialog.jsx`: the modal's wording and instructions field
-- `web/src/App.jsx`: `generateFor`/`setGenerateFor`, `handleGenerateOne`, GenerateDialog rendering
+- `web/src/App.jsx`: `generateFor`/`setGenerateFor`, `handleGenerateOne`, `handleUpdate`, how GenerateDialog is
+  rendered
 - `web/src/JobTable.jsx`: the table view's ✨ button also opens the modal; `DOC_KINDS`
 - `web/src/*.css`: styles for the inline form and the badge
 
@@ -49,6 +50,7 @@ Feature. These improve existing UI that works; nothing is broken.
   themselves in its row.
 - "All documents": **resume plus cover letter**, i.e. every kind in `DOC_KINDS`. If more kinds are
   added later, the badge follows `DOC_KINDS`.
-- Not asked, but needed: which statuses show the badge. **Only jobs not yet applied to or closed
+- Not asked in the intent, but needed (a spec default, not an owner answer; it narrows the
+  badge acceptance hint): which statuses show the badge. **Only jobs not yet applied to or closed
   (`new` and `Interested`).** The badge means "time to apply", so on Applied, Interviewing or
   closed jobs it would be noise on nearly every row.

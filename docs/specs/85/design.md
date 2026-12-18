@@ -21,7 +21,7 @@ out, tone, a project to foreground, what a recruiter told you. It shapes
 how the documents are written and is never pasted into them. Leave blank
 to use the standard instructions alone.
 
-[✨ Generate documents]   [Upload document]
+[Generate documents]   [Upload document]
 ```
 - The textarea uses the tab's note style (card background, 17px body font, 8px radius), full width.
 - The hint is muted, smaller text.
@@ -30,9 +30,10 @@ to use the standard instructions alone.
 ### Documents tab: states
 | State | Sub-heading | Textarea | Primary button |
 |---|---|---|---|
-| Nothing attached | **Generate a tailored resume and cover letter** | enabled | **✨ Generate documents** |
-| Resume only | **Generate the missing cover letter** | enabled | **✨ Generate cover letter** |
-| Cover letter only | **Generate the missing resume** | enabled | **✨ Generate resume** |
+| Nothing attached | **Generate a tailored resume and cover letter** | enabled | **Generate documents** |
+| Resume only | **Generate the missing cover letter** | enabled | **Generate cover letter** |
+| Cover letter only | **Generate the missing resume** | enabled | **Generate resume** |
+| Starting (resume re-sync, maybe a browser permission prompt) | as before | disabled, keeps the text | **Generating…** (disabled) |
 | Generating | as before it started | disabled, keeps the text | **Generating…** (disabled) |
 | Both attached | hidden | hidden | **Documents ready** (disabled) |
 | Generation failed | as before | enabled, keeps the text | as before; error banner at top of the page |
@@ -68,7 +69,7 @@ Unchanged: the ✨ button still opens the **Generate …** dialog; no Docs ready
 ## User docs
 `README.md`, document-generation section ("Generate from the ✨ button on any job row…"):
 - Generation can start from the job's **Documents** tab, which has the special-instructions box and
-  **✨ Generate** button inline; the table view's ✨ button opens a dialog for them.
+  the Generate button inline; the table view's ✨ button opens a dialog for them.
 - Changing a job from New to Interested opens its Documents tab.
 - The jobs list marks a New or Interested job **Docs ready** once it has both a resume and a cover
   letter.

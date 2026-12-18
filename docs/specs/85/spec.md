@@ -70,23 +70,28 @@ The modal's look and behaviour don't change.
 ### Documents tab (`Documents` in `JobBrowser.jsx`)
 Layout, top to bottom, inside the existing `.detail-section`:
 1. **Application documents** heading, the `DocLinks` list and the help line: unchanged.
-2. When at least one document kind is missing, a `<form className="generate-inline">`:
+2. When at least one document kind is missing, a `<form className="generate-inline"
+   id={'generate-' + job.id}>` holding **only** the sub-heading, textarea and hint:
    - A sub-heading: **Generate {generateWhat(missing)}**, e.g. "Generate a tailored resume and
      cover letter".
    - A labelled textarea (label `GENERATE_LABEL`, placeholder `GENERATE_PLACEHOLDER`, 5 rows), then
-     `GENERATE_HINT` as muted hint text.
-   - Local state `instructions` (`useState('')`).
-   - The form is disabled (textarea and button) while `actions.generatingIds.has(job.id)`. The
-     text stays visible while generating, so the user sees what they sent.
-3. `.document-actions` row:
-   - The primary button is the form's submit button (`form="…"` attribute or placed inside the
-     form; either works). Its labels stay as today: **Generating…** while busy; **Documents ready**
-     (disabled) when nothing is missing; otherwise **Generate documents**, **Generate resume** or
-     **Generate cover letter**. A leading ✨ is added to the three Generate labels to match the
-     modal's button.
-   - Submitting calls `actions.onGenerateNow(job, instructions.trim())`. Blank instructions
+     `GENERATE_HINT` in a `<span className="settings-hint">`.
+   - Local state `instructions` (`useState('')`) and `submitting` (`useState(false)`).
+   - `busy = submitting || actions.generatingIds.has(job.id)`. The textarea and the primary
+     button are disabled while `busy`. The text stays visible while generating, so the user sees
+     what they sent.
+3. `.document-actions` row, **outside** the form (buttons in this codebase mostly have no `type`,
+   so anything inside the form would submit it):
+   - The primary button has `type="submit"` and `form={'generate-' + job.id}`. Its labels stay
+     exactly as today: **Generating…** while busy; **Documents ready** (disabled) when nothing is
+     missing; otherwise **Generate documents**, **Generate resume** or **Generate cover letter**.
+   - Submitting (`onSubmit` with `preventDefault`) does nothing if `busy`; otherwise it sets
+     `submitting`, calls `actions.onGenerateNow(job, instructions.trim())` and clears `submitting`
+     when that promise settles (`finally`). This closes the gap before `generatingIds` is set:
+     `handleGenerateOne` first awaits `refreshResume()`, which can wait on a browser file-permission
+     prompt, and a second click there would start a second paid generation. Blank instructions
      generate with the standard instructions, as the modal does today.
-   - **Upload document** button: unchanged.
+   - **Upload document** button: unchanged, and outside the form.
 4. When nothing is missing, the form (sub-heading, textarea, hint) isn't shown; only the disabled
    **Documents ready** button and **Upload document** remain, as today.
 5. Pressing Enter in the textarea adds a new line; it doesn't submit.
@@ -138,7 +143,7 @@ fails, `App` shows the error banner as today and the instructions stay in the te
 
 ## Edge cases
 - **Job has one document:** form heading says "Generate the missing cover letter" (or resume); the
-  button says "✨ Generate cover letter". No badge.
+  button says "Generate cover letter". No badge.
 - **Generation running:** form disabled, button "Generating…", tab label "Documents …" (unchanged),
   no badge even if a stale `doc_kinds` lists both.
 - **Generation started from the table, then the user switches to split view:** same as above;
@@ -146,8 +151,11 @@ fails, `App` shows the error banner as today and the instructions stay in the te
 - **Status changed while the job is filtered by status New:** `holdJob` keeps the row while the
   picker has focus; the tab switches to Documents; when the picker loses focus the job may leave
   the list and the detail moves to another job. That's existing behaviour, not made worse.
-- **Arrow keys in the status picker:** from `new`, Down saves `Interested` first, so the tab
-  switches, then later statuses save without switching back. Accepted: the user can click Overview.
+- **Arrow keys / quick re-pick in the status picker:** from `new`, Down saves `Interested` first,
+  and the switch fires when that save returns, even if the user has already moved on to another
+  status. Accepted (low impact; the user can click Overview) rather than adding a guard.
+- **Double-click Generate, or a click while the resume-permission prompt is open:** the
+  `submitting` flag makes the second click a no-op; one request is sent.
 - **Changing jobs:** `Detail` is keyed by job id, so tab and `Documents` state reset per job, as
   today.
 - **Job with docs and status Applied (or closed):** no badge.
@@ -162,16 +170,19 @@ Automated (`scripts/test-docs.mjs`, added to the `npm test` script):
   with an extra unknown kind.
 - `DOC_KINDS` deep-equals `['resume', 'cover_letter']`; `READY_BADGE_STATUSES` deep-equals
   `['new', 'Interested']`.
-- `npm run build` succeeds.
+
+Build: `npm run build` succeeds.
 
 Manual (browser), the repo has no UI test harness:
 1. Job with no documents → Documents tab shows the heading, textarea, hint and
-   "✨ Generate documents". No modal opens on click; the button turns to "Generating…", the form
+   "Generate documents". No modal opens on click; the button turns to "Generating…", the form
    disables, and after it finishes the form is gone and the button reads "Documents ready".
 2. Same with blank instructions → generates, exactly as a blank modal submit does today (the
    request sends `instructions: ''`).
 3. Job with only a resume → heading "Generate the missing cover letter", button
-   "✨ Generate cover letter".
+   "Generate cover letter". Double-click the button → the network tab shows one
+   `POST /api/jobs/:id/generate`. Use **Upload document** → it uploads and does not start a
+   generation.
 4. Force an error (e.g. no standard resume configured) → error banner; text still in the textarea.
 5. Table view ✨ → the modal still opens and works; Escape and Cancel close it.
 6. Job in New on Overview → pick Interested → Documents tab opens. Pick New → Applied → tab
@@ -184,7 +195,8 @@ Manual (browser), the repo has no UI test harness:
 ## Risks
 - **Two generate paths now differ in UI** (inline in the tab, modal in the table). Shared wording
   exports keep the text in step; the table path is untouched, so it can't regress.
-- **Badge status rule is a judgment call** (only `new`/`Interested`). If the owner wants it on every
+- **Badge status rule is a spec default, not the owner's** (only `new`/`Interested`; it narrows
+  the acceptance hint). If the owner wants it on every
   job with both documents, drop the status check; it's one condition.
 - **Tab switch on arrow-key browsing** of the status picker can land on Documents unexpectedly.
   Low impact.
