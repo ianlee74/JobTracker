@@ -1,0 +1,257 @@
+import CompanyMark from './CompanyMark';
+import React, { useEffect, useRef, useState } from 'react';
+import JobTable, {
+  AppliedDetails, DOC_KINDS, DocLinks, NoteInput, ReadOnlyNote, ReferredBy,
+  RejectionReason, StatusPicker, UploadDocButton,
+} from './JobTable';
+import {
+  APPLIED_STATUSES, LEVELS, READY_BADGE_STATUSES, STALE_APPLIED_DAYS, STATUS_COLORS, addedTitle, docKindsOf, docsReady,
+  formatSalaryRange, formatShortDate, formatWhen, isRecentlyAdded, jobHref,
+} from './constants';
+import { GENERATE_HINT, GENERATE_LABEL, GENERATE_PLACEHOLDER, generateWhat } from './GenerateDialog';
+import { fetchJobInterviews } from './api';
+import Icon from './Icon';
+
+
+const sortFields = {
+  date_found: 'Found', id: 'Job #', title: 'Title', company: 'Company',
+  category: 'Category', level: 'Level', salary: 'Salary', status: 'Status',
+};
+
+// The special-instructions box and Generate button sit inline here (the
+// table view's ✨ asks through GenerateDialog instead). The buttons stay
+// outside the form, linked by its id, so Upload can't submit it.
+function Documents({ job, actions }: any) {
+  const [instructions, setInstructions] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const kinds = docKindsOf(job);
+  const missing = DOC_KINDS.filter(kind => !kinds.includes(kind));
+  // `submitting` covers the gap before generatingIds is set (the resume
+  // re-sync can wait on a browser permission prompt), so a second click
+  // can't start a second generation.
+  const busy = submitting || actions.generatingIds.has(job.id);
+  const formId = 'generate-' + job.id;
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (busy) return;
+    setSubmitting(true);
+    try {
+      await actions.onGenerateNow(job, instructions.trim());
+    } finally {
+      setSubmitting(false);
+    }
+  };
+  return <section className="detail-section">
+    <h3>Application documents</h3>
+    <DocLinks job={job} onUpload={actions.onUploadDocument} onDelete={actions.onDeleteDocuments} />
+    <p>{kinds.length ? 'Select a document to download, replace or delete it.' : 'No resume or cover letter attached.'}</p>
+    {missing.length > 0 && <form className="generate-inline" id={formId} onSubmit={handleSubmit}>
+      <h4>Generate {generateWhat(missing)}</h4>
+      <label>
+        {GENERATE_LABEL}
+        <textarea value={instructions} onChange={e => setInstructions(e.target.value)}
+          placeholder={GENERATE_PLACEHOLDER} rows={5} disabled={busy} />
+      </label>
+      <span className="settings-hint">{GENERATE_HINT}</span>
+    </form>}
+    <div className="document-actions">
+      <button type="submit" form={formId} className="primary-btn" disabled={busy || !missing.length}>
+        {busy ? 'Generating…' : !missing.length ? 'Documents ready' : missing.length === 2
+          ? 'Generate documents' : missing[0] === 'resume' ? 'Generate resume' : 'Generate cover letter'}
+      </button>
+      <UploadDocButton label="Upload document" job={job} docKinds={kinds} disabled={busy} onUpload={actions.onUploadDocument} />
+    </div>
+  </section>;
+}
+
+function Interviews({ job, onOpen }: any) {
+  const [items, setItems] = useState<any>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let current = true;
+    fetchJobInterviews(job.id).then(data => {
+      if (current) setItems(data.interviews);
+    }).catch(err => { if (current) setError(err.message); });
+    return () => { current = false; };
+  }, [job.id]);
+  return <section className="detail-section">
+    {error && <p role="alert">{error}</p>}
+    {!items && !error && <p>Loading interviews…</p>}
+    {items?.length === 0 && <p>No interviews recorded.</p>}
+    {items?.map(item => <p key={item.id}><b>{item.type}</b> · {formatWhen(item.scheduled_at) || 'Unscheduled'}</p>)}
+    <button className="primary-btn" onClick={() => onOpen(job)}>Manage interviews</button>
+  </section>;
+}
+
+function Overview({ job, actions }: any) {
+  const { isAdmin, onUpdate, onPromptDone, promptIds, knownSkills, companyReferrals } = actions;
+  const days = Math.floor((Date.now() - Date.parse(job.status_changed_at)) / 86400000);
+  const applied = APPLIED_STATUSES.includes(job.status) || job.proposed_salary != null || job.application_notes;
+  return <>
+    {job.status === 'Not Moving Forward' && <section className="detail-section">
+      <h3>Reason</h3>
+      <RejectionReason job={job} knownSkills={knownSkills} onUpdate={onUpdate} onDone={onPromptDone} />
+    </section>}
+    {job.status === 'Applied' && days >= STALE_APPLIED_DAYS &&
+      <button className="stale-applied" onClick={() => onUpdate(job.id, { status: 'No Response' })}>
+        No reply in {days} days · Mark No Response
+      </button>}
+    <div className="overview-line">
+      <Icon name="user" />
+      <div><h3>Referred by</h3>
+        <ReferredBy job={job} referrals={companyReferrals.get(job.company) || []} onUpdate={onUpdate} />
+      </div>
+    </div>
+    {applied && <div className="overview-line">
+      <Icon name="note" />
+      <div><h3>Application details</h3>
+        <AppliedDetails job={job} prompt={promptIds.has(job.id) && job.status === 'Applied'} onUpdate={onUpdate} onDone={onPromptDone} />
+      </div>
+    </div>}
+    {job.fit && <div className="overview-line"><Icon name="star" /><div><h3>Fit</h3><p>{job.fit}</p></div></div>}
+    {['note', 'user_note'].map(field => {
+      const adminNote = field === 'note';
+      const label = adminNote ? (isAdmin ? 'Notes' : 'Admin notes') : (isAdmin ? 'Candidate notes' : 'My notes');
+      return <section className="detail-section" key={field}>
+        <h3><Icon name={adminNote ? 'note' : 'user'} />{label}
+          {(!adminNote || isAdmin) && <button className="icon-btn" aria-label={'Edit ' + label}
+            onClick={e => e.currentTarget.closest('section')?.querySelector('textarea')?.focus()}><Icon name="edit" size={18} /></button>}
+        </h3>
+        {adminNote && !isAdmin ? <ReadOnlyNote text={job.note} /> :
+          <NoteInput job={job} field={field} placeholder={adminNote ? 'Add a note…' : 'Add a candidate note…'} onUpdate={onUpdate} />}
+      </section>;
+    })}
+  </>;
+}
+
+function Detail({ job, actions }: any) {
+  const [tab, setTab] = useState('Overview');
+  const { isAdmin, onUpdate, onDelete, onEdit, onFavorite, favoriteCompanies, flaggedCompanies } = actions;
+  const favorite = favoriteCompanies.has(job.company);
+  const salary = formatSalaryRange(job) || job.salary || 'Not listed';
+  const posting = job.url && jobHref(job.url);
+  const prompt = actions.promptIds.has(job.id);
+  useEffect(() => { if (prompt) setTab('Overview'); }, [prompt, job.status]);
+  // New → Interested opens the Documents tab once the change saves, so the
+  // candidate can start generating straight away.
+  const onStatusUpdate = (id, fields) => {
+    const toDocuments = job.status === 'new' && fields.status === 'Interested';
+    const saved = onUpdate(id, fields);
+    if (toDocuments) saved.then(result => { if (result) setTab('Documents'); });
+    return saved;
+  };
+
+  return <article className="job-detail" aria-label="Job details">
+    <button className="list-back clear-btn" onClick={actions.onBack}><Icon name="back" />Back to jobs</button>
+    <div className="detail-head">
+      <div className="company-heading">
+        <CompanyMark name={job.company} logo={actions.logos.get(job.company)} />
+        <button title="Open company" onClick={() => actions.onOpenCompany(job.company)}>{job.company}</button>
+        {posting && <a className="icon-btn" href={posting} target="_blank" rel="noopener noreferrer" title="Open job posting"><Icon name="link" /></a>}
+        <button className="icon-btn favorite" title="Favorite company" aria-pressed={favorite} onClick={() => onFavorite(job.company)}><Icon name="star" /></button>
+      </div>
+      <div className="job-actions">
+        <StatusPicker job={job} onUpdate={onStatusUpdate}onStatusFocus={id => { actions.onSelect(id); actions.onStatusFocus(id); }} onStatusBlur={actions.onStatusBlur} />
+        {isAdmin && <button className="icon-btn" title="Edit job" onClick={() => onEdit(job)}><Icon name="edit" /></button>}
+        <details onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false; }}
+          onKeyDown={e => { if (e.key === 'Escape') e.currentTarget.open = false; }}>
+          <summary className="icon-btn" aria-label="More job actions"><Icon name="more" /></summary>
+          <div className="job-menu">
+            <span>Job #{job.id}</span>
+            {posting && <a href={posting} target="_blank" rel="noopener noreferrer">Open posting</a>}
+            {isAdmin && <button onClick={() => {
+              if (window.confirm('Delete "' + job.title + '" at ' + job.company + '?')) onDelete(job.id);
+            }}>Delete job</button>}
+          </div>
+        </details>
+      </div>
+    </div>
+    {flaggedCompanies.has(job.company) && <p className="ni-notice">Company marked Not Interested</p>}
+    <h2>{posting ? <a href={posting} target="_blank" rel="noopener noreferrer">{job.title}</a> : job.title}</h2>
+    <dl className="facts">
+      <div><Icon name="Jobs" /><dt>Salary</dt><dd title={job.salary}>{salary}{job.salary_confidence === 'flag' && <small> (estimated)</small>}</dd></div>
+      <div><Icon name="layers" /><dt>Level</dt><dd>
+        {isAdmin ? <select aria-label="Level" value={job.level || ''} onChange={e => onUpdate(job.id, { level: e.target.value })}>
+          {!LEVELS.includes(job.level) && <option value={job.level || ''}>{job.level || '—'}</option>}
+          {LEVELS.map(level => <option key={level}>{level}</option>)}
+        </select> : job.level || '—'}
+      </dd></div>
+      <div><Icon name="tag" /><dt>Category</dt><dd>{job.category || '—'}</dd></div>
+      <div><Icon name="Interviewing" /><dt>Found</dt><dd title={job.date_found}>{formatWhen(job.date_found) || job.date_found}</dd></div>
+    </dl>
+    {posting && <a className="posting-cta" href={posting} target="_blank" rel="noopener noreferrer"
+      title="Open the original job posting to read the full description or apply">
+      <Icon name="link" />View job posting &amp; apply ↗</a>}
+    <div className="detail-tabs">
+      {['Overview', 'Documents', 'Interviews'].map(name => <button key={name} aria-pressed={name === tab} onClick={() => setTab(name)}>
+        {name}{name === 'Documents' && (actions.generatingIds.has(job.id) ? ' …' : job.doc_kinds ? ' •' : '')}
+        {name === 'Interviews' && job.interview_count > 0 ? ' (' + job.interview_count + ')' : ''}
+      </button>)}
+    </div>
+    {tab === 'Overview' && <Overview job={job} actions={actions} />}
+    {tab === 'Documents' && <Documents job={job} actions={actions} />}
+    {tab === 'Interviews' && <Interviews job={job} onOpen={actions.onOpenInterviews} />}
+  </article>;
+}
+
+export default function JobBrowser(props) {
+  const { jobs, sort, onSort, selectedId, detailOpen, onSelect, filters, total, digest, loading } = props;
+  const [table, setTable] = useState(false);
+  const current = jobs.find(job => job.id === selectedId) || jobs[0];
+  // Read once per render; the 30s auto-refresh re-renders, so a "Just added"
+  // badge clears within ~30s of its job turning 24 hours old.
+  const now = Date.now();
+  const list = useRef<any>(null);
+  useEffect(() => {
+    const selected = list.current?.querySelector('[aria-current=true]');
+    selected?.scrollIntoView({ block: 'nearest' });
+  }, [current?.id, table, sort, detailOpen]);
+  const toolbar = <div className="jobs-toolbar">
+    <div className="jobs-heading">
+      <h1>Jobs</h1>
+      <button className="add-job-btn" onClick={props.onAdd}><Icon name="plus" />Add job</button>
+    </div>
+    {filters}
+    <div className="results-bar">
+      <span>{loading ? 'Loading…' : 'Showing ' + jobs.length + ' of ' + total}</span>
+      <button className="icon-btn" title={table ? 'Split view' : 'Table view'} onClick={() => setTable(!table)}>
+        <Icon name={table ? 'layers' : 'table'} size={18} />
+      </button>
+      <div className="job-sort">
+        <button title="Reverse sort order" onClick={() => onSort(sort.key)}>{sort.dir === 'asc' ? '↑' : '↓'}</button>
+        <select value={sort.key} aria-label="Sort jobs by" onChange={e => onSort(e.target.value)}>
+          {Object.entries(sortFields).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select>
+      </div>
+    </div>
+  </div>;
+
+  if (table) return <div className="table-view">{toolbar}{digest}<JobTable {...props} /></div>;
+  return <div className={'split' + (detailOpen && current ? ' show-detail' : '')}>
+    <div className="job-list">
+      {toolbar}
+      <div className="results" ref={list} aria-label="Jobs">
+        {!loading && !current && <p>{total ? 'No jobs match these filters.' : 'Add a job to get started.'}</p>}
+        {jobs.map(job => {
+          const salary = formatSalaryRange(job) || job.salary;
+          return <button key={job.id} className="job-item" aria-current={job.id === current.id}
+            title={'#' + job.id + ' · ' + job.title + ' · ' + job.company} onClick={() => onSelect(job.id)}>
+            <CompanyMark name={job.company} logo={props.logos.get(job.company)} />
+            <span className="job-copy"><strong>{job.title}</strong>
+              <span>{props.favoriteCompanies.has(job.company) && '★ '}{job.company}{salary && ' · ' + salary}</span>
+            </span>
+            <span className="job-side">
+              <span className="job-stage"><i style={{ background: STATUS_COLORS[job.status] }} />{job.status === 'new' ? 'New' : job.status}</span>
+              {job.date_found && <time className="job-found" dateTime={job.date_found} title={'Found ' + job.date_found}>{formatShortDate(job.date_found)}</time>}
+              {isRecentlyAdded(job, now) && <span className="just-added" title={addedTitle(job)}>Just added</span>}
+              {docsReady(job) && READY_BADGE_STATUSES.includes(job.status) && !props.generatingIds.has(job.id) &&
+                <span className="docs-ready" title="Resume and cover letter ready — time to apply">✓ Docs ready</span>}
+            </span>
+          </button>;
+        })}
+      </div>
+      {digest}
+    </div>
+    {current && <Detail key={current.id} job={current} actions={props} />}
+  </div>;
+}

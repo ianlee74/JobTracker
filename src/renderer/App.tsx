@@ -1,0 +1,1092 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { fetchJobs, fetchStats, fetchCompanies, fetchMissingSkills, fetchPeople, fetchAiStatus, fetchContacts, fetchJob, addPerson, addJob, updateJob, deleteJob, addCompany, updateCompany, addContact, updateContact, deleteContact, generateDocuments, uploadJobDocument, deleteJobDocuments } from './api';
+import { apiUrl, onDbChanged } from './desktop';
+import { STATUSES, HIDDEN_STATUSES, STATUS_COLORS, LEVELS, REJECTION_REASONS, CUSTOM_REASONS_LIST_ID, parseSkills, parseNames } from './constants';
+import JobBrowser from './JobBrowser';
+import Icon from './Icon';
+import AddJobPage, { JobForm } from './AddJobForm';
+import CompanyPage from './CompanyPage';
+import CompaniesPage from './CompaniesPage';
+import ContactsPage from './ContactsPage';
+import InterviewsPage from './InterviewsPage';
+import SettingsPage from './SettingsPage';
+import GenerateDialog from './GenerateDialog';
+
+const todayStr = () => new Date().toISOString().slice(0, 10);
+
+function daysAgoStr(days) {
+  const d = new Date();
+  d.setDate(d.getDate() - days);
+  return d.toISOString().slice(0, 10);
+}
+
+// Numeric value for sorting: the parsed range when the server extracted one,
+// else a best-effort scrape of strings like "$275,000 - $375,000".
+function salaryValue(job) {
+  if (job.salary_max != null || job.salary_min != null) return job.salary_max ?? job.salary_min;
+  const nums = (job.salary || '').match(/\$[\d,]+/g);
+  if (!nums) return -1;
+  return Math.max(...nums.map(n => Number(n.replace(/[$,]/g, ''))));
+}
+
+const COMPARATORS = {
+  id: (a, b) => a.id - b.id,
+  date_found: (a, b) => a.date_found.localeCompare(b.date_found),
+  title: (a, b) => a.title.localeCompare(b.title),
+  company: (a, b) => a.company.localeCompare(b.company),
+  category: (a, b) => (a.category || '').localeCompare(b.category || ''),
+  salary: (a, b) => salaryValue(a) - salaryValue(b),
+  status: (a, b) => STATUSES.indexOf(a.status) - STATUSES.indexOf(b.status),
+  level: (a, b) => {
+    const ia = LEVELS.indexOf(a.level);
+    const ib = LEVELS.indexOf(b.level);
+    // Known levels in ladder order; unknown custom values after, alphabetically.
+    if (ia === -1 && ib === -1) return (a.level || '').localeCompare(b.level || '');
+    if (ia === -1) return 1;
+    if (ib === -1) return -1;
+    return ia - ib;
+  }
+};
+
+const MAIN_STAGES = ['new', 'Interested', 'Applied', 'Interviewing', 'Offer'];
+
+const FILTERS_STORAGE_KEY = 'jobtracker.viewFilters';
+const PERSON_STORAGE_KEY = 'jobtracker.person';
+
+const DEFAULT_FILTERS = {
+  statusFilters: [],
+  levelFilter: '',
+  textFilter: '',
+  dateFilter: 'any',
+  customDate: null, // null = today at load time
+  showNotInterested: false,
+  sort: { key: 'date_found', dir: 'desc' }
+};
+
+// Saved view state from a previous session, sanitized against stale or
+// hand-edited values so a bad localStorage entry can't break the UI.
+function loadSavedFilters() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(FILTERS_STORAGE_KEY) || '{}');
+    return {
+      statusFilters: Array.isArray(saved.statusFilters)
+        ? saved.statusFilters.filter(s => STATUSES.includes(s))
+        : [],
+      levelFilter: typeof saved.levelFilter === 'string' ? saved.levelFilter : '',
+      textFilter: typeof saved.textFilter === 'string' ? saved.textFilter : '',
+      dateFilter: ['any', 'today', '7d', '30d', 'day'].includes(saved.dateFilter) ? saved.dateFilter : 'any',
+      customDate: /^\d{4}-\d{2}-\d{2}$/.test(saved.customDate || '') ? saved.customDate : null,
+      showNotInterested: saved.showNotInterested === true,
+      sort: COMPARATORS[saved.sort?.key]
+        ? { key: saved.sort.key, dir: saved.sort.dir === 'asc' ? 'asc' : 'desc' }
+        : DEFAULT_FILTERS.sort
+    };
+  } catch {
+    return DEFAULT_FILTERS;
+  }
+}
+
+const DATE_FILTER_LABELS = {
+  today: 'Found today',
+  '7d': 'Found in last 7 days',
+  '30d': 'Found in last 30 days'
+};
+
+// Removable tag for one active filter, shown in the bar next to the Filters button.
+function FilterChip({ onRemove, title, children }: any) {
+  return (
+    <button type="button" className="filter-chip" onClick={onRemove} title={title || 'Remove this filter'}>
+      {children}
+      <span className="chip-x">×</span>
+    </button>
+  );
+}
+
+// Flyout panel holding every filter control; the bar itself only shows chips.
+function FilterFlyout({
+  statusFilters, onToggleStatus,
+  levelFilter, setLevelFilter, levelOptions,
+  dateFilter, setDateFilter, customDate, setCustomDate,
+  showNotInterested, setShowNotInterested,
+  activeCount
+}: any) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<any>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e) => {
+      if (!wrapRef.current?.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [open]);
+
+  return (
+    <div className="filter-flyout" ref={wrapRef}>
+      <button
+        type="button"
+        className={`multi-select-btn ${activeCount ? 'has-selection' : ''}`}
+        aria-expanded={open} onClick={() => setOpen(o => !o)}
+      >
+        <Icon name="filter" /> Filter{activeCount ? " (" + activeCount + ")" : ""}
+      </button>
+      {open && (
+        <div className="filter-panel">
+          <div className="filter-section">
+            <div className="filter-section-title">Status</div>
+            <div className="filter-status-grid">
+              {STATUSES.map(s => (
+                <label key={s} className="multi-select-option">
+                  <input
+                    type="checkbox"
+                    checked={statusFilters.includes(s)}
+                    onChange={() => onToggleStatus(s)}
+                  />
+                  <span className="multi-select-dot" style={{ background: STATUS_COLORS[s] }} />
+                  {s}
+                </label>
+              ))}
+            </div>
+          </div>
+          <div className="filter-section">
+            <div className="filter-section-title">Level</div>
+            <select value={levelFilter} onChange={e => setLevelFilter(e.target.value)}>
+              <option value="">All levels</option>
+              {levelOptions.map(l => <option key={l} value={l}>{l}</option>)}
+            </select>
+          </div>
+          <div className="filter-section">
+            <div className="filter-section-title">Date found</div>
+            <select value={dateFilter} onChange={e => setDateFilter(e.target.value)}>
+              <option value="any">Any time</option>
+              <option value="today">Today</option>
+              <option value="7d">Last 7 days</option>
+              <option value="30d">Last 30 days</option>
+              <option value="day">On day…</option>
+            </select>
+            {dateFilter === 'day' && (
+              <input type="date" value={customDate} onChange={e => setCustomDate(e.target.value)} />
+            )}
+          </div>
+          <label className="checkbox-label toggle-label" title="Include jobs from companies marked Not Interested">
+            <input
+              type="checkbox"
+              checked={showNotInterested}
+              onChange={e => setShowNotInterested(e.target.checked)}
+            />
+            Show companies not interested in.
+          </label>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Small modal for adding a candidate to track jobs for; their resume and
+// documents folder are configured afterwards in Settings.
+function AddPersonForm({ onSubmit, onClose }: any) {
+  const [name, setName] = useState('');
+  const [error, setError] = useState<any>(null);
+  const [saving, setSaving] = useState(false);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await onSubmit(name.trim());
+    } catch (err) {
+      setError(err.message);
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      className="modal-backdrop"
+      onClick={e => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <form className="add-job-form person-form" onSubmit={handleSubmit}>
+        <div className="form-title">Add person</div>
+        {error && <div className="error-banner">{error}</div>}
+        <div className="form-grid">
+          <label className="span-2">
+            Name
+            <input
+              autoFocus
+              value={name}
+              onChange={e => setName(e.target.value)}
+              placeholder="Who to track jobs for"
+            />
+            <span className="settings-hint">
+              Each person has their own job list, standard resume, and documents folder (set in Settings ⚙ once they're selected).
+            </span>
+          </label>
+        </div>
+        <div className="form-actions">
+          <button type="submit" className="primary-btn" disabled={saving || !name.trim()}>
+            {saving ? 'Adding…' : 'Add person'}
+          </button>
+          <button type="button" className="clear-btn" onClick={onClose}>Cancel</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+export default function App() {
+  // One local user, who can do everything (hosted mode's roles are gone).
+  const isAdmin = true;
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [selectedId, setSelectedId] = useState<any>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [jobs, setJobs] = useState<any[]>([]);
+  const [stats, setStats] = useState<any>(null);
+  const [companies, setCompanies] = useState<any[]>([]);
+  // Everyone the candidate deals with (recruiters, interviewers); shared
+  // across people like companies are.
+  const [contacts, setContacts] = useState<any[]>([]);
+  const [people, setPeople] = useState<any[]>([]);
+  // The selected candidate; everything below (jobs, stages, settings) is scoped
+  // to them. null until the people list first loads.
+  const [personId, setPersonId] = useState(() => {
+    const saved = Number(localStorage.getItem(PERSON_STORAGE_KEY));
+    return Number.isInteger(saved) && saved > 0 ? saved : null;
+  });
+  const [addPersonOpen, setAddPersonOpen] = useState(false);
+  // The main view: the job list, the companies list, the contacts list, or
+  // the Settings page (admins only). A company page opens on top of any of
+  // the lists and goes back to it.
+  const [view, setView] = useState('jobs'); // jobs | companies | contacts | settings
+  // Whether the Settings page holds unsaved edits; leaving it then asks first.
+  const [settingsDirty, setSettingsDirty] = useState(false);
+  const [activeCompany, setActiveCompany] = useState<any>(null);
+  // The "Add a job" page replaces the job list until the job is added or cancelled.
+  const [addingJob, setAddingJob] = useState(false);
+  // The Interviews page for one job (🎤 on its row) replaces the job list
+  // until Back; a company page can open on top of it.
+  const [interviewJobId, setInterviewJobId] = useState<any>(null);
+  // /?editJob=<id> opens the app straight on that job's edit form (the ✎ on
+  // the Interviews page opens it in a new tab so the interview isn't
+  // disturbed). The job is fetched directly so the tab shows it whichever
+  // person is selected; saving or cancelling closes a tab we were opened
+  // into, else drops back to the job list.
+  const [editJobPage, setEditJobPage] = useState<any>(null);
+  // Whether the server has Anthropic credentials (shows the Claude-backed
+  // actions in the job form).
+  const [aiReady, setAiReady] = useState(false);
+  const [savedFilters] = useState(loadSavedFilters);
+  const [showNotInterested, setShowNotInterested] = useState(savedFilters.showNotInterested);
+  const [statusFilters, setStatusFilters] = useState(savedFilters.statusFilters); // empty = all statuses
+  const [levelFilter, setLevelFilter] = useState(savedFilters.levelFilter);
+  const [textFilter, setTextFilter] = useState(savedFilters.textFilter);
+  const [dateFilter, setDateFilter] = useState(savedFilters.dateFilter); // any | today | 7d | 30d | day
+  const [customDate, setCustomDate] = useState(savedFilters.customDate ?? todayStr());
+  const [sort, setSort] = useState(savedFilters.sort);
+  const [error, setError] = useState<any>(null);
+  const [savedFlash, setSavedFlash] = useState(false);
+  const [editingJob, setEditingJob] = useState<any>(null);
+  const [generatingIds, setGeneratingIds] = useState(new Set<any>()); // jobs with a generation in flight
+  const [generateFor, setGenerateFor] = useState<any>(null); // job whose special-instructions dialog is open
+  // Jobs whose status was just changed here and whose follow-up prompt is
+  // still open: "Not Moving Forward" until a rejection reason has been chosen
+  // (and the custom text entered when "Other" is picked); "Applied" until the
+  // application-details prompt is dismissed. They stay visible even when the
+  // status filter would hide them.
+  const [pinnedIds, setPinnedIds] = useState(new Set<any>());
+  // Jobs whose status drop-down has focus. Arrow keys and type-ahead on a
+  // closed <select> save every status they pass through, so the row is held
+  // on screen until the drop-down loses focus — otherwise an in-between
+  // status the filter hides would pull the row away mid-choice.
+  const [heldIds, setHeldIds] = useState(new Set<any>());
+  // Per-job chain of in-flight updates, so rapid status changes reach the
+  // server (and come back) in the order they were made.
+  const updateQueues = useRef(new Map());
+  // Every skill ever recorded as missing, for the "Not Qualified" suggestions.
+  const [knownSkills, setKnownSkills] = useState<any[]>([]);
+
+  const refresh = useCallback(async () => {
+    try {
+      const peopleData = await fetchPeople();
+      setPeople(peopleData);
+      // Keep the selection valid: fall back to the first person when the saved
+      // selection is gone (or this is the first load).
+      let pid = personId;
+      if (!peopleData.some(p => p.id === pid)) {
+        pid = peopleData[0]?.id ?? null;
+        setPersonId(pid);
+      }
+      const [jobsData, statsData, companiesData, skillsData, contactsData] = await Promise.all([fetchJobs(pid), fetchStats(pid), fetchCompanies(pid), fetchMissingSkills(), fetchContacts()]);
+      setJobs(jobsData);
+      setStats(statsData);
+      setCompanies(companiesData);
+      setKnownSkills(skillsData);
+      setContacts(contactsData);
+      setError(null);
+    } catch (err) {
+      setError(err.message);
+    }
+  }, [personId]);
+
+  useEffect(() => {
+    refresh();
+    // Main tells every page when the database changes: an edit here, or another process
+    // (the MCP server, a scheduled search). A slow poll is the fallback.
+    let timer: any = null;
+    const off = onDbChanged(() => {
+      clearTimeout(timer);
+      timer = setTimeout(refresh, 250);
+    });
+    const interval = setInterval(refresh, 120_000);
+    return () => { off(); clearTimeout(timer); clearInterval(interval); };
+  }, [refresh]);
+
+  useEffect(() => {
+    fetchAiStatus().then(s => setAiReady(Boolean(s.api_credentials_found))).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const id = Number(new URLSearchParams(window.location.search).get('editJob'));
+    if (!Number.isInteger(id) || id <= 0) return;
+    fetchJob(id).then(job => {
+      setPersonId(job.person_id);
+      setEditJobPage(job);
+    }).catch(err => setError(`Couldn't open job ${id} for editing: ${err.message}`));
+  }, []);
+
+  const closeEditJobPage = () => {
+    if (window.opener) {
+      window.close();
+      return; // (falls through only if the browser refused to close the tab)
+    }
+    window.history.replaceState(null, '', window.location.pathname);
+    setEditJobPage(null);
+  };
+
+  useEffect(() => {
+    try {
+      if (personId != null) localStorage.setItem(PERSON_STORAGE_KEY, String(personId));
+    } catch { /* storage blocked — the selection just won't persist */ }
+  }, [personId]);
+
+  // Persist the view (filters + sort) so it survives refreshes and restarts.
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        FILTERS_STORAGE_KEY,
+        JSON.stringify({ statusFilters, levelFilter, textFilter, dateFilter, customDate, showNotInterested, sort })
+      );
+    } catch { /* storage full or blocked — the view just won't persist */ }
+  }, [statusFilters, levelFilter, textFilter, dateFilter, customDate, showNotInterested, sort]);
+
+  // Suggestions for the missing-skills prompt: the server's list plus anything
+  // entered since the last refresh (inline edits only update the local job).
+  const skillOptions = useMemo(() => {
+    const local = jobs.map(j => j.missing_skills || '').filter(Boolean).join(',');
+    return parseSkills([...knownSkills, local].join(','))
+      .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+  }, [knownSkills, jobs]);
+
+  // Free-text "Other" reasons already used, most used first, for the
+  // reason box's suggestions.
+  const customReasons = useMemo(() => {
+    const counts = new Map();
+    for (const j of jobs) {
+      const r = (j.rejection_reason || '').trim();
+      if (j.status === 'Not Moving Forward' && r && !REJECTION_REASONS.includes(r)) counts.set(r, (counts.get(r) || 0) + 1);
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([r]) => r);
+  }, [jobs]);
+
+  const flashSaved = () => {
+    setSavedFlash(true);
+    setTimeout(() => setSavedFlash(false), 1200);
+  };
+
+  const handleAdd = async (job) => {
+    const result = await addJob({ ...job, person_id: personId });
+    if (result.added === 0) {
+      throw new Error('That posting URL is already tracked.');
+    }
+    await refresh();
+    flashSaved();
+  };
+
+  const handleAddPerson = async (name) => {
+    const person = await addPerson(name);
+    setAddPersonOpen(false);
+    setPersonId(person.id); // triggers a refresh scoped to the new person
+    flashSaved();
+  };
+
+  const handleSelectPerson = (value) => {
+    if (value === '__add__') setAddPersonOpen(true);
+    else {
+      // The select is controlled by personId, so a cancelled leave keeps it
+      // on the current person.
+      if (!confirmLeaveSettings()) return;
+      setSelectedId(null);
+      setDetailOpen(false);
+      setPersonId(Number(value));
+    }
+  };
+
+  const handleUpdate = async (id, fields) => {
+    // Pin (or unpin) right away rather than after the save, so a row whose
+    // drop-down loses focus mid-save isn't dropped before its prompt shows.
+    if (fields.status === 'Not Moving Forward' || fields.status === 'Applied') {
+      setPinnedIds(prev => new Set(prev).add(id));
+    } else if (fields.status) {
+      unpinJob(id);
+    }
+    try {
+      const queued = (updateQueues.current.get(id) || Promise.resolve())
+        .catch(() => {})
+        .then(() => updateJob(id, fields));
+      updateQueues.current.set(id, queued);
+      const updated = await queued;
+      if (updateQueues.current.get(id) === queued) updateQueues.current.delete(id);
+      setJobs(prev => prev.map(j => (j.id === id ? updated : j)));
+      setStats(await fetchStats(personId));
+      // A new Referred-by name lands on the company's referrals list server-side.
+      if ('referred_by' in fields) setCompanies(await fetchCompanies(personId));
+      flashSaved();
+      return updated;
+    } catch (err) {
+      if (fields.status) unpinJob(id);
+      setError(err.message);
+      return null;
+    }
+  };
+
+  const unpinJob = (id) => {
+    setPinnedIds(prev => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+  };
+
+  const holdJob = (id) => setHeldIds(prev => (prev.has(id) ? prev : new Set(prev).add(id)));
+  const releaseJob = (id) => {
+    setHeldIds(prev => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+  };
+
+  // Save from the edit form; receives only the changed fields (may be none).
+  // Errors propagate so the form can display them next to the inputs.
+  const handleEditSave = async (fields) => {
+    if (!Object.keys(fields).length) return;
+    const updated = await updateJob(editingJob.id, fields);
+    setJobs(prev => prev.map(j => (j.id === editingJob.id ? updated : j)));
+    setStats(await fetchStats(personId));
+    if ('referred_by' in fields || 'company' in fields) setCompanies(await fetchCompanies(personId));
+    flashSaved();
+  };
+
+  const handleDelete = async (id) => {
+    try {
+      await deleteJob(id);
+      setJobs(prev => prev.filter(j => j.id !== id));
+      setStats(await fetchStats(personId));
+      flashSaved();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  // Tailored resume + cover letter for one job via the server's Anthropic API
+  // call, steered by the candidate's special instructions for it (if any).
+  const handleGenerate = async (job, instructions = '') => {
+    setGeneratingIds(prev => new Set(prev).add(job.id));
+    try {
+      const result = await generateDocuments(job.id, instructions);
+      if (result.documents?.length) {
+        // Only missing documents are generated, so merge with what the job
+        // already had rather than replacing it.
+        setJobs(prev => prev.map(j => {
+          if (j.id !== job.id) return j;
+          const kinds = new Set((j.doc_kinds || '').split(',').filter(Boolean));
+          for (const d of result.documents) kinds.add(d.kind);
+          return { ...j, doc_kinds: [...kinds].join(',') };
+        }));
+        flashSaved();
+      }
+      return result;
+    } finally {
+      setGeneratingIds(prev => {
+        const next = new Set(prev);
+        next.delete(job.id);
+        return next;
+      });
+    }
+  };
+
+  // Attach a hand-made resume/cover letter to a job — a first upload via the
+  // row's 📎 menu, or a replacement of a generated one via "Upload
+  // replacement…" in that document's menu.
+  const handleUploadDocument = async (job, kind, file) => {
+    setError(null);
+    try {
+      await uploadJobDocument(job.id, kind, file);
+      setJobs(prev => prev.map(j => {
+        if (j.id !== job.id) return j;
+        const kinds = new Set((j.doc_kinds || '').split(',').filter(Boolean));
+        kinds.add(kind);
+        return { ...j, doc_kinds: [...kinds].join(',') };
+      }));
+      flashSaved();
+    } catch (err) {
+      setError(`${job.title} (${job.company}): ${err.message}`);
+    }
+  };
+
+  // Delete one of a job's documents ("Delete" in its menu, already confirmed
+  // there) — the required step before ✨ can generate a fresh one.
+  const handleDeleteDocuments = async (job, kind) => {
+    setError(null);
+    try {
+      await deleteJobDocuments(job.id, kind);
+      setJobs(prev => prev.map(j => (j.id === job.id
+        ? { ...j, doc_kinds: (j.doc_kinds || '').split(',').filter(k => k && k !== kind).join(',') }
+        : j)));
+      flashSaved();
+    } catch (err) {
+      setError(`${job.title} (${job.company}): ${err.message}`);
+    }
+  };
+
+  // Generate one job's missing documents with the candidate's special
+  // instructions. The table view's ✨ asks for them through GenerateDialog;
+  // the job detail's Documents tab asks inline and calls this directly.
+  const handleGenerateOne = async (job, instructions = '') => {
+    setError(null);
+    try {
+      await handleGenerate(job, instructions);
+    } catch (err) {
+      setError(`${job.title} (${job.company}): ${err.message}`);
+    }
+  };
+
+  const handleCompanySave = async (name, fields) => {
+    try {
+      const updated = await updateCompany(name, fields, personId);
+      setCompanies(prev =>
+        prev.some(c => c.name === name)
+          ? prev.map(c => (c.name === name ? { ...c, ...updated } : c))
+          : [...prev, updated]
+      );
+      flashSaved();
+      return updated;
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  // A company added from the companies page opens straight away, so its
+  // profile can be filled in or researched. Errors surface in the form.
+  const handleAddCompany = async (fields) => {
+    const company = await addCompany(fields, personId);
+    setCompanies(prev => [...prev.filter(c => c.name !== company.name), company].sort((a, b) => a.name.localeCompare(b.name)));
+    setActiveCompany(company.name);
+    flashSaved();
+  };
+
+  // Contacts: shared like companies; errors surface in the form that made
+  // the change (they propagate), except deletes, which report in the banner.
+  const refreshContacts = async () => {
+    try {
+      setContacts(await fetchContacts());
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+  const handleAddContact = async (fields) => {
+    const contact = await addContact(fields);
+    setContacts(prev => [...prev, contact].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })));
+    flashSaved();
+  };
+  const handleSaveContact = async (id, fields) => {
+    const contact = await updateContact(id, fields);
+    setContacts(prev => prev.map(c => (c.id === id ? contact : c)).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })));
+    flashSaved();
+  };
+  const handleDeleteContact = async (id) => {
+    try {
+      await deleteContact(id);
+      setContacts(prev => prev.filter(c => c.id !== id));
+      flashSaved();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 1131px)');
+    const close = () => setMenuOpen(false);
+    desktop.addEventListener('change', close);
+    return () => desktop.removeEventListener('change', close);
+  }, []);
+
+  const showView = (next) => {
+    setActiveCompany(null);
+    setAddingJob(false);
+    setInterviewJobId(null);
+    if (editJobPage) {
+      window.history.replaceState(null, '', window.location.pathname);
+      setEditJobPage(null);
+    }
+    setView(next);
+    setMenuOpen(false);
+    setDetailOpen(false);
+  };
+
+  // Every user-triggered way off the Settings page checks this exactly once,
+  // first, so unsaved settings are never dropped silently (showView itself
+  // stays unguarded).
+  const confirmLeaveSettings = () => {
+    if (view !== 'settings' || !settingsDirty) return true;
+    return window.confirm('You have unsaved changes in Settings. Leave without saving?');
+  };
+
+  // Rail navigation and the Settings page's back link. Re-opening Settings
+  // while already on it isn't leaving it, so it doesn't ask.
+  const navigate = (next) => {
+    if (next !== 'settings' && !confirmLeaveSettings()) return;
+    showView(next);
+  };
+
+  // Leaving the Interviews page: the job list's interview counts may have changed.
+  const closeInterviews = () => {
+    setInterviewJobId(null);
+    refresh();
+  };
+
+  // The job list is showing (no company, add-job or interviews page on top, companies view not selected).
+  const jobsView = view === 'jobs' && !activeCompany && !addingJob && interviewJobId == null && !editJobPage;
+  // Named in the company pages, since favorite / not-interested are theirs.
+  const personName = people.find(p => p.id === personId)?.name;
+
+  const toggleStatus = (s) => {
+    setStatusFilters(prev => prev.includes(s) ? prev.filter(x => x !== s) : [...prev, s]);
+  };
+
+  const handleSort = (key) => {
+    setSort(prev =>
+      prev.key === key
+        ? { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' }
+        : { key, dir: key === 'date_found' ? 'desc' : 'asc' }
+    );
+  };
+
+  // Companies the selected person flagged "not interested" — their jobs are
+  // hidden unless asked for. (Both company flags are per person; the server
+  // returns the selected person's.)
+  const flaggedCompanies = useMemo(
+    () => new Set(companies.filter(c => c.not_interested).map(c => c.name)),
+    [companies]
+  );
+
+  // Favorite companies — their jobs win ties within the chosen sort order.
+  const favoriteCompanies = useMemo(
+    () => new Set(companies.filter(c => c.favorite).map(c => c.name)),
+    [companies]
+  );
+
+  // Company name -> everyone who has referred the candidate to its jobs, for
+  // the Referred-by drop-downs.
+  const companyReferrals = useMemo(
+    () => new Map(companies.filter(c => c.referrals).map(c => [c.name, parseNames(c.referrals)])),
+    [companies]
+  );
+
+  const logos = useMemo(() => new Map(companies.map(c => [c.name, c.logo_url])), [companies]);
+
+  const visibleJobs = useMemo(() => {
+    const text = textFilter.trim().toLowerCase();
+    const dateMin =
+      dateFilter === 'today' ? todayStr()
+      : dateFilter === '7d' ? daysAgoStr(7)
+      : dateFilter === '30d' ? daysAgoStr(30)
+      : null;
+
+    const filtered = jobs.filter(job => {
+      if (!showNotInterested && flaggedCompanies.has(job.company)) return false;
+      const kept = pinnedIds.has(job.id) || heldIds.has(job.id);
+      if (statusFilters.length && !statusFilters.includes(job.status) && !kept) return false;
+      // Duplicates are ignored unless asked for by name.
+      if (!statusFilters.length && HIDDEN_STATUSES.includes(job.status) && !kept) return false;
+      if (levelFilter && job.level !== levelFilter) return false;
+      if (dateFilter === 'day' && job.date_found !== customDate) return false;
+      if (dateMin && job.date_found < dateMin) return false;
+      if (!text) return true;
+      // "#42" matches only job 42; a bare "42" matches job 42 as well as any
+      // text containing 42.
+      const idMatch = text.match(/^#\s*(\d+)$/);
+      if (idMatch) return job.id === Number(idMatch[1]);
+      if (/^\d+$/.test(text) && job.id === Number(text)) return true;
+      return [job.title, job.company, job.category, job.fit, job.note, job.user_note, job.salary, job.rejection_reason, job.missing_skills, job.application_notes, job.referred_by]
+        .some(v => (v || '').toLowerCase().includes(text));
+    });
+
+    const cmp = COMPARATORS[sort.key] || COMPARATORS.date_found;
+    const sign = sort.dir === 'asc' ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      // The chosen column sort is primary; favorite companies win ties within it.
+      const favDiff = Number(favoriteCompanies.has(b.company)) - Number(favoriteCompanies.has(a.company));
+      const result = cmp(a, b) * sign || favDiff;
+      // Stable, sensible tie-break: newest first, then company.
+      return result || b.date_found.localeCompare(a.date_found) || a.company.localeCompare(b.company);
+    });
+  }, [jobs, statusFilters, levelFilter, textFilter, dateFilter, customDate, sort, showNotInterested, flaggedCompanies, favoriteCompanies, pinnedIds, heldIds]);
+
+  // Stage counts match the jobs that are actually reachable in the list, so
+  // they exclude not-interested companies unless those are being shown.
+  const tileCounts = useMemo(() => {
+    const counted = showNotInterested ? jobs : jobs.filter(j => !flaggedCompanies.has(j.company));
+    const byStatus = Object.fromEntries(STATUSES.map(s => [s, 0]));
+    for (const job of counted) byStatus[job.status] = (byStatus[job.status] ?? 0) + 1;
+    return byStatus;
+  }, [jobs, flaggedCompanies, showNotInterested]);
+
+  // Ladder-ordered levels present in the data, plus any custom values.
+  const levelOptions = useMemo(() => {
+    const present = new Set(jobs.map(j => j.level).filter(Boolean));
+    return [...LEVELS.filter(l => present.has(l)), ...[...present].filter(l => !LEVELS.includes(l)).sort()];
+  }, [jobs]);
+
+  // Count of filters living in the flyout; the search box sits inline in the
+  // bar and shows its own state, so it's excluded from the badge and chips.
+  const flyoutFilterCount =
+    statusFilters.length
+    + (levelFilter ? 1 : 0)
+    + (dateFilter !== 'any' ? 1 : 0)
+    + (showNotInterested ? 1 : 0);
+  const filtersActive = flyoutFilterCount > 0 || Boolean(textFilter.trim());
+
+  const clearFilters = () => {
+    setStatusFilters([]);
+    setLevelFilter('');
+    setTextFilter('');
+    setDateFilter('any');
+    setShowNotInterested(false);
+  };
+
+
+  const allCount = STATUSES.reduce((count, stage) => count + (HIDDEN_STATUSES.includes(stage) ? 0 : tileCounts[stage]), 0);
+  const stageButton = stage => (
+    <button key={stage} aria-pressed={statusFilters.includes(stage)} onClick={() => {
+      if (!confirmLeaveSettings()) return; // before the filter changes
+      toggleStatus(stage);
+      showView('jobs');
+    }}>
+      <Icon name={stage} />{stage === 'new' ? 'New' : stage}<span>{tileCounts[stage]}</span>
+    </button>
+  );
+
+  return (
+    <div className="app shell">
+      <datalist id={CUSTOM_REASONS_LIST_ID}>
+        {customReasons.map(r => <option key={r} value={r} />)}
+      </datalist>
+      <div className="mobile-bar">
+        <button className="icon-btn" aria-label="Navigation" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
+          <Icon name="menu" />
+        </button>
+        <img src="/hound.png" alt="" />JobTracker
+      </div>
+      {menuOpen && <button className="nav-shade" aria-label="Close navigation" onClick={() => setMenuOpen(false)} />}
+      <aside className={menuOpen ? 'rail expanded' : 'rail'} onKeyDown={e => {
+        if (e.key === 'Escape') setMenuOpen(false);
+      }}>
+        <div className="brand"><img src="/hound.png" alt="" />JobTracker</div>
+        <nav aria-label="Main">
+          {['Jobs', 'Companies', 'Contacts'].map(label => (
+            <button key={label} aria-current={view === label.toLowerCase() ? 'page' : undefined}
+              onClick={() => navigate(label.toLowerCase())}>
+              <Icon name={label} />{label}
+            </button>
+          ))}
+        </nav>
+        <nav className="stages" aria-label="Job stages">
+          <h2>Stages</h2>
+          <button title={stats?.lastFound ? 'Latest found ' + stats.lastFound : undefined}
+            onClick={() => { if (!confirmLeaveSettings()) return; clearFilters(); showView('jobs'); }}>
+            <Icon name="layers" />All jobs<span>{allCount}</span>
+          </button>
+          {MAIN_STAGES.map(stageButton)}
+          <details>
+            <summary><Icon name="more" />More stages<Icon name="down" size={16} /></summary>
+            {STATUSES.filter(stage => !MAIN_STAGES.includes(stage)).map(stageButton)}
+          </details>
+        </nav>
+        <div className="rail-foot">
+          {isAdmin && <button aria-current={view === 'settings' ? 'page' : undefined} onClick={() => navigate('settings')}>
+            <Icon name="settings" />Settings
+          </button>}
+          {isAdmin && people.length > 0 && (
+            <div className="profile">
+              <span>{personName?.split(/\s+/).map(word => word[0]).slice(0, 2).join('')}</span>
+              <select
+                className="person-select"
+                value={personId ?? ''}
+                onChange={e => { setMenuOpen(false); handleSelectPerson(e.target.value); }}
+                title="Show jobs for this person"
+              >
+                {people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                <option value="__add__">＋ Add person…</option>
+              </select>
+            </div>
+          )}
+        </div>
+      </aside>
+      <main inert={menuOpen ? true : undefined} className={jobsView ? 'workspace' : 'secondary'}>
+      <div role="status" className={savedFlash ? 'saved-flash visible' : 'saved-flash'}>{savedFlash && '✓ Saved'}</div>
+      {error && <div className="error-banner">{error}</div>}
+
+      {editJobPage && !activeCompany && (
+        <div className="company-page add-job-page">
+          <button className="clear-btn back-btn" onClick={closeEditJobPage}>{window.opener ? '✕ Close' : '← Back to jobs'}</button>
+          <JobForm
+            jobs={jobs}
+            job={editJobPage}
+            companies={companies}
+            knownSkills={skillOptions}
+            personId={editJobPage.person_id}
+            canParse={aiReady}
+            title={`Edit: ${editJobPage.title}`}
+            submitLabel="Save changes"
+            onSubmit={async (fields) => {
+              if (!Object.keys(fields).length) return;
+              const updated = await updateJob(editJobPage.id, fields);
+              setEditJobPage(updated);
+              setJobs(prev => prev.map(j => (j.id === updated.id ? updated : j)));
+              flashSaved();
+            }}
+            onClose={closeEditJobPage}
+          />
+        </div>
+      )}
+
+      {view === 'jobs' && !activeCompany && !addingJob && interviewJobId != null && !editJobPage && (
+        <InterviewsPage
+          jobId={interviewJobId}
+          jobs={jobs}
+          contacts={contacts}
+          companies={companies}
+          canGenerate={aiReady}
+          onBack={closeInterviews}
+          onOpenCompany={setActiveCompany}
+          onContactsChanged={refreshContacts}
+        />
+      )}
+
+      {view === 'jobs' && !activeCompany && addingJob && (
+        <AddJobPage
+          jobs={jobs}
+          companies={companies}
+          knownSkills={skillOptions}
+          personId={personId}
+          canParse={aiReady}
+          onAdd={handleAdd}
+          onClose={() => setAddingJob(false)}
+        />
+      )}
+
+      {activeCompany && (
+        <CompanyPage
+          company={
+            companies.find(c => c.name === activeCompany)
+            || { name: activeCompany, website: '', note: '', company_type: '', employee_count: '', ticker: '', gross_revenue: '', interview_questions: '', job_boards: '', referrals: '', not_interested: 0, favorite: 0 }
+          }
+          jobs={jobs.filter(j => j.company === activeCompany)}
+          contacts={contacts.filter(c => c.company.toLowerCase() === activeCompany.toLowerCase())}
+          personName={personName}
+          onBack={() => setActiveCompany(null)}
+          backLabel={view === 'companies' ? 'Back to companies' : view === 'contacts' ? 'Back to contacts' : interviewJobId != null ? 'Back to interviews' : 'Back to jobs'}
+          onSave={(fields) => handleCompanySave(activeCompany, fields)}
+          isAdmin={isAdmin}
+        />
+      )}
+
+      {view === 'companies' && !activeCompany && (
+        <CompaniesPage
+          companies={companies}
+          jobs={jobs}
+          personName={personName}
+          isAdmin={isAdmin}
+          onOpenCompany={setActiveCompany}
+          onAdd={handleAddCompany}
+          onSave={handleCompanySave}
+        />
+      )}
+
+      {view === 'contacts' && !activeCompany && (
+        <ContactsPage
+          contacts={contacts}
+          companies={companies}
+          isAdmin={isAdmin}
+          onAdd={handleAddContact}
+          onSave={handleSaveContact}
+          onDelete={handleDeleteContact}
+          onOpenCompany={setActiveCompany}
+        />
+      )}
+
+      {view === 'settings' && !activeCompany && isAdmin && (
+        <SettingsPage
+          key={personId ?? 'none'}
+          personId={personId}
+          personName={personName}
+          onBack={() => navigate('jobs')}
+          onDirtyChange={setSettingsDirty}
+          onSaved={() => { flashSaved(); refresh(); }}
+        />
+      )}
+
+      {jobsView && (
+        <JobBrowser
+          key={personId}
+          total={jobs.length}
+          loading={!stats}
+          selectedId={selectedId}
+          detailOpen={detailOpen}
+          onSelect={id => { setSelectedId(id); setDetailOpen(true); }}
+          onBack={() => setDetailOpen(false)}
+          onAdd={() => setAddingJob(true)}
+          onFavorite={company => handleCompanySave(company, { favorite: !favoriteCompanies.has(company) })}
+          digest={
+            isAdmin && (
+              <button
+                className="digest"
+                onClick={() => window.open(apiUrl(`/api/interested-email/preview?person=${personId}`), '_blank')}
+                disabled={!jobs.some(j => j.status === 'Interested' && !flaggedCompanies.has(j.company))}
+                title='Preview an email digest of every "Interested" job, with feedback links for the candidate'
+              >
+                <Icon name="eye" /> Preview digest
+              </button>
+            )
+          }
+          filters={<div className="controls job-controls">
+            <FilterFlyout
+              statusFilters={statusFilters}
+              onToggleStatus={toggleStatus}
+              levelFilter={levelFilter}
+              setLevelFilter={setLevelFilter}
+              levelOptions={levelOptions}
+              dateFilter={dateFilter}
+              setDateFilter={setDateFilter}
+              customDate={customDate}
+              setCustomDate={setCustomDate}
+              showNotInterested={showNotInterested}
+              setShowNotInterested={setShowNotInterested}
+              activeCount={flyoutFilterCount}
+            />
+            <label className="search-box">
+              <Icon name="search" />
+              <input
+                type="text"
+                placeholder="Search jobs..." aria-label="Search jobs by number, company, title or keyword"
+                value={textFilter}
+                onChange={e => setTextFilter(e.target.value)}
+              />
+            </label>
+            {statusFilters.map(s => (
+              <FilterChip key={s} onRemove={() => toggleStatus(s)}>
+                <span className="multi-select-dot" style={{ background: STATUS_COLORS[s] }} />
+                {s}
+              </FilterChip>
+            ))}
+            {levelFilter && (
+              <FilterChip onRemove={() => setLevelFilter('')}>Level: {levelFilter}</FilterChip>
+            )}
+            {dateFilter !== 'any' && (
+              <FilterChip onRemove={() => setDateFilter('any')}>
+                {dateFilter === 'day' ? `Found on ${customDate}` : DATE_FILTER_LABELS[dateFilter]}
+              </FilterChip>
+            )}
+            {showNotInterested && (
+              <FilterChip onRemove={() => setShowNotInterested(false)}>Incl. not-interested companies</FilterChip>
+            )}
+            {filtersActive && (
+              <button className="clear-btn" onClick={clearFilters}>
+                Clear filters
+              </button>
+            )}
+          </div>}
+          jobs={visibleJobs}
+          logos={logos}
+          sort={sort}
+          onSort={handleSort}
+          knownSkills={skillOptions}
+          promptIds={pinnedIds}
+          onUpdate={handleUpdate}
+          onPromptDone={unpinJob}
+          onStatusFocus={holdJob}
+          onStatusBlur={releaseJob}
+          onDelete={handleDelete}
+          onEdit={setEditingJob}
+          onOpenCompany={setActiveCompany}
+          onOpenInterviews={(job) => setInterviewJobId(job.id)}
+          onGenerate={setGenerateFor}
+          onGenerateNow={handleGenerateOne}
+          onUploadDocument={handleUploadDocument}
+          onDeleteDocuments={handleDeleteDocuments}
+          generatingIds={generatingIds}
+          flaggedCompanies={flaggedCompanies}
+          favoriteCompanies={favoriteCompanies}
+          companyReferrals={companyReferrals}
+          isAdmin={isAdmin}
+        />
+      )}
+
+      </main>
+
+      {generateFor && (
+        <GenerateDialog
+          job={jobs.find(j => j.id === generateFor.id) || generateFor}
+          onClose={() => setGenerateFor(null)}
+          onGenerate={(instructions) => {
+            const job = generateFor;
+            setGenerateFor(null);
+            handleGenerateOne(job, instructions);
+          }}
+        />
+      )}
+
+      {addPersonOpen && (
+        <AddPersonForm
+          onSubmit={handleAddPerson}
+          onClose={() => setAddPersonOpen(false)}
+        />
+      )}
+
+      {editingJob && (
+        <div
+          className="modal-backdrop"
+          onClick={e => { if (e.target === e.currentTarget) setEditingJob(null); }}
+        >
+          <JobForm
+            jobs={jobs}
+            job={editingJob}
+            companies={companies}
+            knownSkills={skillOptions}
+            personId={personId}
+            canParse={aiReady}
+            title={`Edit: ${editingJob.title}`}
+            submitLabel="Save changes"
+            onSubmit={handleEditSave}
+            onClose={() => setEditingJob(null)}
+          />
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,29 +1,53 @@
 {
   "name": "jobtracker",
-  "version": "1.0.0",
-  "description": "Local job-search tracker with a React UI and an MCP server for Claude",
+  "productName": "JobTracker",
+  "version": "2.0.0",
+  "description": "JobTracker: a desktop job-search tracker with automated AI job searches and an MCP server",
   "type": "module",
   "private": true,
+  "main": "out/main/index.js",
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
-    "start": "node server/http-server.js",
-    "dev": "vite",
-    "build": "vite build",
-    "mcp": "node server/mcp-server.js",
-    "test": "node scripts/test-auth.mjs && node scripts/test-dates.mjs && node scripts/test-docs.mjs",
-    "import": "node scripts/import-html.mjs"
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "app": "electron-vite build && electron-vite preview",
+    "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
+    "test": "vitest run",
+    "dist": "electron-vite build && electron-builder --win --publish never",
+    "dist:dir": "electron-vite build && electron-builder --win --dir --publish never",
+    "start:legacy": "node server/http-server.js",
+    "mcp:legacy": "node server/mcp-server.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.121.0",
     "@modelcontextprotocol/sdk": "^1.12.0",
+    "electron-updater": "6.8.11",
     "fast-xml-parser": "^5.11.1",
     "jszip": "^3.10.1",
     "mammoth": "^1.12.1",
+    "openai": "^7.77.0",
     "zod": "^3.24.0"
   },
   "devDependencies": {
-    "@vitejs/plugin-react": "^4.3.4",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "vite": "^6.0.0"
+    "@types/node": "^24.9.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0",
+    "electron-vite": "6.0.0",
+    "playwright-core": "^1.66.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "electron-winstaller@5.4.0": true
   }
 }
