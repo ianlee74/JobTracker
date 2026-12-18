@@ -45,14 +45,15 @@ jobs:
       - name: Build installer
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder --win --publish never
+      - name: Check the installer files
+        shell: bash
         run: |
-          if [ "${{ startsWith(github.ref, 'refs/tags/v') || inputs.publish }}" = "true" ]; then
-            npx electron-builder --win --publish always
-          else
-            npx electron-builder --win --publish never
-          fi
+          ver="$(node -p "require('./package.json').version")"
+          for f in "dist/JobTracker-Setup-$ver.exe" "dist/JobTracker-Setup-$ver.exe.blockmap" dist/latest.yml; do
+            [ -s "$f" ] || { echo "Missing $f"; exit 1; }
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: jobtracker-installer
@@ -60,3 +61,24 @@ jobs:
             dist/*.exe
             dist/*.blockmap
             dist/latest.yml
+      # Published with gh rather than electron-builder's own publisher, which ended the v2.0.0
+      # run before the installer and latest.yml had uploaded. Re-running replaces the files.
+      - name: Publish the GitHub release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ver="$(node -p "require('./package.json').version")"
+          tag="v$ver"
+          files=("dist/JobTracker-Setup-$ver.exe" "dist/JobTracker-Setup-$ver.exe.blockmap" dist/latest.yml)
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release upload "$tag" "${files[@]}" --clobber
+          else
+            gh release create "$tag" "${files[@]}" --target "$GITHUB_SHA" --title "$ver" --generate-notes
+          fi
+          # Fail if anything is missing from the release.
+          have="$(gh release view "$tag" --json assets --jq '.assets[].name')"
+          for f in "${files[@]}"; do
+            grep -qx "$(basename "$f")" <<< "$have" || { echo "Release is missing $(basename "$f")"; exit 1; }
+          done
