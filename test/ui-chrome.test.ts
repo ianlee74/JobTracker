@@ -6,7 +6,7 @@ import {
 } from '../src/renderer/chrome.js';
 import { jobHref } from '../src/renderer/constants.js';
 import { apiUrl } from '../src/renderer/desktop.js';
-import { isAppWindowUrl, isAllowedMainNavigation } from '../src/main/window-rules.js';
+import { isAppWindowUrl, isAllowedMainNavigation, isAllowedNavigation } from '../src/main/window-rules.js';
 
 // The real app origin (src/main/protocol.ts), plus a dev renderer origin.
 const ORIGINS = ['jobtracker://app', 'http://localhost:5173'];
@@ -98,4 +98,30 @@ test('isAllowedMainNavigation', () => {
   assert.equal(isAllowedMainNavigation('jobtracker://app/api/x', ORIGINS), false);
   assert.equal(isAllowedMainNavigation('jobtracker://app/www.acme.com/job', ORIGINS), false);
   assert.equal(isAllowedMainNavigation('https://example.com/', ORIGINS), false);
+});
+
+test('isAllowedNavigation', () => {
+  // A window may load the app document, or reload its own home page when that is an app-window
+  // page (the email preview's first load is a will-navigate too: #92).
+  const P = 'jobtracker://app/api/interested-email/preview?person=1';
+  const nav = (url: string, home: string) => isAllowedNavigation(url, home, ORIGINS);
+  assert.equal(nav(P, P), true);
+  assert.equal(nav(P + '#x', P), true); // hash ignored
+  assert.equal(nav('JOBTRACKER://APP/api/interested-email/preview?person=1', P), true); // case-insensitive origin
+  assert.equal(nav('jobtracker://app/api/interested-email/preview?person=2', P), false); // another person
+  assert.equal(nav('jobtracker://app/api/document?job=1&kind=resume', P), false);
+  assert.equal(nav('jobtracker://app/foo', P), false);
+  assert.equal(nav('jobtracker://app/', P), true); // today's rule
+  assert.equal(nav(P, 'jobtracker://app/'), false); // the main window can't load the preview in place
+  assert.equal(nav(P, 'jobtracker://app/index.html?editJob=5'), false); // nor can an editJob window
+  assert.equal(nav('jobtracker://app/index.html?editJob=5', 'jobtracker://app/index.html?editJob=5'), true);
+  assert.equal(nav('jobtracker://app/www.acme.com/job', 'jobtracker://app/'), false);
+  const dev = 'http://localhost:5173/api/interested-email/preview?person=1';
+  assert.equal(nav(dev, dev), true); // dev origin
+  const evil = 'https://evil.example/api/interested-email/preview?person=1';
+  assert.equal(nav(evil, evil), false); // not an app origin
+  const other = 'jobtracker://other/api/interested-email/preview?person=1';
+  assert.equal(nav(other, other), false);
+  assert.equal(nav('not a url', P), false);
+  assert.equal(nav(P, 'not a url'), false);
 });

@@ -51,3 +51,23 @@ export function isAllowedMainNavigation(url: string, appOrigins: readonly string
   const p = pathOf(u);
   return p === "/" || p === "/index.html";
 }
+
+/**
+ * Whether a window opened at homeUrl may navigate in place to url: the app's document (as
+ * isAllowedMainNavigation), or the window's own home page when that is an app-window page.
+ *
+ * A child window opened with window.open (the email digest preview) loads its page through a
+ * renderer-initiated navigation, which fires will-navigate. Without the second clause the guard
+ * cancels the preview's own load and the window stays blank. The clause is limited to the
+ * window's own home URL (same origin, path and query; the hash is ignored), and only when that
+ * URL is already on the app-window allow-list, so no window gains a destination it couldn't
+ * already be opened at.
+ */
+export function isAllowedNavigation(url: string, homeUrl: string, appOrigins: readonly string[]): boolean {
+  if (isAllowedMainNavigation(url, appOrigins)) return true;
+  if (!isAppWindowUrl(homeUrl, appOrigins)) return false;
+  const u = appUrl(url, appOrigins);
+  const h = appUrl(homeUrl, appOrigins);
+  if (!u || !h) return false;
+  return originKey(u) === originKey(h) && pathOf(u) === pathOf(h) && u.search === h.search;
+}

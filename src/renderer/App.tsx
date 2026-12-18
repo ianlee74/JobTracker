@@ -1068,7 +1068,7 @@ export default function App() {
                 className="digest"
                 onClick={() => window.open(apiUrl(`/api/interested-email/preview?person=${personId}`), '_blank')}
                 disabled={!jobs.some(j => j.status === 'Interested' && !flaggedCompanies.has(j.company))}
-                title='Preview an email digest of every "Interested" job, with feedback links for the candidate'
+                title='Preview an email digest of every "Interested" job, ready to copy into an email'
               >
                 <Icon name="eye" /> Preview digest
               </button>

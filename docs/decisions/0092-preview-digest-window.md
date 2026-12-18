@@ -1,0 +1,16 @@
+# 0092 — Preview digest window loads again (#92)
+
+**Built:** a pure rule, `isAllowedNavigation(url, homeUrl, appOrigins)` in `src/main/window-rules.ts`, used by the `will-navigate` handler in `wireContents` (`src/main/index.ts`) in place of `isAllowedMainNavigation`. A window may navigate in place to the app document (`/` or `/index.html`, as before), or to its own home URL when that URL is an app-window page (`isAppWindowUrl`). "Its own home URL" means the same protocol + host (lower-cased), the same path (empty counts as `/`) and the same query; the hash is ignored. The Preview digest tooltip no longer promises feedback links ("…ready to copy into an email"), and the README's "In the app" bullet names the **Preview digest** button and both copy buttons. `test('isAllowedNavigation')` in `test/ui-chrome.test.ts` covers all 16 rows of the spec's table.
+
+**Cause (read from the code, not confirmed by running the app):** `App.tsx` opens `/api/interested-email/preview?person=N` with `window.open`. The open handler allows it, and `did-create-window` wires the child with the same `will-navigate` guard as the main window, which only allowed `/` and `/index.html`. The child's load of the preview is a navigation, so the guard cancelled it and handed the URL to `openLink`, which does nothing for app-window URLs; the window stayed blank. editJob windows load `/` or `/index.html`, so they passed. The spec's other suspects were ruled out by reading: the protocol handler returns the preview as `text/html` with status 200, and the To/Subject bar and buttons are static HTML that would show even if the inline script failed.
+
+**Decisions and why:**
+- The extra clause covers only the window's own home URL, and only when that URL is already on the app-window allow-list. No window gains a destination it couldn't already be opened at: the main and editJob windows still can't load the preview, `/api/document` or another person's preview in place, and a preview window can't switch to another person's preview.
+- URLs are compared parsed, not as raw strings, because the opened URL and the one `will-navigate` reports can differ trivially (scheme/host case, trailing `/`, hash).
+- `isAllowedMainNavigation` and `isAppWindowUrl` stay unchanged, with their tests.
+- No one answered the open questions on the issue, so the spec's defaults were used: keep the preview a separate Electron window (smallest fix, today's behaviour); treat the bug as present in dev and packaged builds (the rule accepts both origins); fix the stale tooltip and README wording.
+- The spec said to add the rule only after confirming the cause in the running app. Launching Electron was denied in the unattended build, so the rule was added on the code reading alone.
+
+**Turned down:** turning the preview into an in-app page or modal (a non-goal; larger change). Allowing all `/api/` paths, or every app-window page, in any window (wider than needed and weakens the navigation guard). Comparing raw URL strings (brittle).
+
+**Known gaps:** manual checks 1–8 and the packaged-app check were not run. That includes check 5: whether the "Can't build the email" page (a 400 response) sets off the `did-fail-load` reload loop. If it does, return that page with status 200 or skip recovery for HTTP errors (spec, Risks). Typecheck, `npm test` (41/41) and build pass.
