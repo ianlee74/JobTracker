@@ -1,7 +1,8 @@
-# Builds the Windows installer and publishes it as a GitHub release, which installed apps
-# update from (electron-updater reads latest.yml). Start it by pushing a tag vX.Y.Z that matches
-# package.json's version, or run it by hand with publish off to get the installer as an artifact.
-# A release needs a new version: bump package.json first, or installed apps see no update.
+# Manual releases. Releases are normally automatic (release-now.yml, then publish.yml); this is
+# the fallback. It builds the Windows installer and publishes it as a GitHub release, which
+# installed apps update from (electron-updater reads latest.yml). Start it by pushing a tag
+# vX.Y.Z that matches package.json's version, or run it by hand with publish off to get the
+# installer as an artifact. A release needs a new version, or installed apps see no update.
 # The installer is not code-signed, so Windows SmartScreen warns on first install.
 name: Release
 

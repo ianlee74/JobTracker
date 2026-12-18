@@ -261,7 +261,12 @@ npm run dist       # installer in dist/ (never publishes)
   real data.
 - **MCP in this checkout:** `.mcp.json` runs the dev build with `--mcp` for Claude Code sessions here.
   Build first.
-- **Releasing:** bump `version` in `package.json`, then push a tag `vX.Y.Z`. The Release
-  workflow builds the installer and publishes the GitHub release that installed copies update
-  from.
+- **Releasing:** automatic. After merges to `main` go quiet for 30 minutes, the Release now
+  workflow picks the next version from the PRs merged since the last release, builds and tests
+  the installer, and Publish JobTracker commits the version and publishes the GitHub release
+  that installed copies update from. Each PR is a patch release unless its title starts with
+  `feat:` (minor), `type!:` (major) or `Docs:`/`Chore:`/`Test:`/`CI:`/`Build:`/`Release:`
+  (no release); a `release:none|patch|minor|major` label overrides the title. Run Release now
+  by hand to skip the wait. Pushing a tag `vX.Y.Z` that matches `package.json` still runs the
+  old Release workflow.
 - **Design:** [Architecture.md](Architecture.md).
