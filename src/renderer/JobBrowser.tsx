@@ -124,6 +124,28 @@ function Overview({ job, actions }: any) {
   </>;
 }
 
+// The ⋯ menu's "Job #123" row: copies the number. It used to be inert text (see 0089).
+function JobIdCopy({ id }: { id: number }) {
+  const [label, setLabel] = useState('');
+  const timer = useRef<any>(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const show = (text) => {
+    setLabel(text);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setLabel(''), 1500);
+  };
+  const copy = () => {
+    let pending: Promise<void>;
+    try { pending = navigator.clipboard.writeText(String(id)); } catch (err) { pending = Promise.reject(err); }
+    pending.then(() => show(`Copied #${id}`), () => show("Couldn't copy"));
+  };
+  return (
+    <button type="button" className="job-menu-id" title="Copy job number" onClick={copy}>
+      <Icon name="copy" size={16} />{label || `Job #${id}`}
+    </button>
+  );
+}
+
 function Detail({ job, actions }: any) {
   const [tab, setTab] = useState('Overview');
   const { isAdmin, onUpdate, onDelete, onEdit, onFavorite, favoriteCompanies, flaggedCompanies } = actions;
@@ -157,7 +179,7 @@ function Detail({ job, actions }: any) {
           onKeyDown={e => { if (e.key === 'Escape') e.currentTarget.open = false; }}>
           <summary className="icon-btn" aria-label="More job actions"><Icon name="more" /></summary>
           <div className="job-menu">
-            <span>Job #{job.id}</span>
+            <JobIdCopy key={job.id} id={job.id} />
             {posting && <a href={posting} target="_blank" rel="noopener noreferrer">Open posting</a>}
             {isAdmin && <button onClick={() => {
               if (window.confirm('Delete "' + job.title + '" at ' + job.company + '?')) onDelete(job.id);

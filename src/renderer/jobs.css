@@ -163,6 +163,7 @@
 }
 .job-menu > * { display: block; padding: 10px; font: inherit; color: var(--text-muted); text-decoration: none; }
 .job-menu button { width: 100%; border: 0; color: #ff9ca6; background: transparent; text-align: left; }
+.job-menu .job-menu-id { display: flex; align-items: center; gap: 8px; color: var(--text-muted); white-space: nowrap; }
 .job-detail h2 { margin: 27px 0 22px; color: var(--heading); font: 400 clamp(33px, 2.45vw, 47px)/1.18 var(--title-font); letter-spacing: -.035em; }
 .job-detail h2 a { color: inherit; text-decoration: none; }
 .facts { display: grid; grid-template-columns: 1fr 1fr; margin: 0 0 20px; }
