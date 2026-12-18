@@ -29,7 +29,7 @@ if (mode === "mcp") {
   console.log = console.error;
   console.info = console.error;
   app.dock?.hide();
-  void import("./mcp.js").then((m) => m.runMcp());
+  void import("./mcp.js").then((m) => m.runMcp(argv));
 } else if (mode === "search") {
   void import("./headless-search.js").then((m) => m.runHeadlessSearch(argv));
 } else {

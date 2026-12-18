@@ -135,3 +135,9 @@ export const uploadJobDocument = (id, kind, file) =>
     headers: { 'Content-Type': file.type || 'application/octet-stream' },
     body: file
   });
+
+// ---- Desktop: MCP connections ----
+export const fetchMcpStatus = () => request('/api/mcp/status');
+export const fetchDesktopPreview = () => request('/api/mcp/desktop-preview');
+export const connectMcp = (client) =>
+  request('/api/mcp/connect', { method: 'POST', body: JSON.stringify({ client }) });

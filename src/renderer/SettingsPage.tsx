@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { fetchSettings, saveSettings } from './api';
 import { desktop } from './desktop';
+import AppSettings from './AppSettings';
 
 // Settings store plain paths, not file:// URLs; strip the scheme if one was
 // pasted (Node handles forward or back slashes either way).
@@ -149,6 +150,7 @@ export default function SettingsPage({ personId, personName, onBack, onDirtyChan
       <div className="settings-page">
         {head}
         <p className="settings-empty">Add a person first — settings belong to a person.</p>
+        <AppSettings />
       </div>
     );
   }
@@ -290,6 +292,7 @@ export default function SettingsPage({ personId, personName, onBack, onDirtyChan
           </div>
         </form>
       )}
+      <AppSettings />
     </div>
   );
 }

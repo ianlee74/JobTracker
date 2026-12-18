@@ -15,7 +15,8 @@ page.on('pageerror', e => logs.push(`[pageerror] ${e.message}`));
 await page.waitForLoadState('domcontentloaded');
 await page.waitForTimeout(2500);
 if (extra) {
-  const mod = await import(path.resolve(extra));
+  const { pathToFileURL } = await import('node:url');
+  const mod = await import(pathToFileURL(path.resolve(extra)).href);
   await mod.default(page, app);
 }
 await page.screenshot({ path: out });
