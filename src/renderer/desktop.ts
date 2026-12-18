@@ -2,7 +2,7 @@
 export interface DesktopBridge {
   call: (cmd: string, args?: unknown) => Promise<any>;
   on: (topic: string, fn: (data: unknown) => void) => () => void;
-  window: (op: 'minimize' | 'maximize' | 'close' | 'state') => Promise<{ maximized: boolean; fullScreen: boolean } | null>;
+  window: (op: 'minimize' | 'maximize' | 'fullscreen' | 'close' | 'state') => Promise<{ maximized: boolean; fullScreen: boolean } | null>;
   pathForFile: (file: File) => string;
   platform: string;
 }

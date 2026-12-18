@@ -17,7 +17,7 @@ contextBridge.exposeInMainWorld("jobTracker", {
       ipcRenderer.removeListener("jt:topic", listener);
     };
   },
-  window: (op: "minimize" | "maximize" | "close" | "state") => ipcRenderer.invoke("jt:window", op),
+  window: (op: "minimize" | "maximize" | "fullscreen" | "close" | "state") => ipcRenderer.invoke("jt:window", op),
   pathForFile: (file: File) => webUtils.getPathForFile(file),
   platform: process.platform,
 });

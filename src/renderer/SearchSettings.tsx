@@ -101,7 +101,7 @@ function FillDialog({ current, onApply, onClose }) {
   );
 }
 
-export default function SearchSettings({ personId, value, onChange, blocker, dirty, aiReady, onOpenSearches }) {
+export default function SearchSettings({ personId, value, onChange, blocker, dirty, aiReady, onOpenSearches, onOpenSection, intro }: any) {
   const [fillOpen, setFillOpen] = useState(false);
   const [running, setRunning] = useState(false);
   const [msg, setMsg] = useState<any>(null);
@@ -120,11 +120,16 @@ export default function SearchSettings({ personId, value, onChange, blocker, dir
     }
   };
 
-  const runBlocker = dirty ? 'Save settings first: Run now uses the saved configuration.' : blocker || (!aiReady ? 'No AI provider is ready. Set one up under AI below.' : null);
+  const noAi = !dirty && !blocker && !aiReady;
+  const runBlocker = dirty ? 'Save settings first: Run now uses the saved configuration.'
+    : blocker || (noAi
+      ? <>No AI provider is ready. Set one up in <button type="button" className="link-btn" onClick={() => onOpenSection?.('ai')}>Settings → AI</button>.</>
+      : null);
 
   return (
     <section className="settings-section" aria-labelledby="settings-job-search">
       <h2 id="settings-job-search">Job search</h2>
+      {intro}
       <p className="settings-hint">
         Everything the AI needs to search for this person's jobs. JobTracker's own searches and searches run from Claude (get_search_config) both use it.
         {' '}<button type="button" className="link-btn" onClick={() => setFillOpen(true)}>Fill fields from text…</button>

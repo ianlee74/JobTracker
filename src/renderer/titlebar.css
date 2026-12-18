@@ -1,4 +1,5 @@
-/* The frameless window's title bar (TitleBar.tsx). */
+/* The frameless window's title bar (TitleBar.tsx) and the controls App portals into it. It sits
+   outside .shell, so it uses :root variables and literals only. */
 :root { --titlebar-h: 32px; }
 .titlebar {
   height: var(--titlebar-h); flex: none; display: flex; align-items: center; gap: 8px;
@@ -7,8 +8,15 @@
   font: 400 13px var(--body-font);
 }
 .titlebar.mac { padding-left: 80px; }
+/* Full screen: nothing to drag, and the OS mustn't treat a double-click as maximize. */
+.titlebar.full { -webkit-app-region: no-drag; }
+.titlebar:has(#tb-slot-start:not(:empty)) { padding-left: 0; }
+.titlebar.mac:has(#tb-slot-start:not(:empty)) { padding-left: 80px; }
 .titlebar .tb-name { font-family: var(--title-font); color: var(--heading); letter-spacing: -.02em; font-size: 14px; }
-.titlebar .tb-grow { flex: 1; }
+.titlebar .tb-grow { flex: 1; align-self: stretch; }
+/* Every control sits in a no-drag box, or Windows swallows its clicks. */
+.titlebar .tb-slot, .titlebar .tb-nodrag { display: flex; align-items: center; height: 100%; gap: 4px; -webkit-app-region: no-drag; }
+.titlebar .tb-slot:empty, .titlebar .tb-nodrag:empty { display: none; }
 .titlebar .tb-controls { display: flex; height: 100%; -webkit-app-region: no-drag; }
 .titlebar .tb-btn {
   width: 46px; height: 100%; border: none; background: transparent; color: var(--text);
@@ -16,6 +24,38 @@
 }
 .titlebar .tb-btn:hover { background: var(--titlebar-hover); }
 .titlebar .tb-close:hover { background: #e81123; color: #fff; }
+.titlebar .tb-icon {
+  width: 32px; height: 32px; border: none; padding: 0; background: transparent; color: var(--text);
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.titlebar .tb-icon:hover { background: var(--titlebar-hover); }
+.titlebar .tb-icon[aria-pressed=true] { background: var(--nav-active-bg); color: var(--heading); }
+.titlebar .tb-icon:focus-visible, .titlebar .tb-person select:focus-visible { outline: 2px solid var(--highlight); outline-offset: -2px; }
+.titlebar .tb-person { display: flex; align-items: center; gap: 6px; height: 100%; padding: 0 4px; }
+.titlebar .tb-person span {
+  display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+  font-size: 10px; background: var(--primary); color: #fff; text-transform: uppercase;
+}
+.titlebar .tb-person select {
+  max-width: 180px; text-overflow: ellipsis; border: 0; padding: 4px 2px; border-radius: 4px;
+  font: inherit; color: var(--text); background: transparent; cursor: pointer;
+}
+.titlebar .tb-person select:hover { background: var(--titlebar-hover); }
+.titlebar .tb-person option { background: var(--card); color: var(--text); }
 .window-root { height: 100dvh; display: flex; flex-direction: column; }
 .window-root > .window-body { flex: 1; min-height: 0; }
 .window-root .shell { height: 100%; }
+
+/* The error boundary's fallback (ErrorBoundary.tsx). */
+.error-screen {
+  height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 14px; padding: 24px; text-align: center; color: var(--text);
+}
+.error-screen h1 { margin: 0; font: 400 28px var(--title-font); color: var(--heading); }
+.error-screen p { margin: 0; max-width: 520px; color: var(--text-muted); }
+.error-screen pre {
+  max-width: min(720px, 90vw); max-height: 30dvh; overflow: auto; margin: 0; padding: 12px 14px;
+  text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+}
+.error-screen .error-actions { display: flex; gap: 10px; }

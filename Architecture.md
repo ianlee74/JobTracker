@@ -63,7 +63,12 @@ flowchart TB
   `busy_timeout = 5000`. The window polls `PRAGMA data_version` every 2 seconds and broadcasts
   `db.changed`, so writes from Claude or a search show up live.
 - **The window has no Windows frame** (like Night Shift). [TitleBar.tsx](src/renderer/TitleBar.tsx)
-  draws the controls and, when an update is ready, the Update button.
+  draws the window controls, the full-screen toggle and, when an update is ready, the Update
+  button. It sits outside App and its error boundary; App portals its own controls (☰, the rail
+  toggle, the person selector, ⚙) into the bar's two slots. Main reloads a crashed or failed
+  page, and only lets a window navigate to the app's own document
+  ([window-rules.ts](src/main/window-rules.ts)). See
+  [0089](docs/decisions/0089-title-bar-and-settings-pages.md).
 
 ## Modules
 
