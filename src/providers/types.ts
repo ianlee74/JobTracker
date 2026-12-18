@@ -54,3 +54,27 @@ export interface Provider {
   models(): Promise<string[]>;
   generate(req: GenerateRequest, model: string): Promise<{ text: string; model: string }>;
 }
+
+/** An agent run: a job search with JobTracker's MCP tools (limited to the run) and the web. */
+export interface RunRequest {
+  system: string;
+  prompt: string;
+  /** The search run; API providers serve the MCP tools in-process for it. */
+  runId: number;
+  /** How a CLI starts JobTracker's MCP server for this run (`JobTracker.exe --mcp --search-run <id>`). */
+  mcp: { command: string; args: string[]; env: Record<string, string> };
+  /** JSONL transcript, appended as the run goes. */
+  transcriptPath: string;
+  signal: AbortSignal;
+  /** A short line for the Searches view ("Searching the web…", "add_jobs"). */
+  onProgress?: (line: string) => void;
+}
+
+export interface RunResult {
+  text: string;
+  model: string;
+}
+
+export interface Runner {
+  run(req: RunRequest, model: string): Promise<RunResult>;
+}

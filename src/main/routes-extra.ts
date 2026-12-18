@@ -51,6 +51,90 @@ export async function extraRoutes(req: Request, url: URL, _parts: string[]): Pro
       if (!p) return json(400, { error: "unknown provider" });
       return json(200, { models: await p.models(), defaultModel: p.defaultModel });
     }
+    // ---- Settings → Data ----
+    if (url.pathname.startsWith("/api/data")) {
+      const data = await import("./data.js");
+      if (url.pathname === "/api/data" && method === "GET") return json(200, data.dataInfo());
+      if (url.pathname === "/api/data/open" && method === "POST") return json(200, { error: (await data.openDataFolder()) || null });
+      if (url.pathname === "/api/data/backup" && method === "POST") return json(200, { file: data.backupNow() });
+      if (url.pathname === "/api/data/import" && method === "POST") {
+        const { BrowserWindow } = await import("electron");
+        return json(200, await data.scheduleImport(BrowserWindow.getFocusedWindow()));
+      }
+      if (url.pathname === "/api/data/logos" && method === "POST") {
+        const { fillMissingLogos } = await import("../core/company-logos-backfill.js");
+        return json(200, await fillMissingLogos({ apply: !!(await body()).apply }));
+      }
+    }
+
+    // ---- Updates ----
+    if (url.pathname === "/api/update" && method === "GET") return json(200, (await import("./updater.js")).updateState());
+    if (url.pathname === "/api/update/check" && method === "POST") return json(200, (await import("./updater.js")).checkNow());
+    if (url.pathname === "/api/update/install" && method === "POST") return json(200, (await import("./updater.js")).installNow());
+
+    // ---- Settings → App ----
+    if (url.pathname === "/api/app-settings" && (method === "GET" || method === "PUT")) {
+      const { app } = await import("electron");
+      const { readConfig, writeConfig } = await import("../core/config.js");
+      if (method === "PUT") {
+        const b = await body();
+        const patch: any = {};
+        if (typeof b.keepInTray === "boolean") patch.keepInTray = b.keepInTray;
+        if (typeof b.catchUp === "boolean") patch.catchUp = b.catchUp;
+        if (Object.keys(patch).length) writeConfig(patch);
+        if (typeof b.startAtLogin === "boolean") {
+          app.setLoginItemSettings({ openAtLogin: b.startAtLogin, args: ["--hidden"] });
+        }
+      }
+      const c = readConfig();
+      return json(200, {
+        keepInTray: c.keepInTray !== false,
+        catchUp: c.catchUp !== false,
+        startAtLogin: app.getLoginItemSettings({ args: ["--hidden"] }).openAtLogin,
+        version: app.getVersion(),
+        packaged: app.isPackaged,
+      });
+    }
+
+    // ---- Job searches ----
+    if (url.pathname === "/api/searches" && method === "GET") {
+      const { listRuns } = await import("../core/search.js");
+      const { activeRuns } = await import("./search-schedule.js");
+      const personId = Number(url.searchParams.get("person")) || undefined;
+      return json(200, { runs: listRuns({ personId, limit: 200 }), active: activeRuns() });
+    }
+    if (url.pathname === "/api/searches/run" && method === "POST") {
+      const { startSearch } = await import("./search-schedule.js");
+      const { person_id } = await body();
+      return json(201, await startSearch(Number(person_id), "manual"));
+    }
+    const runMatch = /^\/api\/searches\/(\d+)(\/cancel|\/transcript)?$/.exec(url.pathname);
+    if (runMatch) {
+      const id = Number(runMatch[1]);
+      const { getRun } = await import("../core/search.js");
+      if (runMatch[2] === "/cancel" && method === "POST") {
+        const { cancelSearch } = await import("./search-schedule.js");
+        return cancelSearch(id) ? json(200, { cancelled: true }) : json(409, { error: "That search isn't running in this app." });
+      }
+      if (runMatch[2] === "/transcript" && method === "POST") {
+        const run = getRun(id);
+        if (!run?.transcript_path) return json(404, { error: "This run has no transcript." });
+        const { shell } = await import("electron");
+        const { dataDir } = await import("../core/paths.js");
+        const file = (await import("node:path")).join(dataDir(), run.transcript_path);
+        const err = await shell.openPath(file);
+        return err ? json(400, { error: err }) : json(200, { opened: file });
+      }
+      if (!runMatch[2] && method === "GET") {
+        const run = getRun(id);
+        return run ? json(200, run) : json(404, { error: "Not found" });
+      }
+    }
+    if (url.pathname === "/api/searches/fill-fields" && method === "POST") {
+      const { fillSearchFields } = await import("../search/fill-fields.js");
+      const { text } = await body();
+      return json(200, await fillSearchFields(String(text ?? "")));
+    }
   } catch (err) {
     return json(400, { error: err.message });
   }

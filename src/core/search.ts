@@ -1,0 +1,206 @@
+import fs from "node:fs";
+import path from "node:path";
+import { db, getPerson, SEARCH_TEXT_FIELDS } from "./db.js";
+import { bundledSkillsDir, dataDir, userSkillsDir } from "./paths.js";
+
+/**
+ * Automated job searches: the per-person search configuration and how it's rendered for the
+ * agent, and the `search_runs` records whose heartbeat is the one-run-per-person lock across
+ * processes (the window, a Windows scheduled task, the MCP server).
+ */
+
+// ---- Configuration ----
+
+export { SEARCH_FIELDS } from "../shared/search-fields.js";
+import { SEARCH_FIELDS } from "../shared/search-fields.js";
+
+export interface Schedule {
+  days: number[]; // 1 = Monday … 7 = Sunday
+  time: string; // "HH:MM", local time
+}
+
+export function parseSchedule(raw: unknown): Schedule | null {
+  try {
+    const s = typeof raw === "string" ? (raw.trim() ? JSON.parse(raw) : null) : raw;
+    if (!s || !Array.isArray(s.days) || typeof s.time !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(s.time)) return null;
+    const days = [...new Set(s.days.map(Number).filter((d: number) => Number.isInteger(d) && d >= 1 && d <= 7))].sort() as number[];
+    return days.length ? { days, time: s.time } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Why a person's search can't run, or null. The old skills had the same rule: never guess. */
+export function searchBlocker(person: any): string | null {
+  if (!person) return "No such person.";
+  if (!person.search_profile?.trim() && !person.search_requirements?.trim()) {
+    return `${person.name}'s search has no candidate profile or hard requirements yet. Fill them in under Settings → Job search.`;
+  }
+  return null;
+}
+
+/** The person section of the search prompt, with fixed headings. Empty fields are left out. */
+export function renderPersonSection(person: any): string {
+  const parts = [`# Person: ${person.name}`, "", `Pass \`person: "${person.name}"\` to every JobTracker tool that takes one.`];
+  for (const f of SEARCH_FIELDS) {
+    const v = String(person[f.key] ?? "").trim();
+    if (!v) continue;
+    parts.push("", `## ${f.heading}`, "");
+    if (f.key === "search_instructions") parts.push("These add to the hard requirements above; they never relax them.", "");
+    parts.push(v);
+  }
+  parts.push("", "## Selection policy", "", `Curate at most ${person.search_max_jobs ?? 10} jobs (a curated top ${person.search_max_jobs ?? 10}).`);
+  return parts.join("\n");
+}
+
+export function searchConfig(person: any) {
+  const fields = Object.fromEntries(SEARCH_FIELDS.map((f) => [f.key, person[f.key] ?? ""]));
+  return {
+    person: person.name,
+    person_id: person.id,
+    fields,
+    ready: !searchBlocker(person),
+    blocker: searchBlocker(person),
+    rendered: renderPersonSection(person),
+    limits: { max_jobs: person.search_max_jobs ?? 10, max_minutes: person.search_max_minutes ?? 30 },
+    schedule: { enabled: !!person.search_enabled, ...(parseSchedule(person.search_schedule) ?? { days: [], time: "" }), windows_task: !!person.search_use_windows_task },
+  };
+}
+
+/** The search engine skill: data/skills override (Customize skills), else the bundled copy. */
+export function searchSkill(): string {
+  for (const dir of [userSkillsDir(), bundledSkillsDir()]) {
+    const file = path.join(dir, "jobtracker-job-search", "SKILL.md");
+    if (fs.existsSync(file)) return fs.readFileSync(file, "utf8").replace(/^---[\s\S]*?---\s*/, "");
+  }
+  throw new Error("The jobtracker-job-search skill is missing from this installation.");
+}
+
+/** The whole system prompt for one run. */
+export function searchSystemPrompt(person: any, now = new Date()): string {
+  const date = now.toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+  return [
+    searchSkill(),
+    "",
+    "---",
+    "",
+    renderPersonSection(person),
+    "",
+    "---",
+    "",
+    "# This run",
+    "",
+    `- You are running ${person.name}'s automated job search inside the JobTracker app, with no one watching. Don't ask questions; make reasonable choices and say what you assumed in the report.`,
+    `- Today is ${date}.`,
+    `- add_jobs accepts at most ${person.search_max_jobs ?? 10} jobs this run; when it reports "limit reached", stop adding and write the report.`,
+    `- You have about ${person.search_max_minutes ?? 30} minutes. Leave time for Step 3 (writing) and the report.`,
+    "- There are no subagents here: do the work yourself.",
+    "- update_job in this run can only mark a `new` or `Interested` job \"No Longer Available\" (Step 4).",
+    "- The report is shown in JobTracker's Searches view: Markdown, short, no link to localhost.",
+  ].join("\n");
+}
+
+// ---- Run records ----
+
+export type RunStatus = "running" | "succeeded" | "failed" | "cancelled" | "timed_out";
+export type Trigger = "manual" | "schedule" | "task" | "catch_up";
+const STALE_MS = 2 * 60_000;
+
+export class RunLockedError extends Error {}
+
+const now = () => new Date().toISOString();
+
+/** Marks running rows whose heartbeat stopped (a crashed or killed process) as interrupted. */
+export function sweepStaleRuns(personId?: number) {
+  const cutoff = new Date(Date.now() - STALE_MS).toISOString();
+  db.prepare(
+    `UPDATE search_runs SET status = 'failed', finished_at = ?, error = CASE WHEN error = '' THEN 'Interrupted (the process running it stopped).' ELSE error END
+     WHERE status = 'running' AND COALESCE(heartbeat_at, started_at) < ? ${personId ? "AND person_id = ?" : ""}`,
+  ).run(...([now(), cutoff, ...(personId ? [personId] : [])] as any[]));
+}
+
+/** Claims the person's lock and creates the run row, or throws RunLockedError. Atomic across processes. */
+export function startRun(personId: number, triggeredBy: Trigger, provider: string, model: string): any {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    sweepStaleRuns(personId);
+    const running = db.prepare("SELECT id FROM search_runs WHERE person_id = ? AND status = 'running'").get(personId);
+    if (running) throw new RunLockedError(`A search for ${getPerson(personId)?.name ?? "this person"} is already running.`);
+    const t = now();
+    const info = db
+      .prepare("INSERT INTO search_runs (person_id, triggered_by, provider, model, status, started_at, heartbeat_at, pid) VALUES (?, ?, ?, ?, 'running', ?, ?, ?)")
+      .run(personId, triggeredBy, provider, model, t, t, process.pid);
+    db.exec("COMMIT");
+    return getRun(Number(info.lastInsertRowid));
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
+/** A run that never started (locked, not configured), recorded so the Searches view shows why. */
+export function recordSkippedRun(personId: number, triggeredBy: Trigger, error: string) {
+  const t = now();
+  db.prepare("INSERT INTO search_runs (person_id, triggered_by, provider, status, started_at, finished_at, error) VALUES (?, ?, '', 'failed', ?, ?, ?)").run(personId, triggeredBy, t, t, error);
+}
+
+export function heartbeat(runId: number) {
+  db.prepare("UPDATE search_runs SET heartbeat_at = ? WHERE id = ? AND status = 'running'").run(now(), runId);
+}
+
+export function updateRun(runId: number, fields: Partial<{ provider: string; model: string; transcript_path: string; report: string }>) {
+  const keys = Object.keys(fields).filter((k) => ["provider", "model", "transcript_path", "report"].includes(k));
+  if (!keys.length) return;
+  db.prepare(`UPDATE search_runs SET ${keys.map((k) => `${k} = ?`).join(", ")} WHERE id = ?`).run(...keys.map((k) => (fields as any)[k]), runId);
+}
+
+export function finishRun(runId: number, status: Exclude<RunStatus, "running">, o: { report?: string; error?: string } = {}) {
+  db.prepare("UPDATE search_runs SET status = ?, finished_at = ?, report = COALESCE(?, report), error = COALESCE(?, error) WHERE id = ? AND status = 'running'").run(
+    status,
+    now(),
+    o.report ?? null,
+    o.error ?? null,
+    runId,
+  );
+  return getRun(runId);
+}
+
+/** add_jobs in a search run: how many more it may add, and the counters. */
+export function runAllowance(runId: number): { remaining: number; run: any } {
+  const run = getRun(runId);
+  if (!run) throw new Error(`No search run ${runId}`);
+  const person = getPerson(run.person_id);
+  return { remaining: Math.max(0, (person?.search_max_jobs ?? 10) - run.jobs_added), run };
+}
+
+export function countRunJobs(runId: number, added: number, skipped: number) {
+  db.prepare("UPDATE search_runs SET jobs_added = jobs_added + ?, jobs_skipped = jobs_skipped + ? WHERE id = ?").run(added, skipped, runId);
+}
+
+export function getRun(id: number): any {
+  const r = db.prepare("SELECT search_runs.*, people.name AS person_name FROM search_runs LEFT JOIN people ON people.id = search_runs.person_id WHERE search_runs.id = ?").get(id);
+  return r ?? null;
+}
+
+export function listRuns({ personId, limit = 100 }: { personId?: number; limit?: number } = {}): any[] {
+  sweepStaleRuns();
+  return db
+    .prepare(
+      `SELECT search_runs.*, people.name AS person_name FROM search_runs LEFT JOIN people ON people.id = search_runs.person_id
+       ${personId ? "WHERE person_id = ?" : ""} ORDER BY started_at DESC, id DESC LIMIT ?`,
+    )
+    .all(...([...(personId ? [personId] : []), limit] as any[]));
+}
+
+/** The latest run of any kind for a person that started at or after `since` (catch-up). */
+export function runSince(personId: number, since: Date): any {
+  return db.prepare("SELECT * FROM search_runs WHERE person_id = ? AND started_at >= ? ORDER BY started_at DESC LIMIT 1").get(personId, since.toISOString()) ?? null;
+}
+
+export function transcriptDir(): string {
+  const d = path.join(dataDir(), "search-runs");
+  fs.mkdirSync(d, { recursive: true });
+  return d;
+}
+
+export { SEARCH_TEXT_FIELDS };

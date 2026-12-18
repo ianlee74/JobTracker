@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { fetchSettings, saveSettings } from './api';
 import { desktop } from './desktop';
 import AppSettings from './AppSettings';
+import SearchSettings, { searchValuesFrom, searchPayload } from './SearchSettings';
 
 // Settings store plain paths, not file:// URLs; strip the scheme if one was
 // pasted (Node handles forward or back slashes either way).
@@ -16,7 +17,7 @@ const valuesFrom = (s) => ({
   name: s.person_name ?? '',
   preferredName: s.preferred_name || '',
   email: s.email || '',
-  searchInstructions: s.search_instructions || '',
+  search: searchValuesFrom(s),
   resumePath: s.resume_path ?? '',
   documentsDir: s.documents_dir ?? ''
 });
@@ -29,13 +30,13 @@ const valuesFrom = (s) => ({
 // App mounts this with key={personId}, so switching person remounts it with
 // a fresh form. Edits are kept until Save settings; dirty state is reported
 // through onDirtyChange so App can ask before navigating away.
-export default function SettingsPage({ personId, personName, onBack, onDirtyChange, onSaved }: any) {
+export default function SettingsPage({ personId, personName, onBack, onDirtyChange, onSaved, aiReady, onOpenSearches }: any) {
   const [settings, setSettings] = useState<any>(null);
   const [baseline, setBaseline] = useState<any>(null);
   const [name, setName] = useState(personName || '');
   const [preferredName, setPreferredName] = useState('');
   const [email, setEmail] = useState('');
-  const [searchInstructions, setSearchInstructions] = useState('');
+  const [search, setSearch] = useState<any>(null);
   const [resumePath, setResumePath] = useState('');
   const [documentsDir, setDocumentsDir] = useState('');
   const [saving, setSaving] = useState(false);
@@ -45,7 +46,7 @@ export default function SettingsPage({ personId, personName, onBack, onDirtyChan
     setName(values.name);
     setPreferredName(values.preferredName);
     setEmail(values.email);
-    setSearchInstructions(values.searchInstructions);
+    setSearch(values.search);
     setResumePath(values.resumePath);
     setDocumentsDir(values.documentsDir);
   };
@@ -65,8 +66,8 @@ export default function SettingsPage({ personId, personName, onBack, onDirtyChan
     return () => { cancelled = true; };
   }, [personId]);
 
-  const current = { name, preferredName, email, searchInstructions, resumePath, documentsDir };
-  const dirty = Boolean(baseline) && Object.keys(current).some(k => current[k] !== baseline[k]);
+  const current = { name, preferredName, email, search, resumePath, documentsDir };
+  const dirty = Boolean(baseline) && Object.keys(current).some(k => JSON.stringify(current[k]) !== JSON.stringify(baseline[k]));
 
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
@@ -103,7 +104,8 @@ export default function SettingsPage({ personId, personName, onBack, onDirtyChan
     setError(null);
     try {
       const path = cleanPath(resumePath);
-      await saveSettings(personId, { name, preferred_name: preferredName.trim(), email: email.trim(), search_instructions: searchInstructions, resume_path: path, documents_dir: cleanPath(documentsDir) });
+      const saved = await saveSettings(personId, { name, preferred_name: preferredName.trim(), email: email.trim(), ...searchPayload(search), resume_path: path, documents_dir: cleanPath(documentsDir) });
+      if (saved?.task_error) setError(`Settings saved, but the Windows task couldn't be updated: ${saved.task_error}`);
       onSaved?.();
       const s = await fetchSettings(personId);
       const values = valuesFrom(s);
@@ -206,24 +208,17 @@ export default function SettingsPage({ personId, personName, onBack, onDirtyChan
             </div>
           </section>
 
-          <section className="settings-section" aria-labelledby="settings-job-search">
-            <h2 id="settings-job-search">Job search</h2>
-            <div className="settings-row stacked">
-              <label htmlFor="settings-search-instructions">Job search instructions</label>
-              <div className="settings-field">
-                <textarea
-                  id="settings-search-instructions"
-                  rows={6}
-                  value={searchInstructions}
-                  onChange={e => setSearchInstructions(e.target.value)}
-                  placeholder="e.g. Staff-level backend roles, remote or Austin, $180k+ base; skip agencies and anything requiring relocation."
-                />
-                <span className="settings-hint">
-                  Standing guidance for the AI that searches for this person's jobs — target roles, locations, salary floor, preferred sources, deal-breakers.
-                </span>
-              </div>
-            </div>
-          </section>
+          {search && (
+            <SearchSettings
+              personId={personId}
+              value={search}
+              onChange={setSearch}
+              blocker={settings.search_blocker}
+              dirty={dirty}
+              aiReady={aiReady}
+              onOpenSearches={onOpenSearches}
+            />
+          )}
 
           <section className="settings-section" aria-labelledby="settings-resume">
             <h2 id="settings-resume">Resume &amp; documents</h2>

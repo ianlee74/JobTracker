@@ -1,5 +1,23 @@
 import { useEffect, useState } from 'react';
-import { desktop } from './desktop';
+import { apiUrl, desktop } from './desktop';
+
+/** Title bar → Update: shown once a downloaded update is ready (see src/main/updater.ts). */
+function UpdateButton() {
+  const [u, setU] = useState<any>(null);
+  useEffect(() => {
+    if (!desktop) return;
+    fetch(apiUrl('/api/update')).then(r => r.json()).then(setU).catch(() => {});
+    return desktop.on('update.state', s => setU(s));
+  }, []);
+  if (u?.status !== 'ready') return null;
+  const install = () => fetch(apiUrl('/api/update/install'), { method: 'POST' }).then(r => r.json()).then(setU).catch(() => {});
+  return (
+    <button className="tb-update" onClick={install} disabled={u.waitingForSearch}
+      title={u.waitingForSearch ? 'Installs when the running search finishes' : `Restart into JobTracker ${u.version}`}>
+      {u.waitingForSearch ? 'Update after search…' : `Update to ${u.version}`}
+    </button>
+  );
+}
 
 /**
  * The window's title bar, drawn by the page because the window has no Windows frame (as in
@@ -22,6 +40,7 @@ export default function TitleBar() {
       <img className="tb-logo" src="/hound.png" alt="" width={16} height={16} />
       <span className="tb-name">JobTracker</span>
       <span className="tb-grow" />
+      <UpdateButton />
       {!mac && (
         <div className="tb-controls">
           <button className="tb-btn" aria-label="Minimize" title="Minimize" onClick={() => void desktop!.window('minimize')}>

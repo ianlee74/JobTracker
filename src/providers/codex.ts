@@ -97,3 +97,47 @@ export const codex: Provider = {
     }
   },
 };
+
+/** A job search run: JSONL events, JobTracker's MCP server for the run, live web search. */
+export async function codexRun(req: import("./types.js").RunRequest, model: string) {
+  const { runCli, toolLine } = await import("./agent-cli.js");
+  const { e, file, version } = await setup();
+  if (!version) throw new ProviderError("not_ready", `Codex isn't installed. ${installText("codex")}`);
+  const dir = fs.mkdtempSync(path.join(neutralDir(), "run-"));
+  try {
+    const envTable = Object.entries(req.mcp.env).map(([k, v]) => `${toml(k)}=${toml(v)}`).join(",");
+    const args = [
+      "exec", "--json", "--skip-git-repo-check", "--ignore-user-config", "--ephemeral",
+      "-C", dir, "-s", "read-only", ...FILE_STORE,
+      "-c", 'approval_policy="never"',
+      "-c", 'web_search="live"',
+      "-c", `mcp_servers.jobtracker={command=${toml(req.mcp.command)},args=[${req.mcp.args.map(toml).join(",")}],env={${envTable}},required=true,default_tools_approval_mode="approve",tool_timeout_sec=600,startup_timeout_sec=60}`,
+      ...(model ? ["-m", model] : []),
+      "-",
+    ];
+    const prompt = ["<instructions>", req.system, "Don't run shell commands or edit files: use the JobTracker tools and web search.", "</instructions>", "", req.prompt].join("\n");
+    let answer = "";
+    let error = "";
+    const r = await runCli(file, args, prompt, {
+      env: e,
+      cwd: dir,
+      transcriptPath: req.transcriptPath,
+      signal: req.signal,
+      onLine: (ev) => {
+        const it = ev.item;
+        if (ev.type === "item.completed" && it?.type === "agent_message" && typeof it.text === "string") answer = it.text;
+        if (ev.type === "item.started" && it?.type === "mcp_tool_call") req.onProgress?.(toolLine(String(it.tool ?? "")));
+        if (ev.type === "item.started" && it?.type === "web_search") req.onProgress?.("Searching the web…");
+        if (ev.type === "error" || ev.type === "turn.failed") error = String(ev.message ?? ev.error?.message ?? "");
+      },
+    });
+    if (r.aborted) throw new Error("aborted");
+    if (!answer.trim()) {
+      const why = [error, r.stderr].filter(Boolean).join("\n").trim();
+      throw classify(why) ?? new Error(`Codex finished without a report (exit ${r.code}): ${why.slice(0, 300)}`);
+    }
+    return { text: answer.trim(), model: model || "Codex default" };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}

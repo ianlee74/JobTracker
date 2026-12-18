@@ -17,7 +17,8 @@ setSecretResolver((name) => secretFile().get(name));
  * Main process. One executable, three modes, chosen by argv:
  *   (none)                 the window
  *   --mcp                  a stdio MCP server with no window (src/main/mcp.ts)
- *   --run-search <person>  a headless job search (src/main/headless-search.ts)
+ *   --run-search <person>  a job search started by a Windows task: the app without a window.
+ *                          When the app is already open it takes the run over (second-instance).
  */
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -35,28 +36,43 @@ if (mode === "mcp") {
   console.info = console.error;
   app.dock?.hide();
   void import("./mcp.js").then((m) => m.runMcp(argv));
-} else if (mode === "search") {
-  void import("./headless-search.js").then((m) => m.runHeadlessSearch(argv));
 } else {
-  runWindow();
+  runWindow(mode === "search");
 }
 
-function runWindow() {
+/** The person id after --run-search. */
+function searchArg(args: string[]): number | null {
+  const at = args.indexOf("--run-search");
+  const id = at >= 0 ? Number(args[at + 1]) : NaN;
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+function runWindow(headless: boolean) {
   registerScheme();
+  // A second start hands its arguments to the running app and exits: the window comes forward,
+  // or a Windows task's search runs here.
   if (!app.requestSingleInstanceLock()) {
     app.quit();
     return;
   }
 
   let win: BrowserWindow | null = null;
+  let quitting = false;
+
+  function showWindow() {
+    if (!win) createWindow();
+    if (win!.isMinimized()) win!.restore();
+    win!.show();
+    win!.focus();
+  }
 
   app.on("second-instance", (_e, args) => {
-    if (win) {
-      if (win.isMinimized()) win.restore();
-      win.show();
-      win.focus();
+    const personId = searchArg(args);
+    if (personId) {
+      void import("./search-schedule.js").then((m) => m.startSearch(personId, "task").catch(() => {}));
+      return;
     }
-    void import("./app-events.js").then((m) => m.secondInstance(args));
+    showWindow();
   });
 
   /** Opens what a link points at: the web in the browser, local files with their own app. */
@@ -193,25 +209,68 @@ function runWindow() {
   });
 
   app.whenReady().then(async () => {
-    handleScheme(path.join(here, "../renderer"));
-    createWindow();
+    const rendererDir = path.join(here, "../renderer");
+    // Before anything opens the database: a pending import, or the first-run offer.
+    await (await import("./data.js")).prepareData({ interactive: !headless });
+    handleScheme(rendererDir);
+    if (!headless) createWindow();
     const events = await import("./app-events.js");
     events.started({
-      showWindow: () => {
-        if (!win) createWindow();
-        win?.show();
-        win?.focus();
-      },
+      showWindow,
       getWindow: () => win,
       broadcast: (topic, data) => {
         for (const c of webContents.getAllWebContents()) c.send("jt:topic", topic, data);
       },
     });
+    const schedule = await import("./search-schedule.js");
+    const { createTray, trayIconPath } = await import("./tray.js");
+    createTray({
+      iconPath: trayIconPath(rendererDir),
+      showWindow,
+      runNow: (personId) => void schedule.startSearch(personId, "manual").catch(() => {}),
+      quit: () => {
+        quitting = true;
+        app.quit();
+      },
+    });
+    schedule.startScheduler();
+    const { startUpdater } = await import("./updater.js");
+    const appEvents = await import("./app-events.js");
+    const data = await import("./data.js");
+    startUpdater({
+      busy: () => schedule.activeRuns().length > 0,
+      broadcast: (st) => appEvents.context()?.broadcast("update.state", st),
+      backup: () => {
+        try {
+          data.backupNow();
+        } catch (err) {
+          console.error("Backup before update failed:", err);
+        }
+      },
+    });
+    if (headless) {
+      const personId = searchArg(argv);
+      if (personId) await schedule.startSearch(personId, "task").catch(() => {});
+      // Quit when the run ends, unless a window was opened meanwhile.
+      const check = setInterval(() => {
+        if (schedule.activeRuns().length || win) return;
+        clearInterval(check);
+        app.quit();
+      }, 2000);
+    }
   });
 
   app.on("window-all-closed", () => {
     void import("./app-events.js").then((m) => {
-      if (!m.keepsRunning()) app.quit();
+      if (quitting) return app.quit();
+      void import("./search-schedule.js").then((s) => {
+        // Stay in the tray (setting), and always while a search is running.
+        if (!m.keepsRunning() && !s.activeRuns().length) app.quit();
+      });
     });
+  });
+
+  app.on("before-quit", () => {
+    quitting = true;
   });
 }

@@ -7,3 +7,8 @@ import { app } from "electron";
 if (!process.env.JOBTRACKER_RESOURCES) {
   process.env.JOBTRACKER_RESOURCES = app.isPackaged ? process.resourcesPath : app.getAppPath();
 }
+
+// How a search's agent CLI starts this app's MCP server (`<self> --mcp --search-run <id>`).
+process.env.JOBTRACKER_SELF = JSON.stringify(
+  app.isPackaged ? { command: process.execPath, args: [] } : { command: process.execPath, args: [app.getAppPath()] },
+);

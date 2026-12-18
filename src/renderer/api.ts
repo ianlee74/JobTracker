@@ -149,3 +149,24 @@ export const saveProviders = (providers) =>
 export const saveProviderKey = (provider, key) =>
   request('/api/ai/key', { method: 'PUT', body: JSON.stringify({ provider, key }) });
 export const fetchProviderModels = (provider) => request(`/api/ai/models?provider=${encodeURIComponent(provider)}`);
+
+// ---- Desktop: job searches ----
+export const fetchSearches = (personId?) => request(`/api/searches${personId ? `?person=${personId}` : ''}`);
+export const fetchSearchRun = (id) => request(`/api/searches/${id}`);
+export const runSearchNow = (personId) =>
+  request('/api/searches/run', { method: 'POST', body: JSON.stringify({ person_id: personId }) });
+export const cancelSearch = (id) => request(`/api/searches/${id}/cancel`, { method: 'POST' });
+export const openSearchTranscript = (id) => request(`/api/searches/${id}/transcript`, { method: 'POST' });
+export const fillSearchFields = (text) =>
+  request('/api/searches/fill-fields', { method: 'POST', body: JSON.stringify({ text }) });
+
+// ---- Desktop: app settings ----
+export const fetchAppSettings = () => request('/api/app-settings');
+export const saveAppSettings = (patch) => request('/api/app-settings', { method: 'PUT', body: JSON.stringify(patch) });
+
+// ---- Desktop: data folder ----
+export const fetchDataInfo = () => request('/api/data');
+export const openDataFolder = () => request('/api/data/open', { method: 'POST' });
+export const backupData = () => request('/api/data/backup', { method: 'POST' });
+export const importData = () => request('/api/data/import', { method: 'POST' });
+export const fillLogos = (apply) => request('/api/data/logos', { method: 'POST', body: JSON.stringify({ apply }) });

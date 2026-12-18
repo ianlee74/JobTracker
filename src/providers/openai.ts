@@ -97,3 +97,54 @@ export const openai: Provider = {
     }
   },
 };
+
+/** A job search run: a Responses API loop with JobTracker's tools in-process, web search and a fetch tool. */
+export async function openaiRun(req: import("./types.js").RunRequest, model: string) {
+  const { runTools, transcript, fetchText } = await import("./agent-api.js");
+  const { toolLine } = await import("./agent-cli.js");
+  const api = await client();
+  const use = model || newestGpt(await listModels().catch(() => [])) || "gpt-5";
+  const log = transcript(req.transcriptPath);
+  const t = await runTools(req.runId);
+  try {
+    const tools: any[] = [
+      ...t.tools.map((x) => ({ type: "function", name: x.name, description: x.description ?? "", parameters: x.inputSchema, strict: false })),
+      { type: "function", name: "fetch_url", description: "Fetch a web page (such as a job posting on the employer's site) and return its text.", parameters: { type: "object", properties: { url: { type: "string" } }, required: ["url"] }, strict: false },
+      { type: "web_search" },
+    ];
+    let input: any[] = [{ role: "user", content: req.prompt }];
+    let previous: string | undefined;
+    for (let turn = 0; turn < 300; turn++) {
+      if (req.signal.aborted) throw new Error("aborted");
+      let r: any;
+      try {
+        r = await api.responses.create({ model: use, instructions: req.system, input, tools, ...(previous ? { previous_response_id: previous } : {}) } as any, { signal: req.signal });
+      } catch (err) {
+        if (req.signal.aborted) throw new Error("aborted");
+        if (err?.status === 401) throw new ProviderError("signed_out", "The OpenAI API key was refused.");
+        if (err?.status === 429) throw new ProviderError("usage_limit", `OpenAI API rate or quota limit: ${err.message}`);
+        if (err?.status === 503) throw new ProviderError("overloaded", `The OpenAI API is overloaded: ${err.message}`);
+        throw err;
+      }
+      log({ type: "response", output: r.output });
+      previous = r.id;
+      const calls = (r.output ?? []).filter((o: any) => o.type === "function_call");
+      for (const o of r.output ?? []) if (o.type === "web_search_call") req.onProgress?.("Searching the web…");
+      if (!calls.length) return { text: String(r.output_text ?? "").trim(), model: r.model ?? use };
+      input = [];
+      for (const c of calls) {
+        req.onProgress?.(toolLine(c.name));
+        let args: any = {};
+        try {
+          args = JSON.parse(c.arguments || "{}");
+        } catch {}
+        const out = c.name === "fetch_url" ? { text: await fetchText(String(args.url ?? ""), req.signal).catch((e) => `Error: ${e.message}`), isError: false } : await t.call(c.name, args);
+        log({ type: "tool_result", name: c.name, isError: out.isError, text: out.text.slice(0, 4000) });
+        input.push({ type: "function_call_output", call_id: c.call_id, output: out.text.slice(0, 100_000) });
+      }
+    }
+    throw new Error("The search used too many turns and was stopped.");
+  } finally {
+    await t.close();
+  }
+}

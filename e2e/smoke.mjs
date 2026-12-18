@@ -6,7 +6,7 @@ import path from 'node:path';
 const [home, out, extra] = process.argv.slice(2);
 const app = await electron.launch({
   args: [path.resolve('.')],
-  env: { ...process.env, JOBTRACKER_HOME: path.resolve(home), ANTHROPIC_API_KEY: '' },
+  env: { ...process.env, JOBTRACKER_HOME: path.resolve(home), ANTHROPIC_API_KEY: '', JOBTRACKER_NO_FIRST_RUN: '1' },
 });
 const logs = [];
 const page = await app.firstWindow();

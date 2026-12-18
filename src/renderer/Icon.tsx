@@ -3,6 +3,7 @@ import React from 'react';
 const paths = {
   Jobs: 'M4 7h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V9q0-2 2-2M8 7V4q0-1 1-1h6q1 0 1 1v3M2 12h20M12 11v3',
   Companies: 'M2 21h20M5 21V3h14v18M9 7h1m4 0h1M9 11h1m4 0h1M9 15h1m4 0h1M11 21v-3h2v3',
+  Searches: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6M10 6.5V10l2.5 1.5',
   Contacts: 'M2 21v-2q0-5 7-5t7 5v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M16 3q6 4 0 8M18 14q4 1 4 7',
   user: 'M3 21q0-7 9-7t9 7M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
   layers: 'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',

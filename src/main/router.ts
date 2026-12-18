@@ -12,6 +12,7 @@ import {
 } from "../core/db.js";
 import { generateJobDocuments, saveUploadedDocument, deleteJobDocumentFiles, documentsDir } from "../core/generate.js";
 import { composeInterestedEmail } from "../core/email.js";
+import { parseSchedule, searchBlocker, SEARCH_TEXT_FIELDS } from "../core/search.js";
 import { researchCompany, researchJob, findNewCompanyLogo } from "../core/research.js";
 import { generateInterviewQuestions } from "../core/interview.js";
 import { aiReady } from "../core/ai.js";
@@ -86,6 +87,14 @@ export async function settingsPayload(person) {
     preferred_name: person.preferred_name,
     email: person.email,
     search_instructions: person.search_instructions,
+    // Job search: the structured configuration, schedule and limits.
+    ...Object.fromEntries(SEARCH_TEXT_FIELDS.map((k) => [k, person[k] ?? ""])),
+    search_enabled: !!person.search_enabled,
+    search_schedule: parseSchedule(person.search_schedule) ?? { days: [1, 2, 3, 4, 5], time: "07:00" },
+    search_use_windows_task: !!person.search_use_windows_task,
+    search_max_jobs: person.search_max_jobs ?? 10,
+    search_max_minutes: person.search_max_minutes ?? 30,
+    search_blocker: searchBlocker(person),
     resume_path: person.resume_path,
     documents_dir: person.documents_dir,
     documents_dir_effective: documentsDir(person),
@@ -300,7 +309,10 @@ async function route(req: Request): Promise<Response> {
     }
     if (method === "DELETE") {
       try {
-        return deletePerson(id) ? json(200, { deleted: true }) : json(404, { error: "Not found" });
+        if (!deletePerson(id)) return json(404, { error: "Not found" });
+        // Their Windows task goes with them.
+        await import("./search-schedule.js").then((m) => m.personDeleted(id)).catch(() => {});
+        return json(200, { deleted: true });
       } catch (err) {
         return json(400, { error: err.message });
       }
@@ -361,8 +373,17 @@ async function route(req: Request): Promise<Response> {
       } catch (err) {
         return json(400, { error: err.message });
       }
+      // The schedule may have changed: update the in-app timer and the Windows task.
+      let task_error: string | null = null;
+      try {
+        const { personScheduleChanged } = await import("./search-schedule.js");
+        await personScheduleChanged(person);
+      } catch (err) {
+        task_error = err.message;
+      }
+      return json(200, { ...(await settingsPayload(person)), task_error });
     }
-    if (method === "GET" || method === "PATCH") return json(200, await settingsPayload(person));
+    if (method === "GET") return json(200, await settingsPayload(person));
   }
 
   if (method === "GET" && url.pathname === "/api/document") {

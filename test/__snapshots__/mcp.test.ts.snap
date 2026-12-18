@@ -45,6 +45,14 @@ exports[`lists the same tools with the same arguments 1`] = `
   ],
   "add_person": [
     "name",
+    "search_avoid",
+    "search_categories",
+    "search_companies",
+    "search_industries",
+    "search_profile",
+    "search_report_extras",
+    "search_requirements",
+    "search_roles",
   ],
   "configure_document_generation": [
     "documents_dir",
@@ -77,6 +85,9 @@ exports[`lists the same tools with the same arguments 1`] = `
     "person",
     "url",
   ],
+  "get_search_config": [
+    "person",
+  ],
   "get_summary": [
     "person",
   ],
@@ -93,6 +104,7 @@ exports[`lists the same tools with the same arguments 1`] = `
     "url",
   ],
   "list_jobs": [
+    "brief",
     "company",
     "include_not_interested_companies",
     "level",
@@ -180,7 +192,15 @@ exports[`lists the same tools with the same arguments 1`] = `
     "new_name",
     "person",
     "preferred_name",
+    "search_avoid",
+    "search_categories",
+    "search_companies",
+    "search_industries",
     "search_instructions",
+    "search_profile",
+    "search_report_extras",
+    "search_requirements",
+    "search_roles",
   ],
 }
 `;

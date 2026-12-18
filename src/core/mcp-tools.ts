@@ -5,15 +5,36 @@ import { generateJobDocuments, documentsDir, hasApiCredentials } from './generat
 import { composeInterestedEmail } from './email.js';
 import { researchCompany, findNewCompanyLogo } from './research.js';
 import { generateInterviewQuestions } from './interview.js';
+import { getRun, runAllowance, countRunJobs, searchConfig, SEARCH_FIELDS } from './search.js';
 
-// Registers every JobTracker tool on a fresh McpServer. Shared between the
-// stdio entry point (mcp-server.js, local dev) and the remote /mcp endpoint
-// on the HTTP server.
-export function createMcpServer() {
+// The tools an automated search run gets. The rest (person, interview and contact writes,
+// delete_job, document generation) are withheld, which enforces the search skill's rule
+// never to alter the person's own records; update_job is limited to Step 4's "No Longer
+// Available" (see below).
+const SEARCH_RUN_TOOLS = new Set([
+  'list_people', 'list_jobs', 'get_job', 'list_companies', 'get_summary', 'get_search_config',
+  'add_jobs', 'add_company', 'update_company', 'research_company', 'list_contacts', 'update_job'
+]);
+
+// Registers every JobTracker tool on a fresh McpServer: for `JobTracker.exe --mcp` (any MCP
+// client), and in-process for API-key search runs. With searchRunId, the server serves one
+// search run: only SEARCH_RUN_TOOLS, add_jobs capped at the person's max jobs, and every write
+// limited to the run's person.
+export function createMcpServer(opts: { searchRunId?: number } = {}) {
 const server = new McpServer({
   name: 'jobtracker',
   version: '1.0.0'
 });
+const run = opts.searchRunId ? getRun(opts.searchRunId) : null;
+if (opts.searchRunId && !run) throw new Error(`No search run ${opts.searchRunId}`);
+if (run) {
+  const register = server.registerTool.bind(server);
+  (server as any).registerTool = (name, config, handler) => (SEARCH_RUN_TOOLS.has(name) ? register(name, config, handler) : undefined);
+}
+// In a search run, a write must be for the run's person.
+function runPerson(personId) {
+  if (run && personId !== run.person_id) throw new Error(`This search run is for ${run.person_name}; it can't write another person's records.`);
+}
 
 const statusEnum = z.enum(STATUSES as [string, ...string[]]);
 
@@ -71,9 +92,14 @@ function ok(data) {
   return { content: [{ type: 'text' as const, text: JSON.stringify(data, null, 2) }] };
 }
 
+// The structured search configuration fields (optional on add_person and update_person).
+const searchFieldArgs = Object.fromEntries(
+  SEARCH_FIELDS.filter(f => f.key !== 'search_instructions').map(f => [f.key, z.string().optional().describe(`${f.label}: ${f.hint} Replaces the existing value (empty string to clear).`)])
+);
+
 server.registerTool('list_people', {
   title: 'List people',
-  description: 'List the people (candidates) whose job searches are tracked, with each person\'s job count, preferred_name (the name their generated cover letters are signed with), document-generation config (standard resume path, documents folder), and search_instructions — that person\'s own guidance for how to look for their jobs. Before searching for jobs for a person, read their search_instructions and follow them.',
+  description: 'List the people (candidates) whose job searches are tracked, with each person\'s job count, preferred_name (the name their generated cover letters are signed with), document-generation config (standard resume path, documents folder), their job-search configuration (search_profile, search_requirements, search_roles, search_industries, search_companies, search_avoid, search_categories, search_report_extras, and search_instructions = special instructions), and their search schedule and limits. Before searching for jobs for a person, call get_search_config and follow it.',
   inputSchema: {}
 }, async () => ok(listPeople()));
 
@@ -81,9 +107,13 @@ server.registerTool('add_person', {
   title: 'Add a person',
   description: 'Add a new person (candidate) to track jobs for. Their standard resume and documents folder can then be set with configure_document_generation.',
   inputSchema: {
-    name: z.string().describe('The person\'s name (must be unique)')
+    name: z.string().describe('The person\'s name (must be unique)'),
+    ...searchFieldArgs
   }
-}, async ({ name }) => ok(addPerson(name)));
+}, async ({ name, ...search }) => {
+  const person = addPerson(name);
+  return ok(Object.keys(search).length ? updatePerson(person.id, search) : person);
+});
 
 server.registerTool('update_person', {
   title: 'Update a person',
@@ -93,17 +123,25 @@ server.registerTool('update_person', {
     new_name: z.string().optional().describe('The new name'),
     preferred_name: z.string().optional().describe('The name to sign generated cover letters with, e.g. "Ian Lee" when the resume says "Richard Ian Lee". Empty string to clear, which signs with the name on the resume.'),
     email: z.string().optional().describe('The person\'s email address (empty string to clear)'),
-    search_instructions: z.string().optional().describe('Job-search instructions for this person, followed by the AI whenever it searches for their jobs. Replaces the existing instructions (empty string to clear).')
+    search_instructions: z.string().optional().describe('Special instructions for this person\'s job search: anything the structured search fields don\'t cover. They add to the hard requirements, never override them. Replaces the existing instructions (empty string to clear).'),
+    ...searchFieldArgs
   }
-}, async ({ person, new_name, preferred_name, email, search_instructions }) => {
+}, async ({ person, new_name, preferred_name, email, search_instructions, ...search }) => {
   const fields: any = {};
   if (new_name !== undefined) fields.name = new_name;
   if (preferred_name !== undefined) fields.preferred_name = preferred_name;
   if (email !== undefined) fields.email = email;
   if (search_instructions !== undefined) fields.search_instructions = search_instructions;
-  if (!Object.keys(fields).length) throw new Error('Provide new_name, preferred_name, email, and/or search_instructions');
+  for (const [k, v] of Object.entries(search)) if (v !== undefined) fields[k] = v;
+  if (!Object.keys(fields).length) throw new Error('Provide new_name, preferred_name, email, search_instructions, and/or a search field');
   return ok(updatePerson(resolvePerson(person).id, fields));
 });
+
+server.registerTool('get_search_config', {
+  title: 'Get a person\'s search configuration',
+  description: 'Get the job-search configuration for one person: candidate profile, hard requirements, role categories, industries, companies to check, false positives to avoid, category labels, report extras and special instructions, plus the rendered person section (the same text JobTracker\'s own search runs use) and the run limits (max_jobs = the curated top N). Call this before searching for jobs for a person and follow it; never guess at requirements it leaves out.',
+  inputSchema: { person: personArg }
+}, async ({ person }) => ok(searchConfig(getPerson(resolvePerson(person).id))));
 
 server.registerTool('list_jobs', {
   title: 'List jobs',
@@ -116,14 +154,19 @@ server.registerTool('list_jobs', {
     q: z.string().optional().describe('Free-text search across title, company, category, fit, notes, salary, rejection reason, missing skills, application notes, and referred_by'),
     since: z.string().optional().describe('Only jobs found on/after this date (YYYY-MM-DD)'),
     limit: z.number().int().positive().optional().describe('Max rows to return'),
-    include_not_interested_companies: z.boolean().optional().describe('Jobs from companies their owner marked "not interested" are hidden by default; pass true to include them')
+    include_not_interested_companies: z.boolean().optional().describe('Jobs from companies their owner marked "not interested" are hidden by default; pass true to include them'),
+    brief: z.boolean().optional().describe('Return only id, title, company, status, url, date_found and rejection_reason per job, for scanning a long history (duplicates, past rejections) without the full notes')
   }
-}, async ({ person, include_not_interested_companies, ...args }) =>
-  ok(listJobs({
+}, async ({ person, include_not_interested_companies, brief, ...args }) => {
+  const rows = listJobs({
     ...args,
     personId: person ? resolvePerson(person).id : undefined,
     excludeNotInterestedCompanies: !include_not_interested_companies
-  })));
+  });
+  return ok(brief
+    ? rows.map((j: any) => ({ id: j.id, title: j.title, company: j.company, status: j.status, url: j.url, date_found: j.date_found, ...(j.rejection_reason ? { rejection_reason: j.rejection_reason } : {}), ...(person ? {} : { person_name: j.person_name }) }))
+    : rows);
+});
 
 server.registerTool('get_job', {
   title: 'Get a job',
@@ -148,7 +191,21 @@ server.registerTool('add_jobs', {
     include_previously_rejected: z.boolean().optional().describe('true adds jobs even when the person already has the same title at the same company marked "Not Moving Forward". Default false.')
   }
 }, async ({ jobs, person, include_previously_rejected }) => {
-  const result = addJobs(jobs, resolvePerson(person).id, { skipPreviouslyRejected: !include_previously_rejected });
+  const personId = resolvePerson(person).id;
+  if (run) {
+    runPerson(personId);
+    const { remaining } = runAllowance(run.id);
+    if (remaining <= 0) return ok({ added: 0, limit_reached: true, message: 'limit reached: this run already added its maximum number of jobs. Stop adding jobs and write the report.' });
+    const accepted = jobs.slice(0, remaining);
+    const result = addJobs(accepted, personId, { skipPreviouslyRejected: !include_previously_rejected });
+    countRunJobs(run.id, result.added, result.skipped + (result.skippedRejected?.length ?? 0));
+    const over = jobs.length - accepted.length;
+    return ok({
+      added: result.added, skipped_existing: result.skipped, skipped_previously_rejected: result.skippedRejected, added_jobs: result.jobs,
+      ...(over > 0 ? { limit_reached: true, not_added_over_limit: jobs.slice(remaining).map(j => j.title), message: `limit reached: ${over} job(s) over this run's maximum were not added. Stop adding jobs and write the report.` } : {})
+    });
+  }
+  const result = addJobs(jobs, personId, { skipPreviouslyRejected: !include_previously_rejected });
   return ok({ added: result.added, skipped_existing: result.skipped, skipped_previously_rejected: result.skippedRejected, added_jobs: result.jobs });
 });
 
@@ -180,7 +237,18 @@ server.registerTool('update_job', {
   }
 }, async ({ id, url, person, append_note, ...fields }) => {
   if (id == null && !url) throw new Error('Provide id or url to identify the job');
-  const personId = person ? resolvePerson(person).id : undefined;
+  const personId = person ? resolvePerson(person).id : run ? run.person_id : undefined;
+  if (run) {
+    // Step 4 only: mark a new or Interested job from before this run "No Longer Available".
+    const job = getJob({ id, url, personId });
+    if (!job) throw new Error('Job not found');
+    runPerson(job.person_id);
+    const other = Object.keys(fields).filter(k => k !== 'status' && k !== 'note' && fields[k] !== undefined);
+    if (fields.status !== 'No Longer Available' || other.length || !['new', 'Interested'].includes(job.status) || job.created_at >= run.started_at) {
+      throw new Error('In a search run, update_job can only set status "No Longer Available" (with append_note) on a new or Interested job added before this run.');
+    }
+    if (fields.note !== undefined) throw new Error('Use append_note in a search run; the existing note belongs to the person.');
+  }
   if (append_note) {
     const existing = getJob({ id, url, personId });
     if (!existing) throw new Error('Job not found');

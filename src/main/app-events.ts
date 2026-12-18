@@ -1,4 +1,5 @@
 import type { BrowserWindow, Event } from "electron";
+import { readConfig } from "../core/config.js";
 
 /**
  * App-wide events of the window mode: the database watcher that tells every page when another
@@ -36,10 +37,9 @@ export function changedHere() {
   ctx?.broadcast("db.changed");
 }
 
+/** Whether closing the window leaves the app in the tray (Settings → App, on by default). */
 export function keepsRunning(): boolean {
-  return false;
+  return readConfig().keepInTray !== false;
 }
 
 export function windowClosing(_e: Event, _w: BrowserWindow) {}
-
-export function secondInstance(_args: string[]) {}

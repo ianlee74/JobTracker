@@ -254,6 +254,9 @@ interface Database {
   close(): void;
 }
 export const db: Database = new DatabaseSync(DB_PATH) as unknown as Database;
+// The window, the MCP server and headless searches share this file: wait for a writer
+// instead of failing with SQLITE_BUSY.
+db.exec("PRAGMA busy_timeout = 5000");
 db.exec(`
   PRAGMA journal_mode = WAL;
   CREATE TABLE IF NOT EXISTS jobs (
@@ -812,6 +815,47 @@ export function onlyPerson() {
   return rows.length === 1 ? rows[0] : null;
 }
 
+// Migration: per-person automated job search. The structured search configuration (the
+// old person skills' inputs; search_instructions stays as Special instructions), the
+// schedule, and the run limits. All additive with defaults.
+export const SEARCH_TEXT_FIELDS = [
+  'search_profile', 'search_requirements', 'search_roles', 'search_industries',
+  'search_companies', 'search_avoid', 'search_categories', 'search_report_extras'
+];
+{
+  const cols = db.prepare('PRAGMA table_info(people)').all().map(c => c.name);
+  const add = (name, def) => { if (!cols.includes(name)) db.exec(`ALTER TABLE people ADD COLUMN ${name} ${def}`); };
+  for (const f of SEARCH_TEXT_FIELDS) add(f, "TEXT NOT NULL DEFAULT ''");
+  add('search_enabled', 'INTEGER NOT NULL DEFAULT 0');
+  add('search_schedule', "TEXT NOT NULL DEFAULT ''");
+  add('search_use_windows_task', 'INTEGER NOT NULL DEFAULT 0');
+  add('search_max_jobs', 'INTEGER NOT NULL DEFAULT 10');
+  add('search_max_minutes', 'INTEGER NOT NULL DEFAULT 30');
+}
+
+// Migration: automated job search runs, one row per run. The running row's heartbeat is
+// the cross-process lock: one run per person at a time (core/search/runs.ts).
+db.exec(`
+  CREATE TABLE IF NOT EXISTS search_runs (
+    id INTEGER PRIMARY KEY,
+    person_id INTEGER NOT NULL REFERENCES people(id),
+    triggered_by TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    heartbeat_at TEXT,
+    pid INTEGER,
+    jobs_added INTEGER NOT NULL DEFAULT 0,
+    jobs_skipped INTEGER NOT NULL DEFAULT 0,
+    report TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT '',
+    transcript_path TEXT NOT NULL DEFAULT ''
+  );
+  CREATE INDEX IF NOT EXISTS idx_search_runs_person ON search_runs(person_id, started_at);
+`);
+
 export function addPerson(name) {
   name = String(name ?? '').trim();
   if (!name) throw new Error('Person name is required');
@@ -820,7 +864,21 @@ export function addPerson(name) {
   return getPerson(info.lastInsertRowid);
 }
 
-const PERSON_FIELDS = ['name', 'preferred_name', 'resume_path', 'documents_dir', 'email', 'search_instructions'];
+const PERSON_FIELDS = ['name', 'preferred_name', 'resume_path', 'documents_dir', 'email', 'search_instructions', ...SEARCH_TEXT_FIELDS, 'search_schedule'];
+// Search settings stored as integers: on/off flags, and limits with a floor of 1.
+const PERSON_FLAGS = ['search_enabled', 'search_use_windows_task'];
+const PERSON_LIMITS = { search_max_jobs: [1, 100], search_max_minutes: [1, 240] };
+
+function personValue(k, v) {
+  if (PERSON_FLAGS.includes(k)) return v === true || v === 1 || v === '1' || v === 'true' ? 1 : 0;
+  if (PERSON_LIMITS[k]) {
+    const n = Math.round(Number(v));
+    if (!Number.isFinite(n)) throw new Error(`${k} must be a number`);
+    return Math.min(PERSON_LIMITS[k][1], Math.max(PERSON_LIMITS[k][0], n));
+  }
+  if (k === 'search_schedule' && typeof v === 'object' && v) return JSON.stringify(v);
+  return String(v ?? '').trim();
+}
 
 export function updatePerson(id, fields) {
   const person = getPerson(id);
@@ -832,8 +890,8 @@ export function updatePerson(id, fields) {
     if (existing && existing.id !== person.id) throw new Error(`A person named "${name}" already exists`);
   }
   const updates = Object.entries(fields)
-    .filter(([k]) => PERSON_FIELDS.includes(k))
-    .map(([k, v]) => [k, String(v ?? '').trim()]);
+    .filter(([k, v]) => v !== undefined && (PERSON_FIELDS.includes(k) || PERSON_FLAGS.includes(k) || k in PERSON_LIMITS))
+    .map(([k, v]) => [k, personValue(k, v)]);
   if (!updates.length) return person;
   const sql = `UPDATE people SET ${updates.map(([k]) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?`;
   db.prepare(sql).run(...updates.map(([, v]) => v), new Date().toISOString(), person.id);
@@ -850,6 +908,7 @@ export function deletePerson(id) {
   }
   db.prepare('DELETE FROM people WHERE id = ?').run(person.id);
   db.prepare('DELETE FROM company_flags WHERE person_id = ?').run(person.id);
+  db.prepare('DELETE FROM search_runs WHERE person_id = ?').run(person.id);
   return true;
 }
 

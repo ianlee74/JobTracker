@@ -31,4 +31,7 @@ const { createMcpServer } = await import("../core/mcp-tools.js");
 const transport = new StdioServerTransport();
 transport.onclose = () => process.exit(0);
 process.stdin.on("end", () => process.exit(0));
-await createMcpServer().connect(transport);
+// `--search-run <id>`: serve one automated search run (withheld tools, job cap).
+const at = process.argv.indexOf("--search-run");
+const searchRunId = at > 0 ? Number(process.argv[at + 1]) : undefined;
+await createMcpServer(searchRunId ? { searchRunId } : {}).connect(transport);

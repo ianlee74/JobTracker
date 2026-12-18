@@ -89,3 +89,49 @@ export const claudeCode: Provider = {
     }
   },
 };
+
+/** A job search run: stream-json events, JobTracker's MCP server for the run, web tools. */
+export async function claudeCodeRun(req: import("./types.js").RunRequest, model: string) {
+  const { runCli, toolLine } = await import("./agent-cli.js");
+  const e = await env();
+  const [file] = findClaude(e);
+  const dir = fs.mkdtempSync(path.join(neutralDir(), "run-"));
+  try {
+    const systemFile = path.join(dir, "system.md");
+    fs.writeFileSync(systemFile, req.system);
+    const mcpFile = path.join(dir, "mcp.json");
+    fs.writeFileSync(mcpFile, JSON.stringify({ mcpServers: { jobtracker: { type: "stdio", command: req.mcp.command, args: req.mcp.args, env: req.mcp.env } } }));
+    const args = [
+      "-p",
+      "--output-format", "stream-json", "--verbose",
+      "--system-prompt-file", systemFile,
+      "--mcp-config", mcpFile, "--strict-mcp-config",
+      "--tools", "WebSearch,WebFetch",
+      "--allowedTools", "WebSearch,WebFetch,mcp__jobtracker",
+      "--permission-mode", "dontAsk",
+      "--setting-sources", "",
+      "--no-session-persistence",
+      "--model", model,
+    ];
+    let result: any = null;
+    const r = await runCli(file!, args, req.prompt, {
+      // Claude Code saves MCP results over ~25k tokens to a file the run can't read; a long
+      // job history needs more room.
+      env: { ...e, MAX_MCP_OUTPUT_TOKENS: "100000" },
+      cwd: dir,
+      transcriptPath: req.transcriptPath,
+      signal: req.signal,
+      onLine: (ev) => {
+        if (ev.type === "result") result = ev;
+        if (ev.type === "assistant") for (const b of ev.message?.content ?? []) if (b.type === "tool_use") req.onProgress?.(toolLine(b.name));
+      },
+    });
+    if (r.aborted) throw new Error("aborted");
+    if (r.code === 127) throw notFound();
+    if (!result) throw classify(r.stderr) ?? new Error(`Claude Code exited (${r.code}) without a result: ${r.stderr.slice(0, 300)}`);
+    if (result.is_error) throw classify(String(result.result ?? ""), result.api_error_status) ?? new Error(`Claude Code: ${String(result.result ?? result.subtype).slice(0, 300)}`);
+    return { text: String(result.result ?? "").trim(), model: Object.keys(result.modelUsage ?? {})[0] ?? model };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}

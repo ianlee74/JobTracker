@@ -1,5 +1,4 @@
-# Build check on GitHub-hosted runners — this is what runs for pull requests
-# (including forks), so nothing from a PR ever executes on the home server.
+# Typecheck, tests and a build on GitHub-hosted Windows runners, for pull requests and branches.
 name: CI
 
 on:
@@ -11,17 +10,16 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
+          cache: npm
       - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
       - run: npm run build
-      - name: Syntax-check server modules
-        run: |
-          for f in server/*.js; do node --check "$f"; done
-      - name: Auth & role smoke tests
-        run: npm test

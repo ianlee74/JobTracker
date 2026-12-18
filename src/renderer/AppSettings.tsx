@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { fetchMcpStatus, fetchDesktopPreview, connectMcp, fetchProviders, saveProviders, saveProviderKey, fetchProviderModels } from './api';
+import { fetchMcpStatus, fetchDesktopPreview, connectMcp, fetchProviders, saveProviders, saveProviderKey, fetchProviderModels, fetchAppSettings, saveAppSettings, fetchDataInfo, openDataFolder, backupData, importData, fillLogos } from './api';
 
 // Settings that apply to the whole app rather than the selected person. Each section keeps the
 // Settings page's look (settings-section / settings-row).
@@ -259,6 +259,106 @@ function AiSection() {
   );
 }
 
+function size(bytes) {
+  if (bytes > 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
+  if (bytes > 1e6) return `${(bytes / 1e6).toFixed(1)} MB`;
+  return `${Math.round(bytes / 1e3)} KB`;
+}
+
+function DataSection() {
+  const [info, setInfo] = useState<any>(null);
+  const [msg, setMsg] = useState<any>(null);
+  const [error, setError] = useState<any>(null);
+  const [logos, setLogos] = useState<any>(null);
+  const [busy, setBusy] = useState('');
+  const load = () => fetchDataInfo().then(setInfo).catch(err => setError(err.message));
+  useEffect(() => { load(); }, []);
+  const act = async (name, fn) => {
+    setBusy(name); setError(null); setMsg(null);
+    try { await fn(); } catch (err) { setError(err.message); } finally { setBusy(''); }
+  };
+  return (
+    <section className="settings-section" aria-labelledby="settings-data">
+      <h2 id="settings-data">Data</h2>
+      {error && <div className="error-banner">{error}</div>}
+      <div className="settings-row">
+        <div className="settings-label">Location</div>
+        <div className="settings-field">
+          <span className="settings-value"><code>{info?.dataDir}</code>{info ? ` · ${size(info.bytes)}` : ''}</span>
+          <div className="settings-actions-inline">
+            <button type="button" className="clear-btn" onClick={() => act('open', openDataFolder)}>Open folder</button>
+            <button type="button" className="clear-btn" disabled={!!busy} onClick={() => act('backup', async () => { const r = await backupData(); setMsg(`Backed up to ${r.file}`); load(); })}>{busy === 'backup' ? 'Backing up…' : 'Back up now'}</button>
+          </div>
+          {info?.backupCount > 0 && <span className="settings-hint">{info.backupCount} backup{info.backupCount === 1 ? '' : 's'} in data\\backups; the latest is {info.backups[0]}.</span>}
+        </div>
+      </div>
+      <div className="settings-row">
+        <div className="settings-label">Import</div>
+        <div className="settings-field">
+          <div className="settings-actions-inline">
+            <button type="button" className="clear-btn" disabled={!!busy} onClick={() => act('import', async () => { const r = await importData(); if (r.restarting) setMsg('Restarting to import…'); })}>Import from another folder…</button>
+          </div>
+          <span className="settings-hint">Replaces this data with another JobTracker data folder (such as the old web app's). The current database is kept as a backup.</span>
+          {info?.lastImport && <span className="settings-hint">Last import: {info.lastImport.jobs} jobs from {info.lastImport.from} on {new Date(info.lastImport.at).toLocaleDateString()}.</span>}
+        </div>
+      </div>
+      <div className="settings-row">
+        <div className="settings-label">Company logos</div>
+        <div className="settings-field">
+          <div className="settings-actions-inline">
+            <button type="button" className="clear-btn" disabled={!!busy} onClick={() => act('logos', async () => setLogos(await fillLogos(false)))}>Fill missing logos…</button>
+          </div>
+          {logos && !logos.updated && (
+            logos.missing.length ? (
+              <div className="mcp-preview">
+                <span className="settings-hint">{logos.missing.length} of {logos.total} companies have a website but no logo. Their site icons would be used:</span>
+                <pre className="code-block">{logos.missing.slice(0, 30).map(m => `${m.name}  →  ${m.logo_url}`).join('\n')}{logos.missing.length > 30 ? `\n… and ${logos.missing.length - 30} more` : ''}</pre>
+                <div className="settings-actions-inline">
+                  <button type="button" className="primary-btn" disabled={!!busy} onClick={() => act('logos', async () => setLogos(await fillLogos(true)))}>{busy === 'logos' ? 'Filling…' : 'Fill them'}</button>
+                  <button type="button" className="clear-btn" onClick={() => setLogos(null)}>Cancel</button>
+                </div>
+              </div>
+            ) : <span className="settings-ok">Every company with a website has a logo.</span>
+          )}
+          {logos?.updated !== undefined && <span className="settings-ok">Filled {logos.updated} logos.</span>}
+        </div>
+      </div>
+      {msg && <div className="settings-ok">{msg}</div>}
+    </section>
+  );
+}
+
+function AppSection() {
+  const [s, setS] = useState<any>(null);
+  const [error, setError] = useState<any>(null);
+  useEffect(() => { fetchAppSettings().then(setS).catch(err => setError(err.message)); }, []);
+  const toggle = async (key, value) => {
+    setS(prev => ({ ...prev, [key]: value }));
+    try { setS(await saveAppSettings({ [key]: value })); } catch (err) { setError(err.message); }
+  };
+  const row = (key, label, hint) => (
+    <div className="settings-row" key={key}>
+      <div className="settings-label">{label}</div>
+      <div className="settings-field">
+        <label className="check-line">
+          <input type="checkbox" checked={!!s?.[key]} disabled={!s} onChange={e => toggle(key, e.target.checked)} />
+          {hint}
+        </label>
+      </div>
+    </div>
+  );
+  return (
+    <section className="settings-section" aria-labelledby="settings-app">
+      <h2 id="settings-app">App</h2>
+      {error && <div className="error-banner">{error}</div>}
+      {row('keepInTray', 'Tray', 'Keep running in the tray when the window is closed, so scheduled searches run')}
+      {row('startAtLogin', 'Start at sign-in', 'Start JobTracker in the tray when you sign in to Windows')}
+      {row('catchUp', 'Catch-up searches', 'When JobTracker starts after a scheduled time it missed today, run that search then')}
+      {s && <div className="settings-row"><div className="settings-label">Version</div><div className="settings-field settings-value">{s.version}{s.packaged ? '' : ' (development build)'}</div></div>}
+    </section>
+  );
+}
+
 export default function AppSettings() {
   return (
     <div className="settings-form-page app-settings">
@@ -268,6 +368,8 @@ export default function AppSettings() {
       </header>
       <AiSection />
       <McpSection />
+      <DataSection />
+      <AppSection />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchJobs, fetchStats, fetchCompanies, fetchMissingSkills, fetchPeople, fetchAiStatus, fetchContacts, fetchJob, addPerson, addJob, updateJob, deleteJob, addCompany, updateCompany, addContact, updateContact, deleteContact, generateDocuments, uploadJobDocument, deleteJobDocuments } from './api';
-import { apiUrl, onDbChanged } from './desktop';
+import { apiUrl, desktop, onDbChanged } from './desktop';
+import SearchesPage from './SearchesPage';
 import { STATUSES, HIDDEN_STATUSES, STATUS_COLORS, LEVELS, REJECTION_REASONS, CUSTOM_REASONS_LIST_ID, parseSkills, parseNames } from './constants';
 import JobBrowser from './JobBrowser';
 import Icon from './Icon';
@@ -259,7 +260,7 @@ export default function App() {
   // The main view: the job list, the companies list, the contacts list, or
   // the Settings page (admins only). A company page opens on top of any of
   // the lists and goes back to it.
-  const [view, setView] = useState('jobs'); // jobs | companies | contacts | settings
+  const [view, setView] = useState('jobs'); // jobs | companies | contacts | searches | settings
   // Whether the Settings page holds unsaved edits; leaving it then asks first.
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [activeCompany, setActiveCompany] = useState<any>(null);
@@ -342,6 +343,9 @@ export default function App() {
     const interval = setInterval(refresh, 120_000);
     return () => { off(); clearTimeout(timer); clearInterval(interval); };
   }, [refresh]);
+
+  // A search toast's click opens Searches.
+  useEffect(() => desktop?.on('app.navigate', (d: any) => { if (d?.view === 'searches') showView('searches'); }), []);
 
   // Settings → AI changes go through the API, which also signals db.changed.
   useEffect(() => {
@@ -813,7 +817,7 @@ export default function App() {
       }}>
         <div className="brand"><img src="/hound.png" alt="" />JobTracker</div>
         <nav aria-label="Main">
-          {['Jobs', 'Companies', 'Contacts'].map(label => (
+          {['Jobs', 'Companies', 'Contacts', 'Searches'].map(label => (
             <button key={label} aria-current={view === label.toLowerCase() ? 'page' : undefined}
               onClick={() => navigate(label.toLowerCase())}>
               <Icon name={label} />{label}
@@ -953,7 +957,13 @@ export default function App() {
           onBack={() => navigate('jobs')}
           onDirtyChange={setSettingsDirty}
           onSaved={() => { flashSaved(); refresh(); }}
+          aiReady={aiReady}
+          onOpenSearches={() => navigate('searches')}
         />
+      )}
+
+      {view === 'searches' && !activeCompany && (
+        <SearchesPage personId={personId} personName={personName} aiReady={aiReady} onOpenSettings={() => navigate('settings')} />
       )}
 
       {jobsView && (
