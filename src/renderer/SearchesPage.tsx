@@ -163,7 +163,7 @@ export default function SearchesPage({ personId, personName, aiReady, onOpenSett
         </button>
         <span className="hint">
           {!aiReady ? 'No AI provider is ready (Settings → AI). ' : ''}
-          Schedules, limits and what to look for are in <button type="button" className="link-btn" onClick={onOpenSettings}>Settings → Job search</button>.
+          Schedules, limits and what to look for are in <button type="button" className="link-btn" onClick={() => onOpenSettings('job-search')}>Settings → Job search</button>.
         </span>
       </div>
       {error && <div className="error-banner">{error}</div>}

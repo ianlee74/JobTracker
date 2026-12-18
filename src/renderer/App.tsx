@@ -1,4 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { RAIL_HIDDEN_KEY, RAIL_MODE_KEY, parseRailHidden, parseRailMode, resolveSettingsSection, type RailMode } from './chrome';
+import { TITLEBAR_SLOT_END, TITLEBAR_SLOT_START } from './TitleBar';
 import { fetchJobs, fetchStats, fetchCompanies, fetchMissingSkills, fetchPeople, fetchAiStatus, fetchContacts, fetchJob, addPerson, addJob, updateJob, deleteJob, addCompany, updateCompany, addContact, updateContact, deleteContact, generateDocuments, uploadJobDocument, deleteJobDocuments } from './api';
 import { apiUrl, desktop, onDbChanged } from './desktop';
 import SearchesPage from './SearchesPage';
@@ -240,7 +243,20 @@ function AddPersonForm({ onSubmit, onClose }: any) {
 export default function App() {
   // One local user, who can do everything (hosted mode's roles are gone).
   const isAdmin = true;
+  // The rail drawer on narrow windows (≤1130px), opened by ☰ in the title bar.
   const [menuOpen, setMenuOpen] = useState(false);
+  // Wider than 1130px: the rail sits in the grid and can be collapsed to icons or hidden.
+  const [wide, setWide] = useState(() => window.matchMedia('(min-width: 1131px)').matches);
+  const [railMode, setRailMode] = useState<RailMode>(() => {
+    try { return parseRailMode(localStorage.getItem(RAIL_MODE_KEY)); } catch { return 'full'; }
+  });
+  const [railHidden, setRailHidden] = useState(() => {
+    try { return parseRailHidden(localStorage.getItem(RAIL_HIDDEN_KEY)); } catch { return false; }
+  });
+  // The title bar's slots for App's controls (TitleBar mounts in the same commit).
+  const [slots, setSlots] = useState<{ start: HTMLElement | null; end: HTMLElement | null }>({ start: null, end: null });
+  // A child window (a job's edit page opened from the app) gets no app controls.
+  const isChildWindow = Boolean(window.opener);
   const [selectedId, setSelectedId] = useState<any>(null);
   const [detailOpen, setDetailOpen] = useState(false);
   const [jobs, setJobs] = useState<any[]>([]);
@@ -263,6 +279,8 @@ export default function App() {
   const [view, setView] = useState('jobs'); // jobs | companies | contacts | searches | settings
   // Whether the Settings page holds unsaved edits; leaving it then asks first.
   const [settingsDirty, setSettingsDirty] = useState(false);
+  // The Settings page's current section (chrome.ts SETTINGS_SECTIONS).
+  const [settingsSection, setSettingsSection] = useState<string>('profile');
   const [activeCompany, setActiveCompany] = useState<any>(null);
   // The "Add a job" page replaces the job list until the job is added or cancelled.
   const [addingJob, setAddingJob] = useState(false);
@@ -638,11 +656,22 @@ export default function App() {
   };
 
   useEffect(() => {
-    const desktop = window.matchMedia('(min-width: 1131px)');
-    const close = () => setMenuOpen(false);
-    desktop.addEventListener('change', close);
-    return () => desktop.removeEventListener('change', close);
+    const query = window.matchMedia('(min-width: 1131px)');
+    const change = () => { setMenuOpen(false); setWide(query.matches); };
+    query.addEventListener('change', change);
+    return () => query.removeEventListener('change', change);
   }, []);
+
+  useLayoutEffect(() => {
+    setSlots({ start: document.getElementById(TITLEBAR_SLOT_START), end: document.getElementById(TITLEBAR_SLOT_END) });
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(RAIL_MODE_KEY, railMode);
+      localStorage.setItem(RAIL_HIDDEN_KEY, railHidden ? '1' : '0');
+    } catch { /* storage blocked — the rail state just won't persist */ }
+  }, [railMode, railHidden]);
 
   const showView = (next) => {
     setActiveCompany(null);
@@ -665,10 +694,15 @@ export default function App() {
     return window.confirm('You have unsaved changes in Settings. Leave without saving?');
   };
 
-  // Rail navigation and the Settings page's back link. Re-opening Settings
-  // while already on it isn't leaving it, so it doesn't ask.
-  const navigate = (next) => {
+  // Rail navigation, the ⚙ and the Settings page's back button. Entering
+  // Settings isn't leaving it, so it doesn't ask; the ⚙ does nothing while
+  // Settings is open (Back leaves it). section picks the Settings page to open.
+  const navigate = (next, section?) => {
     if (next !== 'settings' && !confirmLeaveSettings()) return;
+    if (next === 'settings') {
+      if (view === 'settings' && !section) return;
+      setSettingsSection(resolveSettingsSection(section, personId != null));
+    }
     showView(next);
   };
 
@@ -790,72 +824,134 @@ export default function App() {
 
 
   const allCount = STATUSES.reduce((count, stage) => count + (HIDDEN_STATUSES.includes(stage) ? 0 : tileCounts[stage]), 0);
-  const stageButton = stage => (
-    <button key={stage} aria-pressed={statusFilters.includes(stage)} onClick={() => {
-      if (!confirmLeaveSettings()) return; // before the filter changes
-      toggleStatus(stage);
-      showView('jobs');
-    }}>
-      <Icon name={stage} />{stage === 'new' ? 'New' : stage}<span>{tileCounts[stage]}</span>
-    </button>
+  // Icons only (wide windows): each label shows as the button's tooltip, with
+  // its count; the accessible name keeps both.
+  const iconsOnly = wide && railMode === 'icons';
+  const railTip = (label, count?) => (iconsOnly ? (count == null ? label : `${label} (${count})`) : undefined);
+
+  const stageButton = stage => {
+    const label = stage === 'new' ? 'New' : stage;
+    return (
+      <button key={stage} aria-pressed={statusFilters.includes(stage)}
+        title={railTip(label, tileCounts[stage])} aria-label={railTip(label, tileCounts[stage])}
+        onClick={() => {
+          if (!confirmLeaveSettings()) return; // before the filter changes
+          toggleStatus(stage);
+          showView('jobs');
+        }}>
+        <Icon name={stage} /><span className="rail-label">{label}</span><span className="rail-count">{tileCounts[stage]}</span>
+      </button>
+    );
+  };
+
+  const settingsOpen = view === 'settings' && isAdmin;
+  const railShown = !settingsOpen && (!wide || !railHidden);
+  // ☰: the drawer on narrow windows; on wide ones it hides and shows the rail.
+  const navShown = wide ? !railHidden : menuOpen;
+  const toggleNav = () => (wide ? setRailHidden(h => !h) : setMenuOpen(o => !o));
+  const initials = personName?.split(/\s+/).map(word => word[0]).slice(0, 2).join('');
+
+  const startControls = !settingsOpen && (
+    <>
+      <button type="button" className="tb-icon" aria-label={navShown ? 'Hide navigation' : 'Show navigation'}
+        title={navShown ? 'Hide navigation' : 'Show navigation'} aria-expanded={navShown} onClick={toggleNav}>
+        <Icon name="menu" size={16} />
+      </button>
+      {wide && !railHidden && (
+        <button type="button" className="tb-icon" aria-pressed={railMode === 'icons'}
+          aria-label={railMode === 'icons' ? 'Expand navigation' : 'Collapse navigation'}
+          title={railMode === 'icons' ? 'Expand navigation' : 'Collapse navigation'}
+          onClick={() => setRailMode(m => (m === 'icons' ? 'full' : 'icons'))}>
+          <Icon name={railMode === 'icons' ? 'rail-expand' : 'rail-collapse'} size={16} />
+        </button>
+      )}
+    </>
   );
 
+  const endControls = (
+    <>
+      {isAdmin && people.length > 0 && (
+        <div className="tb-person">
+          <span aria-hidden="true">{initials}</span>
+          <select
+            className="person-select"
+            value={personId ?? ''}
+            onChange={e => { setMenuOpen(false); handleSelectPerson(e.target.value); }}
+            title="Show jobs for this person"
+            aria-label="Show jobs for this person"
+          >
+            {people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+            <option value="__add__">＋ Add person…</option>
+          </select>
+        </div>
+      )}
+      {isAdmin && (
+        <button type="button" className="tb-icon" aria-label="Settings" title="Settings" aria-pressed={settingsOpen}
+          onClick={() => navigate('settings')}>
+          <Icon name="settings" size={16} />
+        </button>
+      )}
+    </>
+  );
+
+  const shellClass = ['app', 'shell',
+    settingsOpen && 'settings-mode',
+    !settingsOpen && wide && railHidden && 'rail-hidden',
+    !settingsOpen && iconsOnly && !railHidden && 'rail-icons'].filter(Boolean).join(' ');
+
   return (
-    <div className="app shell">
+    <div className={shellClass}>
+      {!isChildWindow && slots.start && createPortal(startControls, slots.start)}
+      {!isChildWindow && slots.end && createPortal(endControls, slots.end)}
       <datalist id={CUSTOM_REASONS_LIST_ID}>
         {customReasons.map(r => <option key={r} value={r} />)}
       </datalist>
-      <div className="mobile-bar">
-        <button className="icon-btn" aria-label="Navigation" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
-          <Icon name="menu" />
-        </button>
-        <img src="/hound.png" alt="" />JobTracker
-      </div>
-      {menuOpen && <button className="nav-shade" aria-label="Close navigation" onClick={() => setMenuOpen(false)} />}
-      <aside className={menuOpen ? 'rail expanded' : 'rail'} onKeyDown={e => {
+      {menuOpen && railShown && <button className="nav-shade" aria-label="Close navigation" onClick={() => setMenuOpen(false)} />}
+      {railShown && (
+      <aside className={['rail', menuOpen && 'expanded', iconsOnly && 'icons'].filter(Boolean).join(' ')} onKeyDown={e => {
         if (e.key === 'Escape') setMenuOpen(false);
       }}>
-        <div className="brand"><img src="/hound.png" alt="" />JobTracker</div>
         <nav aria-label="Main">
           {['Jobs', 'Companies', 'Contacts', 'Searches'].map(label => (
             <button key={label} aria-current={view === label.toLowerCase() ? 'page' : undefined}
+              title={railTip(label)} aria-label={railTip(label)}
               onClick={() => navigate(label.toLowerCase())}>
-              <Icon name={label} />{label}
+              <Icon name={label} /><span className="rail-label">{label}</span>
             </button>
           ))}
         </nav>
         <nav className="stages" aria-label="Job stages">
           <h2>Stages</h2>
-          <button title={stats?.lastFound ? 'Latest found ' + stats.lastFound : undefined}
+          <button title={railTip('All jobs', allCount) ?? (stats?.lastFound ? 'Latest found ' + stats.lastFound : undefined)}
+            aria-label={railTip('All jobs', allCount)}
             onClick={() => { if (!confirmLeaveSettings()) return; clearFilters(); showView('jobs'); }}>
-            <Icon name="layers" />All jobs<span>{allCount}</span>
+            <Icon name="layers" /><span className="rail-label">All jobs</span><span className="rail-count">{allCount}</span>
           </button>
           {MAIN_STAGES.map(stageButton)}
           <details>
-            <summary><Icon name="more" />More stages<Icon name="down" size={16} /></summary>
+            <summary title={railTip('More stages')}><Icon name="more" /><span className="rail-label">More stages</span><Icon name="down" size={16} /></summary>
             {STATUSES.filter(stage => !MAIN_STAGES.includes(stage)).map(stageButton)}
           </details>
         </nav>
-        <div className="rail-foot">
-          {isAdmin && <button aria-current={view === 'settings' ? 'page' : undefined} onClick={() => navigate('settings')}>
-            <Icon name="settings" />Settings
-          </button>}
-          {isAdmin && people.length > 0 && (
-            <div className="profile">
-              <span>{personName?.split(/\s+/).map(word => word[0]).slice(0, 2).join('')}</span>
-              <select
-                className="person-select"
-                value={personId ?? ''}
-                onChange={e => { setMenuOpen(false); handleSelectPerson(e.target.value); }}
-                title="Show jobs for this person"
-              >
-                {people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                <option value="__add__">＋ Add person…</option>
-              </select>
-            </div>
-          )}
-        </div>
       </aside>
+      )}
+      {error && settingsOpen && <div className="error-banner">{error}</div>}
+      {settingsOpen && (
+        <SettingsPage
+          key={personId ?? 'none'}
+          personId={personId}
+          personName={personName}
+          section={settingsSection}
+          onSection={setSettingsSection}
+          onBack={() => navigate('jobs')}
+          onDirtyChange={setSettingsDirty}
+          onSaved={() => { flashSaved(); refresh(); }}
+          aiReady={aiReady}
+          onOpenSearches={() => navigate('searches')}
+        />
+      )}
+      {settingsOpen && <div role="status" className={savedFlash ? 'saved-flash visible' : 'saved-flash'}>{savedFlash && '✓ Saved'}</div>}
+      {!settingsOpen && (
       <main inert={menuOpen ? true : undefined} className={jobsView ? 'workspace' : 'secondary'}>
       <div role="status" className={savedFlash ? 'saved-flash visible' : 'saved-flash'}>{savedFlash && '✓ Saved'}</div>
       {error && <div className="error-banner">{error}</div>}
@@ -949,21 +1045,8 @@ export default function App() {
         />
       )}
 
-      {view === 'settings' && !activeCompany && isAdmin && (
-        <SettingsPage
-          key={personId ?? 'none'}
-          personId={personId}
-          personName={personName}
-          onBack={() => navigate('jobs')}
-          onDirtyChange={setSettingsDirty}
-          onSaved={() => { flashSaved(); refresh(); }}
-          aiReady={aiReady}
-          onOpenSearches={() => navigate('searches')}
-        />
-      )}
-
       {view === 'searches' && !activeCompany && (
-        <SearchesPage personId={personId} personName={personName} aiReady={aiReady} onOpenSettings={() => navigate('settings')} />
+        <SearchesPage personId={personId} personName={personName} aiReady={aiReady} onOpenSettings={section => navigate('settings', section)} />
       )}
 
       {jobsView && (
@@ -1063,6 +1146,7 @@ export default function App() {
       )}
 
       </main>
+      )}
 
       {generateFor && (
         <GenerateDialog
