@@ -1,4 +1,3 @@
-import Anthropic from '@anthropic-ai/sdk';
 import mammoth from 'mammoth';
 import JSZip from 'jszip';
 import { XMLValidator } from 'fast-xml-parser';
@@ -7,12 +6,12 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { getJob, getCompany, getPerson, getJobDocument, upsertJobDocument, listJobDocuments, deleteJobDocuments, DB_PATH } from './db.js';
+import { aiReady, generate as aiGenerate } from "../providers/index.js";
 
 import { bundledSkillsDir } from './paths.js';
 
 const SKILLS_DIR = bundledSkillsDir();
 
-const MODEL = 'claude-opus-5';
 
 // Postings and resumes in these formats are readable as text; PDFs go to the
 // API as document blocks, .docx as extracted text; anything else (images,
@@ -26,29 +25,9 @@ export function documentsDir(person) {
   return person?.documents_dir || path.join(path.dirname(DB_PATH), 'documents');
 }
 
-// True when the SDK can find working credentials (ANTHROPIC_API_KEY, an auth
-// token, or an `ant auth login` profile) — the key itself is never stored by
-// this app. The SDK only resolves credentials at request time, so this
-// verifies with a free models-list call and caches the answer.
-let credCache: any = null;
+// True when some AI provider in Settings → AI is on and ready.
 export async function hasApiCredentials() {
-  if (credCache === null) {
-    try {
-      await getClient().models.list({ limit: 1 });
-      credCache = true;
-    } catch (err) {
-      // Missing/invalid credentials → false; anything else (offline, 5xx)
-      // shouldn't claim the key is absent.
-      credCache = !(err instanceof Anthropic.AuthenticationError || /resolve authentication/i.test(err.message));
-    }
-  }
-  return credCache;
-}
-
-let client: any = null;
-function getClient() {
-  if (!client) client = new Anthropic();
-  return client;
+  return aiReady();
 }
 
 // The instructions of skills/<name>/SKILL.md (the body, frontmatter stripped)
@@ -383,52 +362,16 @@ async function buildDocx(templateBuffer, documentXml) {
   return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
 }
 
-// One Messages API call; returns the response text. Streams to avoid HTTP
-// timeouts on long generations, and continues through pause_turn (web_fetch /
-// web_search). Shared with company research (research.js), which passes its
-// own system prompt and `what` (used in the refusal message).
-export async function generateDocument({ contextBlocks, tools, instruction, model = MODEL, system = SYSTEM_PROMPT, what = 'to generate this document' }: any) {
-  const messages = [{ role: 'user', content: [...contextBlocks, { type: 'text', text: instruction }] }];
-  // Server-side fallback keeps generation alive when the primary model is
-  // overloaded, but not every model a skill can select supports the
-  // parameter (the API 400s) — drop it for this call and retry when it does.
-  let useFallback = true;
-  for (let attempt = 0; attempt < 5; attempt++) {
-    let response;
-    try {
-      response = await getClient().beta.messages.stream({
-        model,
-        max_tokens: 64000,
-        ...(useFallback ? { betas: ['server-side-fallback-2026-06-01'], fallbacks: [{ model: 'claude-opus-4-8' }] } : {}),
-        system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
-        ...(tools ? { tools } : {}),
-        messages
-      }).finalMessage();
-    } catch (err) {
-      if (err instanceof Anthropic.AuthenticationError || /resolve authentication/i.test(err.message)) {
-        throw new Error("No working Anthropic API credentials — set ANTHROPIC_API_KEY in the server's environment and restart it.");
-      }
-      if (useFallback && err.status === 400 && /fallback/i.test(err.message)) {
-        useFallback = false;
-        continue;
-      }
-      throw err;
-    }
-    if (response.stop_reason === 'pause_turn') {
-      messages.push({ role: 'assistant', content: response.content });
-      continue;
-    }
-    if (response.stop_reason === 'refusal') {
-      throw new Error(`Claude declined ${what}${response.stop_details?.explanation ? `: ${response.stop_details.explanation}` : '.'}`);
-    }
-    if (response.stop_reason === 'max_tokens') {
-      throw new Error('Generation ran out of output tokens before finishing.');
-    }
-    const text = response.content.filter(b => b.type === 'text').map(b => b.text).join('\n').trim();
-    if (!text) throw new Error('The API returned an empty response.');
-    return text;
-  }
-  throw new Error('Generation did not finish (too many paused turns).');
+// One generation through the provider list (Settings → AI); returns the response text.
+// contextBlocks use the Messages API shape; tools are the Anthropic server tools the task
+// needs, which tell other providers what web access to allow. Shared with company research
+// (research.js), which passes its own system prompt and `what` (used in the refusal message).
+export async function generateDocument({ contextBlocks, tools, instruction, model, system = SYSTEM_PROMPT, what = "to generate this document" }: any) {
+  const names = (tools ?? []).map((t) => t.name);
+  const web = names.includes("web_search") ? "search" : names.includes("web_fetch") ? "fetch" : "none";
+  const webUses = (tools ?? []).reduce((n, t) => n + (t.max_uses ?? 0), 0);
+  const r = await aiGenerate({ system, blocks: contextBlocks, instruction, web, webUses, skillModel: model, what, anthropicTools: tools });
+  return r.text;
 }
 
 // Windows-safe folder segment from a job field.

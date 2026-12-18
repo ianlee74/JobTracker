@@ -1,5 +1,6 @@
 import { safeStorage } from "electron";
 import fs from "node:fs";
+import { files } from "../core/paths.js";
 
 /**
  * Secrets, encrypted with Electron's safeStorage (DPAPI on Windows) in `<home>/secrets.json`, as
@@ -44,4 +45,10 @@ export class SecretFile {
     else all[name] = (await safeStorage.encryptStringAsync(value)).toString("base64");
     this.write(all);
   }
+}
+
+let shared: SecretFile | null = null;
+export function secretFile(): SecretFile {
+  shared ??= new SecretFile(files.secrets());
+  return shared;
 }

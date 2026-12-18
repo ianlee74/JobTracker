@@ -1,6 +1,7 @@
 import { faviconUrl, logoUrl } from './company-logos.js';
 import { getCompany, listJobs, listCompanies, addCompany, upsertCompany, addCompanyInterviewQuestions, addCompanyJobBoards, parseQuestions, parseJobBoards, normalizeTicker, COMPANY_TYPES, EMPLOYEE_COUNTS, LEVELS } from './db.js';
 import { generateDocument, loadSkill, postingContext } from './generate.js';
+import { aiReady } from '../providers/index.js';
 
 // Company research via the Anthropic API: Claude searches the web for the
 // company and returns values for the tracker's company fields (website, type,
@@ -14,7 +15,8 @@ import { generateDocument, loadSkill, postingContext } from './generate.js';
 // typed is overwritten without their say-so.
 
 const SKILL = 'research-company';
-const DEFAULT_MODEL = 'claude-opus-5';
+// A skill without `model:` uses the model chosen in Settings → AI.
+const DEFAULT_MODEL = undefined;
 
 // The skill's instructions with the tracker's preset lists filled in, so the
 // enums stay defined in one place (db.js) and the skill text can't drift.
@@ -221,7 +223,7 @@ const researching = new Set();
 // Manual company creation may provide only a name. Resolve just the missing
 // identity fields, without writing a briefing or overriding concurrent edits.
 export async function findNewCompanyLogo(name, posting = '') {
-  if (researching.has(name) || !(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN)) return;
+  if (researching.has(name) || !(await aiReady())) return;
   const company = getCompany(name);
   if (company.logo_url || company.website) return;
   researching.add(name);

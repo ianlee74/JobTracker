@@ -1,9 +1,2 @@
-import { hasApiCredentials } from "./generate.js";
-
-/**
- * Whether an AI feature can run now. Until the provider list lands (step 5) this is the old
- * check: Anthropic API credentials in the environment.
- */
-export async function aiReady(): Promise<boolean> {
-  return hasApiCredentials();
-}
+// Whether any AI provider in Settings → AI is on and ready.
+export { aiReady } from "../providers/index.js";

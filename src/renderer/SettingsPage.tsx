@@ -269,18 +269,6 @@ export default function SettingsPage({ personId, personName, onBack, onDirtyChan
             </div>
           </section>
 
-          <section className="settings-section" aria-labelledby="settings-ai">
-            <h2 id="settings-ai">AI</h2>
-            <div className="settings-row">
-              <div className="settings-label">Anthropic API credentials</div>
-              <div className="settings-field settings-value">
-                {settings.api_credentials_found
-                  ? '✓ found in the server environment.'
-                  : <span className="settings-warn">⚠ not found — set ANTHROPIC_API_KEY in the server's environment and restart it before generating documents.</span>}
-              </div>
-            </div>
-          </section>
-
           <div className="settings-actions">
             <button type="submit" className="primary-btn" disabled={saving || !dirty}>
               {saving ? 'Saving…' : 'Save settings'}

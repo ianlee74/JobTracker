@@ -55,7 +55,7 @@ export const uploadPosting = (file) =>
 // added and researched in the background (company_status: 'created').
 export const researchJob = (url, personId) =>
   request('/api/job/research' + (personId ? `?person=${personId}` : ''), { method: 'POST', body: JSON.stringify({ url }) });
-// Whether the server has Anthropic API credentials (for Claude-backed actions).
+// Whether an AI provider in Settings → AI is ready (for AI-backed actions).
 export const fetchAiStatus = () => request('/api/ai-status');
 
 // ---- Contacts (recruiters, hiring managers, interviewers) ----
@@ -141,3 +141,11 @@ export const fetchMcpStatus = () => request('/api/mcp/status');
 export const fetchDesktopPreview = () => request('/api/mcp/desktop-preview');
 export const connectMcp = (client) =>
   request('/api/mcp/connect', { method: 'POST', body: JSON.stringify({ client }) });
+
+// ---- Desktop: AI providers ----
+export const fetchProviders = (fresh = false) => request(`/api/ai/status${fresh ? '?fresh=1' : ''}`);
+export const saveProviders = (providers) =>
+  request('/api/ai/providers', { method: 'PUT', body: JSON.stringify({ providers }) });
+export const saveProviderKey = (provider, key) =>
+  request('/api/ai/key', { method: 'PUT', body: JSON.stringify({ provider, key }) });
+export const fetchProviderModels = (provider) => request(`/api/ai/models?provider=${encodeURIComponent(provider)}`);

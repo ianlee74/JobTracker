@@ -2,7 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { listJobs, getJob, addJobs, updateJob, deleteJob, getStats, listCompanies, getCompany, addCompany, upsertCompany, addCompanyReferrals, addCompanyInterviewQuestions, addCompanyJobBoards, listPeople, getPerson, findPersonByName, onlyPerson, addPerson, updatePerson, listContacts, getContact, findContact, addContact, updateContact, listInterviews, getInterview, addInterview, updateInterview, deleteInterview, linkInterviewJob, unlinkInterviewJob, addInterviewAttendee, removeInterviewAttendee, addInterviewQuestions, updateInterviewQuestion, deleteInterviewQuestion, STATUSES, LEVELS, REJECTION_REASONS, COMPANY_TYPES, EMPLOYEE_COUNTS, INTERVIEW_TYPES } from './db.js';
 import { generateJobDocuments, documentsDir, hasApiCredentials } from './generate.js';
-import { composeInterestedEmail, defaultBaseUrl } from './email.js';
+import { composeInterestedEmail } from './email.js';
 import { researchCompany, findNewCompanyLogo } from './research.js';
 import { generateInterviewQuestions } from './interview.js';
 
@@ -294,10 +294,10 @@ server.registerTool('generate_documents', {
 
 server.registerTool('generate_interested_email', {
   title: 'Generate the Interested-jobs digest email',
-  description: 'Compose an email digest of one person\'s jobs in "Interested" status, addressed to that person (their saved email — set it with update_person). Each job carries a posting link, a short why-it-fits summary, and feedback links the candidate can click to report "applied", "still interested", or "not interested" (with a reason); they can also reply by email referencing each job\'s #id, in which case apply their answers with update_job. Returns { to, subject, html, text } — this tool only composes the email; send it via an email tool, showing the user a draft first.',
+  description: 'Compose an email digest of one person\'s jobs in "Interested" status, addressed to that person (their saved email — set it with update_person). Each job carries its #id, a posting link and a short why-it-fits summary; the candidate replies by email naming each job\'s #id with "applied", "still interested" or "not interested" (and why) — apply their answers with update_job. Returns { to, subject, html, text } — this tool only composes the email; send it via an email tool, showing the user a draft first.',
   inputSchema: {
     person: personArg,
-    base_url: z.string().optional().describe(`Base URL the feedback links point at (default ${defaultBaseUrl()}, or the JOBTRACKER_BASE_URL environment variable). Links only work on machines that can reach the JobTracker server.`)
+    base_url: z.string().optional().describe('No longer used: the email has no links back to JobTracker (kept so existing calls still work).')
   }
 }, async ({ person, base_url }) =>
   ok(composeInterestedEmail({ personId: resolvePerson(person).id, baseUrl: base_url })));
@@ -318,6 +318,7 @@ server.registerTool('configure_document_generation', {
     resume_path: updated.resume_path,
     documents_dir: updated.documents_dir,
     documents_dir_effective: documentsDir(updated),
+    ai_ready: await hasApiCredentials(),
     api_credentials_found: await hasApiCredentials()
   });
 });

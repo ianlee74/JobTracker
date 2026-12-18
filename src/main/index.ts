@@ -7,6 +7,11 @@ import { fileURLToPath } from "node:url";
 import { files, homeDir } from "../core/paths.js";
 import { ORIGIN, SCHEME, handleScheme, registerScheme } from "./protocol.js";
 import { loadWindowState, saveWindowState } from "./window-state.js";
+import { setSecretResolver } from "../core/secrets.js";
+import { secretFile } from "./secrets.js";
+
+// Core reads API keys through this (the --mcp child installs its own, over IPC).
+setSecretResolver((name) => secretFile().get(name));
 
 /**
  * Main process. One executable, three modes, chosen by argv:

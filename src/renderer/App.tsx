@@ -274,7 +274,7 @@ export default function App() {
   // person is selected; saving or cancelling closes a tab we were opened
   // into, else drops back to the job list.
   const [editJobPage, setEditJobPage] = useState<any>(null);
-  // Whether the server has Anthropic credentials (shows the Claude-backed
+  // Whether an AI provider is ready (shows the AI-backed
   // actions in the job form).
   const [aiReady, setAiReady] = useState(false);
   const [savedFilters] = useState(loadSavedFilters);
@@ -343,8 +343,13 @@ export default function App() {
     return () => { off(); clearTimeout(timer); clearInterval(interval); };
   }, [refresh]);
 
+  // Settings → AI changes go through the API, which also signals db.changed.
   useEffect(() => {
-    fetchAiStatus().then(s => setAiReady(Boolean(s.api_credentials_found))).catch(() => {});
+    const load = () => fetchAiStatus().then(s => setAiReady(Boolean(s.api_credentials_found))).catch(() => {});
+    load();
+    let timer: any = null;
+    const off = onDbChanged(() => { clearTimeout(timer); timer = setTimeout(load, 500); });
+    return () => { off(); clearTimeout(timer); };
   }, []);
 
   useEffect(() => {

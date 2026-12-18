@@ -12,7 +12,8 @@ import { generateDocument, loadSkill, postingContext } from './generate.js';
 // page previews it and adds the ticked questions on confirmation.
 
 const SKILL = 'interview-questions';
-const DEFAULT_MODEL = 'claude-opus-5';
+// A skill without `model:` uses the model chosen in Settings → AI.
+const DEFAULT_MODEL = undefined;
 const TOPICS = ['role', 'team', 'company', 'process'];
 
 function field(label, value) {
