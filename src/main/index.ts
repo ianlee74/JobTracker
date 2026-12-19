@@ -11,6 +11,7 @@ import { initTheme, windowBackground } from "./theme.js";
 import { isAllowedNavigation, isAppWindowUrl } from "./window-rules.js";
 import { setSecretResolver } from "../core/secrets.js";
 import { secretFile } from "./secrets.js";
+import { handoffData, handoffPersonId, searchArg } from "./search-handoff.js";
 
 // Core reads API keys through this (the --mcp child installs its own, over IPC).
 setSecretResolver((name) => secretFile().get(name));
@@ -42,18 +43,12 @@ if (mode === "mcp") {
   runWindow(mode === "search");
 }
 
-/** The person id after --run-search. */
-function searchArg(args: string[]): number | null {
-  const at = args.indexOf("--run-search");
-  const id = at >= 0 ? Number(args[at + 1]) : NaN;
-  return Number.isInteger(id) && id > 0 ? id : null;
-}
-
 function runWindow(headless: boolean) {
   registerScheme();
   // A second start hands its arguments to the running app and exits: the window comes forward,
-  // or a Windows task's search runs here.
-  if (!app.requestSingleInstanceLock()) {
+  // or a Windows task's search runs here. The person id goes as additionalData, because the
+  // argv the running app gets has been reordered by Chromium (search-handoff.ts).
+  if (!app.requestSingleInstanceLock(handoffData(argv))) {
     app.quit();
     return;
   }
@@ -68,8 +63,8 @@ function runWindow(headless: boolean) {
     win!.focus();
   }
 
-  app.on("second-instance", (_e, args) => {
-    const personId = searchArg(args);
+  app.on("second-instance", (_e, args, _cwd, data) => {
+    const personId = handoffPersonId(data, args);
     if (personId) {
       void import("./search-schedule.js").then((m) => m.startSearch(personId, "task").catch(() => {}));
       return;
