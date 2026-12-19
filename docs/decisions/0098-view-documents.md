@@ -1,4 +1,4 @@
-# 0098 — Open a job's documents (#98)
+# 0098 — View documents: open a job's documents (#98)
 
 **Built:** an **Open** item at the top of `DocMenu` in `src/renderer/JobTable.tsx`, above Download. It is an `<a className="doc-menu-item">` whose `href` is `documentUrl(job.id, kind)` (no `download=1`) and which closes the menu on click. `DocLinks` renders `DocMenu` in the table view and in the job browser's Documents tab, so both get it. The click is an in-place navigation that `will-navigate` refuses and hands to `openLink` in the main process, which resolves the file with `resolveDocument` and opens it with `shell.openPath`; failures show the existing "Can't open the document" dialog. No main-process code changed: the Interviews page already used this path. The comment above `DocMenu` now describes Open and Download instead of explaining why there was no Open. The README's "Tailored resumes & cover letters" section describes the document menu. `test('documentUrl')` in `test/docs.test.ts` pins the Open URL (no download flag) and the Download URL (`&download=1`).
 
