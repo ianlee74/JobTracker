@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 
 import { test } from "vitest";
 import { DOC_KINDS, docKindsOf, docsReady, READY_BADGE_STATUSES } from "../src/renderer/constants.js";
+import { documentUrl } from "../src/renderer/api.js";
+import { apiUrl } from "../src/renderer/desktop.js";
 
 test("document helpers", () => {
 
@@ -28,4 +30,16 @@ test("document helpers", () => {
   assert.equal(docsReady({ doc_kinds: 'resume,cover_letter,portfolio' }), true, 'extra unknown kind');
 
   console.log('test-docs: all passed');
+});
+
+// The document menu's Open and Download links (#98). Open must not carry
+// download=1, so openLink opens the file instead of showing a Save dialog.
+test("documentUrl", () => {
+  const open = documentUrl(7, 'resume');
+  assert.equal(open, apiUrl('/api/document?job=7&kind=resume'), 'Open URL');
+  assert.ok(!open.includes('download=1'), 'Open URL has no download flag');
+
+  const download = documentUrl(7, 'cover_letter', true);
+  assert.equal(download, apiUrl('/api/document?job=7&kind=cover_letter&download=1'), 'Download URL');
+  assert.ok(download.endsWith('&download=1'), 'Download URL ends with the download flag');
 });

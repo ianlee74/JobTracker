@@ -405,11 +405,13 @@ function usePopupMenu(wrapRef) {
   return { menuPos, open, toggle, close: () => setMenuPos(null) };
 }
 
-// One document's control: clicking the name opens a small menu with
-// Download, Upload replacement, and Delete. Delete removes just this
-// document, freeing ✨ to regenerate it. (There is deliberately no "Open":
-// generated documents are .docx, which browsers can't display inline, so it
-// would only ever be a second Download.)
+// One document's control: clicking the name opens a small menu with Open
+// (the file in its default app, e.g. Word for .docx), Download (a Save
+// dialog), Upload replacement, and Delete. Both links are /api/document URLs
+// that the main process never navigates to in place: will-navigate hands
+// them to openLink, which opens the file with shell.openPath, or shows the
+// Save dialog when the URL has download=1. Delete removes just this
+// document, freeing ✨ to regenerate it.
 function DocMenu({ job, kind, onUpload, onDelete }: any) {
   const wrapRef = useRef<any>(null);
   const fileInput = useRef<any>(null);
@@ -423,6 +425,9 @@ function DocMenu({ job, kind, onUpload, onDelete }: any) {
       </button>
       {open && (
         <div className="doc-menu" style={menuPos}>
+          <a className="doc-menu-item" href={documentUrl(job.id, kind)} onClick={closeMenu}>
+            Open
+          </a>
           <a className="doc-menu-item" href={documentUrl(job.id, kind, true)} onClick={closeMenu}>
             Download
           </a>

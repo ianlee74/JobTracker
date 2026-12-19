@@ -192,6 +192,9 @@ Generation starts by asking for **special instructions** for that one applicatio
 have to generate: the **📎** button uploads your own resume or cover letter into the job's
 folder.
 
+Click a document's name for its menu: **Open** shows it in its default app (Word for .docx),
+**Download** saves a copy, and you can also upload a replacement or delete it.
+
 The writing instructions are `skills/tailored-resume/SKILL.md` and
 `skills/tailored-cover-letter/SKILL.md`. Each skill's frontmatter can set:
 
