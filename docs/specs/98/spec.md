@@ -6,6 +6,7 @@ files_touched:
   - src/renderer/JobTable.tsx
   - test/docs.test.ts
   - README.md
+  - docs/decisions/0098-open-documents.md
 ---
 
 # Spec — #98 View documents
@@ -23,6 +24,8 @@ app (Word for .docx, the default viewer or editor for .pdf/.md/.txt), with no Sa
 - A unit test pins the two document URLs the menu depends on.
 - The README's "Tailored resumes & cover letters" section gets one line describing the document
   menu.
+- A decision record, `docs/decisions/0098-open-documents.md`, follows the format of the
+  existing records. It notes that this restores the Open item removed in f45631a, and why.
 
 ## Non-goals
 - No change to what clicking the document name does: it still opens the menu (open question 1).
@@ -40,20 +43,28 @@ app (Word for .docx, the default viewer or editor for .pdf/.md/.txt), with no Sa
 - On click, the renderer tries an in-place navigation to `jobtracker://app/api/document?job=…&kind=…`.
   `will-navigate` rejects it (`isAllowedNavigation` allows only `/` and `/index.html`), calls
   `preventDefault`, and passes the URL to `openLink`. `openLink` then:
-  - calls `resolveDocument(searchParams)`. On error it shows the "Can't open the document"
-    dialog with the error text;
-  - otherwise calls `shell.openPath(file)`. If that returns an error string (for example, no app
-    is associated with the extension), it shows the "Can't open the document" dialog with it.
+  - calls `resolveDocument(searchParams)`. That fails with "No such document" when the job has
+    no document record of that kind, and with "Forbidden" when the path is outside the documents
+    folder. On failure it shows the "Can't open the document" dialog with that text;
+  - otherwise calls `shell.openPath(file)`. `resolveDocument` does not check that the file
+    exists, so a missing file, or an extension with no associated app, is reported here: the
+    returned error string is shown in the same dialog.
 - The window stays on the current page. No blank window or browser tab opens, and the menu
   closes.
 - Download is unchanged: a Save dialog that defaults to the Downloads folder.
 
 ## Edge cases
-- **Generated vs uploaded document:** `resolveDocument` (`src/main/router.ts:109`) resolves
-  both, so Open behaves the same for each.
-- **File deleted or moved outside the app:** `resolveDocument` returns an error, and the dialog
-  shows it.
-- **Extension with no default app:** `shell.openPath` returns an error, and the dialog shows it.
+- **Generated vs uploaded document:** both are job-document records, resolved under the person's
+  documents folder by `resolveDocument` (`src/main/router.ts:110`), so Open behaves the same for
+  each. Uploads can be any of `DOC_ACCEPT` (`.docx,.pdf,.md,.txt,.html`).
+- **An `.html` upload** opens in the default browser through `shell.openPath`. That is outside
+  the app, so it is fine.
+- **No `standard=1`:** the menu only appears for kinds the job has (`DocLinks`), so the
+  standard-resume fallback the Interviews page uses is never needed here.
+- **File deleted or moved outside the app:** `resolveDocument` still returns the path. Then
+  `shell.openPath` returns an error, and the "Can't open the document" dialog shows it.
+- **Extension with no default app:** `shell.openPath` returns an error, and the same dialog shows
+  it.
 - **Ctrl/Shift/middle click on Open:** Electron sends this to `setWindowOpenHandler`. That URL
   is not an app-window URL (`isAppWindowUrl` is false for `/api/document`), so it goes to
   `openLink` and the open is denied. The result is the same as a normal click.
@@ -62,7 +73,9 @@ app (Word for .docx, the default viewer or editor for .pdf/.md/.txt), with no Sa
   the same way there.
 
 ## Tests
-- `test/docs.test.ts`: a new `documentUrl` test asserts:
+- `test/docs.test.ts`: a new `documentUrl` test asserts the following. It imports `documentUrl`
+  from `../src/renderer/api.js`. That module only reads `window` inside functions, and
+  `desktop.ts` guards `typeof window`, so it loads under vitest's node environment.
   - `documentUrl(7, 'resume')` equals `apiUrl('/api/document?job=7&kind=resume')` and does not
     contain `download=1` (this is the Open URL);
   - `documentUrl(7, 'cover_letter', true)` ends with `&download=1` (the Download URL is
@@ -70,7 +83,7 @@ app (Word for .docx, the default viewer or editor for .pdf/.md/.txt), with no Sa
 - Existing `test/ui-chrome.test.ts` assertions (lines 85 and 112) already pin that a
   non-download `/api/document` URL is neither an app-window URL nor an allowed in-place
   navigation, so it always reaches `openLink`. They must still pass.
-- `npm test` passes, and `npm run typecheck` passes if the project has that script.
+- `npm run typecheck`, `npm test` and `npm run build` pass.
 - Manual check in the app, in both the table view and the job browser's Documents tab:
   1. Open on a generated .docx opens Word, and the menu closes. No new window appears.
   2. Open on an uploaded .pdf or .md opens its default app.

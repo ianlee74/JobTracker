@@ -24,7 +24,7 @@ Open uses the existing `doc-menu-item` style, so no CSS changes are needed.
 - **After Open:** the menu closes and the file opens in its own app. The JobTracker window stays
   on the same page.
 - **Error:** the existing native dialog, titled **"Can't open the document"**, shows the reason
-  (the file is missing, or no app can open it).
+  (the file is missing, or no app can open it). An `.html` upload opens in the default browser.
 
 ## User docs
 In `README.md`, "Tailored resumes & cover letters", add after the 📎 paragraph:
