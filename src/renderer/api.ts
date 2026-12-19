@@ -1,4 +1,4 @@
-import { apiUrl } from './desktop';
+import { apiUrl } from './desktop.js';
 
 async function request(url, options: RequestInit = {}) {
   const res = await fetch(apiUrl(url), {
