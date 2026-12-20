@@ -71,6 +71,7 @@ export const deleteContact = (id) =>
 // ---- Interviews (the Interviews page for one job) ----
 // The page's data: { job, company, interviews: [{ ..., attendees, questions }], types }.
 export const fetchJobInterviews = (jobId) => request(`/api/jobs/${jobId}/interviews`);
+export const fetchApplicationPrompt = (jobId) => request(`/api/job/application-prompt?job=${jobId}`);
 export const fetchInterview = (id) => request(`/api/interviews/${id}`);
 export const addInterview = (jobId, fields) =>
   request(`/api/jobs/${jobId}/interviews`, { method: 'POST', body: JSON.stringify(fields) });

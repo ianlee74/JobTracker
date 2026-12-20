@@ -831,6 +831,9 @@ export const SEARCH_TEXT_FIELDS = [
   add('search_use_windows_task', 'INTEGER NOT NULL DEFAULT 0');
   add('search_max_jobs', 'INTEGER NOT NULL DEFAULT 10');
   add('search_max_minutes', 'INTEGER NOT NULL DEFAULT 30');
+  // The person's standard answers file for job application forms (core/application.ts).
+  // Empty = Job_Application_Standard_Answers.md next to their resume.
+  add('answers_path', "TEXT NOT NULL DEFAULT ''");
 }
 
 // Migration: automated job search runs, one row per run. The running row's heartbeat is
@@ -864,7 +867,7 @@ export function addPerson(name) {
   return getPerson(info.lastInsertRowid);
 }
 
-const PERSON_FIELDS = ['name', 'preferred_name', 'resume_path', 'documents_dir', 'email', 'search_instructions', ...SEARCH_TEXT_FIELDS, 'search_schedule'];
+const PERSON_FIELDS = ['name', 'preferred_name', 'resume_path', 'documents_dir', 'answers_path', 'email', 'search_instructions', ...SEARCH_TEXT_FIELDS, 'search_schedule'];
 // Search settings stored as integers: on/off flags, and limits with a floor of 1.
 const PERSON_FLAGS = ['search_enabled', 'search_use_windows_task'];
 const PERSON_LIMITS = { search_max_jobs: [1, 100], search_max_minutes: [1, 240] };

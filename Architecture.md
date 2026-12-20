@@ -75,7 +75,7 @@ flowchart TB
 | Area | Files | Role |
 |---|---|---|
 | Domain | [src/core/db.ts](src/core/db.ts) | Schema, idempotent migrations and every domain rule: validation, salary parsing, level classification, per-person URL dedup, person search fields. |
-| MCP | [src/core/mcp-tools.ts](src/core/mcp-tools.ts) | The tool set: 25 tools, the 24 legacy ones plus `get_search_config`. It also has a restricted search-run mode. |
+| MCP | [src/core/mcp-tools.ts](src/core/mcp-tools.ts) | The tool set: 27 tools, the 24 legacy ones plus `get_search_config`, `get_application_profile` and `save_application_answers`. It also has a restricted search-run mode. |
 | AI work | [generate.ts](src/core/generate.ts), [research.ts](src/core/research.ts), [interview.ts](src/core/interview.ts), [email.ts](src/core/email.ts) | Documents, company and posting research, interview questions, digest composition. Each calls `generate()` from the provider layer. |
 | Providers | [src/providers](src/providers/index.ts) | Four providers with one interface: `status`, `models`, `generate` and an agent `run`. They sit in one priority list. |
 | Searches | [src/core/search.ts](src/core/search.ts), [src/search](src/search/runner.ts), [src/main/search-schedule.ts](src/main/search-schedule.ts) | Search configuration and prompt, the `search_runs` records and lock, the runner, the scheduler, and Windows tasks. |
@@ -197,6 +197,19 @@ The design follows from that:
 - **Skills are Markdown.** `model:`, `template:` and `max_words:` in each skill's frontmatter
   configure each document type. Research and posting parsing use the same pattern, and their
   skills double as the procedure Claude follows over MCP.
+
+## Applying
+
+A job's Apply tab copies a prompt for Claude in Chrome and opens the posting in the default
+browser ([application.ts](src/core/application.ts)). The extension's side panel (a Cowork session)
+has the user's plugins and connectors but may not reach the local stdio MCP server, so the prompt
+is self-contained: the job, the files to attach, the
+`job-application-filler` skill and the person's standard answers file (`people.answers_path`,
+default next to the resume, created from a template on first use). The app can't open the
+extension's side panel itself (there is no link or API for it), so the tab tells the person to
+open it and paste. Over MCP,
+`get_application_profile` and `save_application_answers` serve the same skill, and new
+answers are only ever appended to the file.
 
 ## Files and postings
 

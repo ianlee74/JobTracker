@@ -337,6 +337,7 @@ const SKILL_LABELS = {
   'research-job': 'Job posting parsing',
   'interview-questions': 'Interview questions',
   'jobtracker-job-search': 'Job search',
+  'job-application-filler': 'Filling in applications',
 };
 
 export function SkillsSection() {

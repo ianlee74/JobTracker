@@ -16,6 +16,7 @@ import { parseSchedule, searchBlocker, SEARCH_TEXT_FIELDS } from "../core/search
 import { researchCompany, researchJob, findNewCompanyLogo } from "../core/research.js";
 import { generateInterviewQuestions } from "../core/interview.js";
 import { aiReady } from "../core/ai.js";
+import { answersPath, applicationPrompt, applyUrl, jobDocumentPaths } from "../core/application.js";
 import { files } from "../core/paths.js";
 import { extraRoutes } from "./routes-extra.js";
 
@@ -99,6 +100,11 @@ export async function settingsPayload(person) {
     documents_dir: person.documents_dir,
     documents_dir_effective: documentsDir(person),
     resume_exists: Boolean(rp) && existsSync(rp),
+    // The standard answers file for application forms (empty = next to the resume).
+    answers_path: person.answers_path,
+    answers_path_effective: answersPath(person),
+    answers_path_default: answersPath({ ...person, answers_path: "" }),
+    answers_exists: existsSync(answersPath(person)),
     resume_is_snapshot: Boolean(rp) && rp.toLowerCase().startsWith(path.resolve(files.postings()).toLowerCase() + path.sep),
     // The desktop app reads the resume where it is, so nothing is a managed snapshot any more.
     resume_is_managed: false,
@@ -352,6 +358,27 @@ async function route(req: Request): Promise<Response> {
       return json(200, await researchJob(body.url, { personId: Number.isInteger(person) && person > 0 ? person : undefined }));
     } catch (err) {
       return json(400, { error: err.message });
+    }
+  }
+
+  // The Apply tab: the prompt pasted into Claude in Chrome. Creates the answers file if missing.
+  if (method === "GET" && url.pathname === "/api/job/application-prompt") {
+    const job = getJob({ id: Number(url.searchParams.get("job")) });
+    if (!job) return json(404, { error: "No such job" });
+    if (!applyUrl(job.url)) return json(400, { error: "This job has no web address to apply at." });
+    try {
+      const person = getPerson(job.person_id);
+      const docs = jobDocumentPaths(job);
+      return json(200, {
+        prompt: await applicationPrompt(job),
+        url: applyUrl(job.url),
+        answers_path: answersPath(person),
+        resume: docs.resume || (person.resume_path ? path.resolve(person.resume_path) : null),
+        resume_tailored: Boolean(docs.resume),
+        cover_letter: docs.cover_letter || null,
+      });
+    } catch (err) {
+      return json(500, { error: err.message });
     }
   }
 

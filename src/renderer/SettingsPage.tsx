@@ -21,14 +21,15 @@ const valuesFrom = (s) => ({
   email: s.email || '',
   search: searchValuesFrom(s),
   resumePath: s.resume_path ?? '',
-  documentsDir: s.documents_dir ?? ''
+  documentsDir: s.documents_dir ?? '',
+  answersPath: s.answers_path ?? ''
 });
 
 // Which form values each person section edits (for its unsaved dot).
 const SECTION_FIELDS = {
   profile: ['name', 'preferredName', 'email'],
   'job-search': ['search'],
-  resume: ['resumePath', 'documentsDir'],
+  resume: ['resumePath', 'documentsDir', 'answersPath'],
 };
 
 const PERSON_INTRO = 'These settings apply only to the selected person; every person has their own.';
@@ -50,6 +51,7 @@ export default function SettingsPage({ personId, personName, section: requested,
   const [search, setSearch] = useState<any>(null);
   const [resumePath, setResumePath] = useState('');
   const [documentsDir, setDocumentsDir] = useState('');
+  const [answersPath, setAnswersPath] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<any>(null);
   // Set when Save stopped on a bad email: focus the field once Profile has mounted.
@@ -66,6 +68,7 @@ export default function SettingsPage({ personId, personName, section: requested,
     setSearch(values.search);
     setResumePath(values.resumePath);
     setDocumentsDir(values.documentsDir);
+    setAnswersPath(values.answersPath);
   };
 
   useEffect(() => {
@@ -83,7 +86,7 @@ export default function SettingsPage({ personId, personName, section: requested,
     return () => { cancelled = true; };
   }, [personId]);
 
-  const current = { name, preferredName, email, search, resumePath, documentsDir };
+  const current = { name, preferredName, email, search, resumePath, documentsDir, answersPath };
   const differs = (keys) => Boolean(baseline) && keys.some(k => JSON.stringify(current[k]) !== JSON.stringify(baseline[k]));
   const dirty = differs(Object.keys(current));
   const sectionDirty = (id) => Boolean(SECTION_FIELDS[id]) && differs(SECTION_FIELDS[id]);
@@ -116,6 +119,15 @@ export default function SettingsPage({ personId, personName, section: requested,
     if (picked) setResumePath(picked);
   };
 
+  const handleChooseAnswers = async () => {
+    setError(null);
+    const picked = await desktop?.call('pickFile', {
+      title: 'Choose your standard application answers file',
+      filters: [{ name: 'Markdown or text', extensions: ['md', 'txt'] }]
+    });
+    if (picked) setAnswersPath(picked);
+  };
+
   const handleDrop = (file) => {
     const p = file && desktop?.pathForFile(file);
     if (p) setResumePath(p);
@@ -141,7 +153,7 @@ export default function SettingsPage({ personId, personName, section: requested,
     setError(null);
     try {
       const path = cleanPath(resumePath);
-      const saved = await saveSettings(personId, { name, preferred_name: preferredName.trim(), email: email.trim(), ...searchPayload(search), resume_path: path, documents_dir: cleanPath(documentsDir) });
+      const saved = await saveSettings(personId, { name, preferred_name: preferredName.trim(), email: email.trim(), ...searchPayload(search), resume_path: path, documents_dir: cleanPath(documentsDir), answers_path: cleanPath(answersPath) });
       if (saved?.task_error) setError(`Settings saved, but the Windows task couldn't be updated: ${saved.task_error}`);
       onSaved?.();
       const s = await fetchSettings(personId);
@@ -260,6 +272,35 @@ export default function SettingsPage({ personId, personName, section: requested,
           />
           <span className="settings-hint">
             Each job gets its own subfolder here for its generated files. Leave blank for the default: {settings.documents_dir_effective}
+          </span>
+        </div>
+      </div>
+      <div className="settings-row">
+        <label htmlFor="settings-answers-path">Standard application answers (Markdown)</label>
+        <div className="settings-field">
+          <div className="url-row" onDragOver={e => e.preventDefault()}
+            onDrop={e => {
+              e.preventDefault();
+              const file = e.dataTransfer.files?.[0];
+              const p = file && desktop?.pathForFile(file);
+              if (p) setAnswersPath(p);
+            }}>
+            <input
+              id="settings-answers-path"
+              value={answersPath}
+              onChange={e => setAnswersPath(e.target.value)}
+              placeholder={settings.answers_path_default}
+            />
+            <button type="button" className="clear-btn browse-btn" onClick={handleChooseAnswers} title="Pick the answers file with the Windows file dialog">
+              Choose file…
+            </button>
+          </div>
+          <span className="settings-hint">
+            The answers you give on job application forms. A job's Apply tab hands them to Claude in Chrome to fill in the application.
+            Leave blank to use {settings.answers_path_default}.
+            {answersPath === settings.answers_path && (settings.answers_exists
+              ? <> <button type="button" className="link-btn" onClick={() => desktop?.call('openPath', { path: settings.answers_path_effective })}>Open it</button></>
+              : " It doesn't exist yet, so it will be created from a blank template the first time you open a job's Apply tab.")}
           </span>
         </div>
       </div>
