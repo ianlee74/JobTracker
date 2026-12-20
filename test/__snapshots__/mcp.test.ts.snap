@@ -55,6 +55,7 @@ exports[`lists the same tools with the same arguments 1`] = `
     "search_roles",
   ],
   "configure_document_generation": [
+    "answers_path",
     "documents_dir",
     "person",
     "resume_path",
@@ -79,6 +80,9 @@ exports[`lists the same tools with the same arguments 1`] = `
   ],
   "generate_interview_questions": [
     "id",
+  ],
+  "get_application_profile": [
+    "job_id",
   ],
   "get_job": [
     "id",
@@ -122,6 +126,10 @@ exports[`lists the same tools with the same arguments 1`] = `
   "research_company": [
     "apply",
     "name",
+  ],
+  "save_application_answers": [
+    "answers",
+    "person",
   ],
   "update_company": [
     "add_interview_questions",

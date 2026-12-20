@@ -349,3 +349,11 @@ table .company-mark, .company-header .company-mark {
   .settings-actions button { width: 100%; }
   .settings-dirty { margin-left: 0; justify-content: center; order: -1; }
 }
+
+/* The Apply tab (JobBrowser.tsx). */
+.apply-steps { margin: 0 0 12px 1.2em; display: grid; gap: 6px; }
+.apply-files ul { margin: 4px 0; padding-left: 1.2em; }
+.apply-files h4 { margin: 8px 0 2px; }
+.apply-prompt { margin-top: 12px; }
+.apply-prompt pre { white-space: pre-wrap; max-height: 320px; overflow: auto; padding: 10px; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; }
+.apply-tab .primary-btn { display: inline-flex; align-items: center; gap: 6px; }

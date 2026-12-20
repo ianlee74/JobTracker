@@ -9,7 +9,8 @@ import {
   formatSalaryRange, formatShortDate, formatWhen, isRecentlyAdded, jobHref,
 } from './constants';
 import { GENERATE_HINT, GENERATE_LABEL, GENERATE_PLACEHOLDER, generateWhat } from './GenerateDialog';
-import { fetchJobInterviews } from './api';
+import { fetchApplicationPrompt, fetchJobInterviews } from './api';
+import { desktop } from './desktop';
 import Icon from './Icon';
 
 
@@ -80,6 +81,74 @@ function Interviews({ job, onOpen }: any) {
     {items?.length === 0 && <p>No interviews recorded.</p>}
     {items?.map(item => <p key={item.id}><b>{item.type}</b> · {formatWhen(item.scheduled_at) || 'Unscheduled'}</p>)}
     <button className="primary-btn" onClick={() => onOpen(job)}>Manage interviews</button>
+  </section>;
+}
+
+const fileName = (p: string) => p.split(/[\\/]/).pop();
+
+// The Apply tab: Claude in Chrome fills in the application from the person's standard answers.
+// The prompt is self-contained (the side panel may not reach JobTracker's local MCP server), so one
+// button copies it and opens the application page; the person opens Claude in Chrome and pastes.
+// Fetching the prompt creates the answers file from its template if it doesn't exist yet.
+function Apply({ job }: any) {
+  const [info, setInfo] = useState<any>(null);
+  const [error, setError] = useState('');
+  const [done, setDone] = useState('');
+  const web = /^https?:\/\//i.test(jobHref(job.url) || '');
+  useEffect(() => {
+    if (!web) return undefined;
+    let current = true;
+    fetchApplicationPrompt(job.id).then(data => { if (current) setInfo(data); })
+      .catch(err => { if (current) setError(err.message); });
+    return () => { current = false; };
+  }, [job.id, job.url, job.doc_kinds]);
+  if (!web) return <section className="detail-section"><p>This job has no web address to apply at.</p></section>;
+  const start = async () => {
+    setError('');
+    setDone('');
+    try {
+      // Fetched again so edits to the answers file since the tab opened are included.
+      const fresh = await fetchApplicationPrompt(job.id);
+      setInfo(fresh);
+      if (desktop) await desktop.call('copyText', { text: fresh.prompt });
+      else await navigator.clipboard.writeText(fresh.prompt);
+      if (desktop) await desktop.call('openWeb', { url: fresh.url });
+      else window.open(fresh.url, '_blank', 'noopener');
+      setDone('Prompt copied. The application page is opening in your default browser.');
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+  const show = (p) => desktop?.call('showItemInFolder', { path: p });
+  return <section className="detail-section apply-tab">
+    <h3>Fill in the application with Claude in Chrome</h3>
+    <ol className="apply-steps">
+      <li><b>Copy prompt &amp; open application</b> below copies the instructions to your clipboard and opens the application page in your default browser.
+        Claude in Chrome only works in Google Chrome, so if your default browser is something else, copy the address into Chrome.</li>
+      <li>Sign in or create an account on the employer's site yourself if it asks. Claude won't type passwords.</li>
+      <li>Open Claude in Chrome: click the Claude icon in Chrome's toolbar (or the puzzle-piece Extensions menu) to open its side panel.</li>
+      <li>Paste the prompt into the side panel (Ctrl+V) and send it.</li>
+      <li>Claude fills one page at a time from your standard answers and stops after each page. Check its work, answer anything it left blank, then tell it to continue. You click the final Submit.</li>
+      <li>At the end Claude lists any new questions and your answers. Add them to your answers file so it knows them next time, then set this job to Applied.</li>
+    </ol>
+    {info && <div className="apply-files">
+      <h4>Files</h4>
+      <ul>
+        <li>Answers: <button type="button" className="link-btn" title={info.answers_path} onClick={() => desktop?.call('openPath', { path: info.answers_path })}>{fileName(info.answers_path)}</button></li>
+        {info.resume && <li>{info.resume_tailored ? 'Tailored resume' : 'Standard resume'}: <button type="button" className="link-btn" title={info.resume} onClick={() => show(info.resume)}>{fileName(info.resume)}</button></li>}
+        {info.cover_letter && <li>Cover letter: <button type="button" className="link-btn" title={info.cover_letter} onClick={() => show(info.cover_letter)}>{fileName(info.cover_letter)}</button></li>}
+      </ul>
+      <span className="settings-hint">If Claude can't attach a file, drag it from the folder onto the form yourself.
+        {!info.resume_tailored && ' Generate a tailored resume on the Documents tab first if you want one.'}</span>
+    </div>}
+    {error && <p role="alert" className="settings-warn">{error}</p>}
+    <div className="document-actions">
+      <button type="button" className="primary-btn" onClick={start} disabled={!info}>
+        <Icon name="link" />Copy prompt &amp; open application
+      </button>
+    </div>
+    {done && <p role="status">✓ {done}</p>}
+    {info && <details className="apply-prompt"><summary>See the prompt</summary><pre>{info.prompt}</pre></details>}
   </section>;
 }
 
@@ -205,7 +274,7 @@ function Detail({ job, actions }: any) {
       title="Open the original job posting to read the full description or apply">
       <Icon name="link" />View job posting &amp; apply ↗</a>}
     <div className="detail-tabs">
-      {['Overview', 'Documents', 'Interviews'].map(name => <button key={name} aria-pressed={name === tab} onClick={() => setTab(name)}>
+      {['Overview', 'Documents', 'Interviews', 'Apply'].map(name => <button key={name} aria-pressed={name === tab} onClick={() => setTab(name)}>
         {name}{name === 'Documents' && (actions.generatingIds.has(job.id) ? ' …' : job.doc_kinds ? ' •' : '')}
         {name === 'Interviews' && job.interview_count > 0 ? ' (' + job.interview_count + ')' : ''}
       </button>)}
@@ -213,6 +282,7 @@ function Detail({ job, actions }: any) {
     {tab === 'Overview' && <Overview job={job} actions={actions} />}
     {tab === 'Documents' && <Documents job={job} actions={actions} />}
     {tab === 'Interviews' && <Interviews job={job} onOpen={actions.onOpenInterviews} />}
+    {tab === 'Apply' && <Apply job={job} />}
   </article>;
 }
 

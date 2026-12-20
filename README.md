@@ -135,7 +135,9 @@ same configuration.
 | `list_contacts` / `add_contact` / `update_contact` | The recruiters, hiring managers and interviewers the candidate deals with, reused as interview attendees |
 | `generate_interested_email` | Compose the digest email of one person's `Interested` jobs |
 | `generate_documents` | Tailored resume + cover letter for one job |
-| `configure_document_generation` | View/set one person's standard resume path and documents folder |
+| `configure_document_generation` | View/set one person's standard resume path, documents folder and standard application answers file |
+| `get_application_profile` | Everything needed to fill one job's application form: the job and its URL, the person's standard application answers, and the files to attach |
+| `save_application_answers` | Add new question/answer rows to a person's standard application answers file (existing answers are never changed) |
 
 
 Statuses: `new`, `Interested`, `Not Interested`, `Applied`, `No Response`, `Interviewing`, `Offer`, `Accepted`, `Declined Offer`, `Rejected`, `Withdrew`, `Not Moving Forward`, `No Longer Available`, `Duplicate`.
@@ -208,6 +210,25 @@ The writing instructions are `skills/tailored-resume/SKILL.md` and
 To change a skill without editing the installed copy, put your version at
 `%LOCALAPPDATA%\JobTracker\data\skills\<skill-name>\SKILL.md`. It takes precedence. The
 template is built by `node scripts/build-resume-template.mjs`.
+
+## Applying with Claude in Chrome
+
+Each person has a **standard application answers** file: a Markdown file of the answers they
+give on application forms (contact details, work authorization, salary, screening questions).
+Settings → Resume & documents points to it. Left blank, it is
+`Job_Application_Standard_Answers.md` next to the resume, created from a blank template the first
+time it is needed.
+
+A job's **Apply** tab lists the steps and has one button, **Copy prompt & open application**. It
+copies a self-contained prompt to the clipboard and opens the posting in the default browser. You
+open Claude in Chrome's side panel in Google Chrome and paste the prompt. The prompt carries the
+job, the files to attach, the `job-application-filler` skill and the answers. The side panel
+may not reach JobTracker's local MCP server, so nothing is left for it to look up. Claude fills one
+page at a time and stops for your OK, never types passwords and never clicks the final Submit.
+At the end it lists the new questions with your answers, for the answers file.
+
+In Claude Code or Claude Desktop, the same skill uses `get_application_profile`, then
+`save_application_answers` and `update_job` instead.
 
 ## Interviews & contacts
 

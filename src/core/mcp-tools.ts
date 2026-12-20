@@ -6,6 +6,7 @@ import { composeInterestedEmail } from './email.js';
 import { researchCompany, findNewCompanyLogo } from './research.js';
 import { generateInterviewQuestions } from './interview.js';
 import { getRun, runAllowance, countRunJobs, searchConfig, SEARCH_FIELDS } from './search.js';
+import { answersPath, readAnswers, addAnswers, jobDocumentPaths } from './application.js';
 
 // The tools an automated search run gets. The rest (person, interview and contact writes,
 // delete_job, document generation) are withheld, which enforces the search skill's rule
@@ -385,7 +386,8 @@ server.registerTool('configure_document_generation', {
   inputSchema: {
     person: personArg,
     resume_path: z.string().optional().describe('Absolute path to the person\'s standard resume file'),
-    documents_dir: z.string().optional().describe('Absolute path to the person\'s base documents folder (empty string resets to the default under the data directory)')
+    documents_dir: z.string().optional().describe('Absolute path to the person\'s base documents folder (empty string resets to the default under the data directory)'),
+    answers_path: z.string().optional().describe('Absolute path to the person\'s standard application answers file (Markdown; empty string resets to Job_Application_Standard_Answers.md next to their resume)')
   }
 }, async ({ person, ...fields }) => {
   const updated = updatePerson(resolvePerson(person).id, fields);
@@ -395,10 +397,49 @@ server.registerTool('configure_document_generation', {
     resume_path: updated.resume_path,
     documents_dir: updated.documents_dir,
     documents_dir_effective: documentsDir(updated),
+    answers_path: updated.answers_path,
+    answers_path_effective: answersPath(updated),
     ai_ready: await hasApiCredentials(),
     api_credentials_found: await hasApiCredentials()
   });
 });
+
+// ---- Job applications ----
+
+server.registerTool('get_application_profile', {
+  title: 'Get application profile',
+  description: 'Everything needed to fill out one job\'s online application form: the job (title, company, application URL), the person\'s name and email, their standard application answers (the Markdown answers file, created from a blank template if it doesn\'t exist yet), and the absolute paths of the files to attach (the job\'s tailored resume and cover letter, else the standard resume). Answer form questions only from these answers; leave anything they don\'t cover blank and ask the person, then save their new answers with save_application_answers.',
+  inputSchema: {
+    job_id: z.number().int().describe('The job being applied for')
+  }
+}, async ({ job_id }) => {
+  const job = getJob({ id: job_id });
+  if (!job) throw new Error('Job not found');
+  const person = getPerson(job.person_id);
+  const answers = readAnswers(person);
+  return ok({
+    job: { id: job.id, title: job.title, company: job.company, url: job.url, status: job.status },
+    person: { name: person.name, preferred_name: person.preferred_name, email: person.email },
+    answers_path: answers.path,
+    answers_file_created: answers.created,
+    answers: answers.text,
+    documents: jobDocumentPaths(job),
+    standard_resume: person.resume_path || null
+  });
+});
+
+server.registerTool('save_application_answers', {
+  title: 'Save application answers',
+  description: 'Add new question/answer pairs to one person\'s standard application answers file, after they answered questions it didn\'t cover while filling out an application. Each becomes a table row under its section heading (a new section is added if none matches). Existing answers are never changed; to correct one, ask the person to edit the file.',
+  inputSchema: {
+    person: personArg,
+    answers: z.array(z.object({
+      question: z.string().describe('The question as the form asked it'),
+      answer: z.string().describe('The person\'s answer'),
+      section: z.string().optional().describe('The answers file\'s section heading it belongs under, e.g. "Screening Questions" or "Work Authorization". Default "Added while applying".')
+    })).min(1)
+  }
+}, async ({ person, answers }) => ok(addAnswers(resolvePerson(person), answers)));
 
 // ---- Contacts ----
 
