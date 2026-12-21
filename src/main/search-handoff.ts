@@ -1,5 +1,5 @@
 /**
- * How a `--run-search <person>` start (the Windows task) hands its search to an app that is
+ * How a `--run-search <person>` start (a scheduled task) hands its search to an app that is
  * already open. The second start sends the person id as the single-instance lock's
  * additionalData, because the argv the open app gets in `second-instance` has been rebuilt by
  * Chromium: switches first, its own switches added, positional arguments last, so

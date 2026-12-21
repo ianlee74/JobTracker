@@ -6,7 +6,7 @@ import { apiUrl, desktop } from './desktop';
 // running ones, and a run's report and the jobs it added.
 
 const STATUS_LABEL = { running: 'Running', succeeded: 'Done', failed: 'Failed', cancelled: 'Cancelled', timed_out: 'Time limit' };
-const TRIGGER_LABEL = { manual: 'Run now', schedule: 'Schedule', task: 'Windows task', catch_up: 'Catch-up' };
+const TRIGGER_LABEL = { manual: 'Run now', schedule: 'Schedule', task: 'Scheduled task', catch_up: 'Catch-up' };
 const PROVIDER_LABEL = { 'claude-code': 'Claude subscription', codex: 'ChatGPT subscription', anthropic: 'Anthropic API', openai: 'OpenAI API' };
 
 function when(iso) {

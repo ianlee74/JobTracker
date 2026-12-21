@@ -20,7 +20,10 @@ export const PROGRAMS: ProgramInfo[] = [
     id: "claude-code",
     title: "Claude Code",
     installUrl: "https://code.claude.com/docs/en/setup",
-    installSteps: ["In PowerShell, run: irm https://claude.ai/install.ps1 | iex", "Then open a new terminal and run `claude` once to sign in."],
+    installSteps: [
+      process.platform === "win32" ? "In PowerShell, run: irm https://claude.ai/install.ps1 | iex" : "In Terminal, run: curl -fsSL https://claude.ai/install.sh | bash",
+      "Then open a new terminal and run `claude` once to sign in.",
+    ],
   },
   {
     id: "codex",
@@ -44,10 +47,15 @@ const dirsOf = (env: NodeJS.ProcessEnv) => pathOf(env).split(path.delimiter).fil
 /**
  * The claude program: `claude.exe` on the PATH, then where Claude Code's own installer puts it
  * (%USERPROFILE%\.local\bin), then the real executable behind an npm `claude.cmd` shim (a shim
- * can't be spawned without a shell). Elsewhere `claude`. Falls back to the bare name.
+ * can't be spawned without a shell). Elsewhere `claude` on the PATH, then ~/.local/bin and
+ * ~/.claude/local. Falls back to the bare name.
  */
 export function findClaude(env: NodeJS.ProcessEnv = process.env): string[] {
-  if (process.platform !== "win32") return ["claude"];
+  if (process.platform !== "win32") {
+    const home = env.HOME;
+    const candidates = [...dirsOf(env).map((d) => path.join(d, "claude")), ...(home ? [path.join(home, ".local", "bin", "claude"), path.join(home, ".claude", "local", "claude")] : [])];
+    return [candidates.find((f) => fs.existsSync(f)) ?? "claude"];
+  }
   const dirs = dirsOf(env);
   for (const d of dirs) if (fs.existsSync(path.join(d, "claude.exe"))) return [path.join(d, "claude.exe")];
   const home = env.USERPROFILE ?? env.HOME;
@@ -178,25 +186,54 @@ export function parseRegPath(out: string, env: NodeJS.ProcessEnv = process.env):
 let cachedPath: string | undefined;
 
 /**
- * The user's current PATH on Windows: the process's own plus the machine and user values from the
- * registry, so a program installed after the app started is found. Elsewhere (or if the registry
- * can't be read) the process PATH.
+ * The user's current PATH. On Windows: the process's own plus the machine and user values from the
+ * registry, so a program installed after the app started is found. On macOS an app started from
+ * Finder or launchd gets only /usr/bin:/bin:/usr/sbin:/sbin, so add the login shell's PATH and the
+ * usual install folders (Homebrew, ~/.local/bin). Elsewhere the process PATH.
  */
 export async function userPath(): Promise<string> {
   const own = pathOf(process.env);
+  if (process.platform === "darwin") {
+    cachedPath = mergePath([await loginShellPath(), own, macPathExtras(process.env.HOME)], false);
+    return cachedPath;
+  }
   if (process.platform !== "win32") return own;
   const [user, machine] = await Promise.all([regQuery("HKCU\\Environment"), regQuery("HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment")]);
+  cachedPath = mergePath([own, parseRegPath(user), parseRegPath(machine)], true);
+  return cachedPath;
+}
+
+/** Joins PATH values, keeping the first of each folder (case-insensitively on Windows). */
+export function mergePath(values: string[], ignoreCase: boolean): string {
   const seen = new Set<string>();
   const parts: string[] = [];
-  for (const d of [...own.split(path.delimiter), ...parseRegPath(user).split(path.delimiter), ...parseRegPath(machine).split(path.delimiter)]) {
-    const k = d.toLowerCase();
+  for (const d of values.flatMap((v) => v.split(path.delimiter))) {
+    const k = ignoreCase ? d.toLowerCase() : d;
     if (d && !seen.has(k)) {
       seen.add(k);
       parts.push(d);
     }
   }
-  cachedPath = parts.join(path.delimiter);
-  return cachedPath;
+  return parts.join(path.delimiter);
+}
+
+/** Where macOS installers put programs, in case the login shell doesn't list them. */
+export function macPathExtras(home: string | undefined): string {
+  return [...(home ? [path.join(home, ".local", "bin")] : []), "/opt/homebrew/bin", "/usr/local/bin"].join(path.delimiter);
+}
+
+let shellPath: Promise<string> | undefined;
+
+/** The PATH the user's login shell sets up (zsh reads ~/.zprofile and ~/.zshrc); read once. */
+function loginShellPath(): Promise<string> {
+  shellPath ??= new Promise((resolve) => {
+    const shell = process.env.SHELL || "/bin/zsh";
+    // Markers keep shell start-up chatter out of the value.
+    execFile(shell, ["-ilc", 'printf "__JT_PATH__%s__JT_PATH__" "$PATH"'], { timeout: 5000, encoding: "utf8" }, (err, stdout) => {
+      resolve(err ? "" : (/__JT_PATH__(.*)__JT_PATH__/.exec(String(stdout))?.[1] ?? ""));
+    });
+  });
+  return shellPath;
 }
 
 /** The environment the resolvers use: the process's, with the PATH last refreshed by a check. */

@@ -14,13 +14,20 @@ export function runCli(
 ): Promise<{ code: number; stderr: string; aborted: boolean }> {
   return new Promise((resolve) => {
     const out = fs.createWriteStream(o.transcriptPath, { flags: "a" });
-    const child = spawn(file, args, { cwd: o.cwd, env: o.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    // Elsewhere the CLI gets its own process group, so abort can stop the MCP servers it started.
+    const child = spawn(file, args, { cwd: o.cwd, env: o.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
     let stderr = "";
     let aborted = false;
     const kill = () => {
       aborted = true;
       if (process.platform === "win32" && child.pid) spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
-      else child.kill("SIGTERM");
+      else if (child.pid) {
+        try {
+          process.kill(-child.pid, "SIGTERM");
+        } catch {
+          child.kill("SIGTERM");
+        }
+      }
     };
     if (o.signal.aborted) kill();
     o.signal.addEventListener("abort", kill, { once: true });

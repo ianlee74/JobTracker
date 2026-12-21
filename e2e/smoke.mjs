@@ -1,11 +1,12 @@
 // Launches the built app against a scratch home (JOBTRACKER_HOME) and screenshots it.
 // Usage: node e2e/smoke.mjs <home> <out.png> [script.js]
+// SMOKE_APP=<path to a packaged app's executable> tests that build instead of the source.
 import { _electron as electron } from 'playwright-core';
 import path from 'node:path';
 
 const [home, out, extra] = process.argv.slice(2);
 const app = await electron.launch({
-  args: [path.resolve('.')],
+  ...(process.env.SMOKE_APP ? { executablePath: process.env.SMOKE_APP, args: [] } : { args: [path.resolve('.')] }),
   env: { ...process.env, JOBTRACKER_HOME: path.resolve(home), ANTHROPIC_API_KEY: '', JOBTRACKER_NO_FIRST_RUN: '1' },
 });
 const logs = [];

@@ -8,7 +8,7 @@
 :root {
   color-scheme: dark;
   --title-font: 'Century Gothic', 'Avenir Next', sans-serif;
-  --body-font: 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
+  --body-font: 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
   --body-weight: 370;
 
   --bg: #101d32;

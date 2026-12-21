@@ -154,7 +154,7 @@ export default function SettingsPage({ personId, personName, section: requested,
     try {
       const path = cleanPath(resumePath);
       const saved = await saveSettings(personId, { name, preferred_name: preferredName.trim(), email: email.trim(), ...searchPayload(search), resume_path: path, documents_dir: cleanPath(documentsDir), answers_path: cleanPath(answersPath) });
-      if (saved?.task_error) setError(`Settings saved, but the Windows task couldn't be updated: ${saved.task_error}`);
+      if (saved?.task_error) setError(`Settings saved, but the scheduled task couldn't be updated: ${saved.task_error}`);
       onSaved?.();
       const s = await fetchSettings(personId);
       const values = valuesFrom(s);
@@ -245,7 +245,7 @@ export default function SettingsPage({ personId, personName, section: requested,
               onChange={e => setResumePath(e.target.value)}
               placeholder="Choose your resume file, or drop it here"
             />
-            <button type="button" className="clear-btn browse-btn" onClick={handleChooseFile} title="Pick the resume with the Windows file dialog">
+            <button type="button" className="clear-btn browse-btn" onClick={handleChooseFile} title="Pick the resume with the file dialog">
               Choose file…
             </button>
           </div>
@@ -291,7 +291,7 @@ export default function SettingsPage({ personId, personName, section: requested,
               onChange={e => setAnswersPath(e.target.value)}
               placeholder={settings.answers_path_default}
             />
-            <button type="button" className="clear-btn browse-btn" onClick={handleChooseAnswers} title="Pick the answers file with the Windows file dialog">
+            <button type="button" className="clear-btn browse-btn" onClick={handleChooseAnswers} title="Pick the answers file with the file dialog">
               Choose file…
             </button>
           </div>

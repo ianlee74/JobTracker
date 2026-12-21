@@ -3,13 +3,13 @@ import { getPerson, listPeople } from "../core/db.js";
 import { readConfig } from "../core/config.js";
 import { parseSchedule, runSince, type Schedule, type Trigger } from "../core/search.js";
 import { activeRuns, cancelRun, runSearch } from "../search/runner.js";
-import { installTask, removeTask } from "../search/windows-task.js";
+import { installScheduledTask, removeScheduledTask } from "../search/scheduled-task.js";
 import { context } from "./app-events.js";
 
 /**
  * Searches in the main process: starting runs (Run now, the in-app schedule, catch-up, a
- * Windows task handed over from a headless start), progress for the Searches view, toasts, and
- * keeping each person's Windows task in step with their settings.
+ * scheduled task handed over from a headless start), progress for the Searches view, toasts, and
+ * keeping each person's scheduled task (Windows task or macOS launch agent) in step with their settings.
  */
 
 function broadcast(topic: string, data?: unknown) {
@@ -86,7 +86,7 @@ export function scheduledToday(s: Schedule, now = new Date()): Date | null {
 const fired = new Set<string>();
 let timer: NodeJS.Timeout | null = null;
 
-/** In-app schedule: every 30 s, start any run whose time has come (and not one a Windows task covers). */
+/** In-app schedule: every 30 s, start any run whose time has come (and not one a scheduled task covers). */
 export function startScheduler() {
   if (timer) return;
   timer = setInterval(() => tick(), 30_000);
@@ -114,24 +114,24 @@ function tick(now = new Date()) {
     const key = `${p.id}:${ymd(at)}`;
     if (fired.has(key)) continue;
     fired.add(key);
-    // The Windows task starts this one (and hands it to the app when it's open).
+    // The scheduled task starts this one (and hands it to the app when it's open).
     if (p.search_use_windows_task) continue;
     if (runSince(p.id, at)) continue;
     void startSearch(p.id, "schedule").catch(() => {});
   }
 }
 
-/** Keeps a person's Windows task in step with their settings. */
+/** Keeps a person's scheduled task in step with their settings. */
 export async function personScheduleChanged(person: any) {
   const s = parseSchedule(person.search_schedule);
   if (person.search_enabled && person.search_use_windows_task && s) {
     const self = JSON.parse(process.env.JOBTRACKER_SELF ?? "null") as { command: string; args: string[] };
-    await installTask({ personId: person.id, personName: person.name, schedule: s, maxMinutes: person.search_max_minutes ?? 30, command: self.command, args: self.args });
+    await installScheduledTask({ personId: person.id, personName: person.name, schedule: s, maxMinutes: person.search_max_minutes ?? 30, command: self.command, args: self.args });
   } else {
-    await removeTask(person.id);
+    await removeScheduledTask(person.id);
   }
 }
 
 export async function personDeleted(personId: number) {
-  await removeTask(personId);
+  await removeScheduledTask(personId);
 }
