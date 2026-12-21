@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { SEARCH_FIELDS } from '../shared/search-fields';
 import { fillSearchFields, runSearchNow } from './api';
+import { desktop } from './desktop';
 
 // Settings → Job search for one person: the structured search configuration (Special
 // instructions last), "Fill fields from text…", the schedule, and the run limits. The values
@@ -171,7 +172,9 @@ export default function SearchSettings({ personId, value, onChange, blocker, dir
               {!value.days.length && <span className="settings-warn">⚠ Pick at least one day.</span>}
               <label className="check-line">
                 <input type="checkbox" checked={value.search_use_windows_task} onChange={e => set({ search_use_windows_task: e.target.checked })} />
-                Also run when JobTracker is closed (a Windows scheduled task; you need to be signed in to Windows)
+                {desktop?.platform === 'darwin'
+                  ? 'Also run when JobTracker is closed (a macOS launch agent; you need to be logged in to your Mac)'
+                  : 'Also run when JobTracker is closed (a Windows scheduled task; you need to be signed in to Windows)'}
               </label>
               <span className="settings-hint">While JobTracker is open (or in the tray) it runs the search at this time; if it was closed then, it catches up when it starts.</span>
             </>

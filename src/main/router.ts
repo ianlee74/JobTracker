@@ -151,7 +151,7 @@ function previewPage(email): string {
   return `<!doctype html>
 <html><head><meta charset="utf-8"><title>Email preview — ${esc(email.person_name)}</title>
 <style>
-  body { margin: 0; font-family: 'Segoe UI', Arial, sans-serif; background: #f5f6f8; }
+  body { margin: 0; font-family: 'Segoe UI', -apple-system, Arial, sans-serif; background: #f5f6f8; }
   .bar { position: sticky; top: 0; background: #1f2733; color: #fff; padding: 12px 20px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
   .bar .meta { font-size: 13px; line-height: 1.5; }
   .bar button { padding: 6px 14px; border: none; border-radius: 6px; cursor: pointer; font-size: 13px; }
@@ -316,7 +316,7 @@ async function route(req: Request): Promise<Response> {
     if (method === "DELETE") {
       try {
         if (!deletePerson(id)) return json(404, { error: "Not found" });
-        // Their Windows task goes with them.
+        // Their scheduled task goes with them.
         await import("./search-schedule.js").then((m) => m.personDeleted(id)).catch(() => {});
         return json(200, { deleted: true });
       } catch (err) {
@@ -400,7 +400,7 @@ async function route(req: Request): Promise<Response> {
       } catch (err) {
         return json(400, { error: err.message });
       }
-      // The schedule may have changed: update the in-app timer and the Windows task.
+      // The schedule may have changed: update the in-app timer and the scheduled task.
       let task_error: string | null = null;
       try {
         const { personScheduleChanged } = await import("./search-schedule.js");

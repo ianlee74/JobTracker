@@ -20,7 +20,8 @@ setSecretResolver((name) => secretFile().get(name));
  * Main process. One executable, three modes, chosen by argv:
  *   (none)                 the window
  *   --mcp                  a stdio MCP server with no window (src/main/mcp.ts)
- *   --run-search <person>  a job search started by a Windows task: the app without a window.
+ *   --run-search <person>  a job search started by a scheduled task (Windows task or macOS
+ *                          launch agent): the app without a window.
  *                          When the app is already open it takes the run over (second-instance).
  */
 
@@ -46,7 +47,7 @@ if (mode === "mcp") {
 function runWindow(headless: boolean) {
   registerScheme();
   // A second start hands its arguments to the running app and exits: the window comes forward,
-  // or a Windows task's search runs here. The person id goes as additionalData, because the
+  // or a scheduled task's search runs here. The person id goes as additionalData, because the
   // argv the running app gets has been reordered by Chromium (search-handoff.ts).
   if (!app.requestSingleInstanceLock(handoffData(argv))) {
     app.quit();
@@ -55,8 +56,12 @@ function runWindow(headless: boolean) {
 
   let win: BrowserWindow | null = null;
   let quitting = false;
+  let started = false;
+  // A headless search on macOS stays out of the Dock until a window opens.
+  if (headless) app.dock?.hide();
 
   function showWindow() {
+    void app.dock?.show();
     if (!win) createWindow();
     if (win!.isMinimized()) win!.restore();
     win!.show();
@@ -267,9 +272,34 @@ function runWindow(headless: boolean) {
   app.whenReady().then(async () => {
     const rendererDir = path.join(here, "../renderer");
     // Before anything opens the database: a pending import, or the first-run offer.
+    if (process.platform === "darwin") {
+      // An app run from the disk image or Downloads can't update, and its scheduled searches and
+      // MCP registrations would point at a temporary copy: offer to move it to Applications.
+      // Not for a JOBTRACKER_HOME (tests, side-by-side setups).
+      if (!dev && !headless && !process.env.JOBTRACKER_HOME && !app.isInApplicationsFolder()) {
+        const { response } = await dialog.showMessageBox({
+          type: "question",
+          buttons: ["Move to Applications", "Not now"],
+          defaultId: 0,
+          message: "Move JobTracker to your Applications folder?",
+          detail: "JobTracker can only install updates and run scheduled searches from the Applications folder.",
+        });
+        if (response === 0) {
+          try {
+            if (app.moveToApplicationsFolder()) return;
+          } catch (err) {
+            dialog.showErrorBox("Couldn't move JobTracker", String((err as Error)?.message ?? err));
+          }
+        }
+      }
+      // Started from Finder or launchd, the app has a bare PATH: pick up the login shell's, so the
+      // claude and codex programs are found.
+      void import("../providers/programs.js").then((m) => m.userPath()).catch(() => {});
+    }
     await (await import("./data.js")).prepareData({ interactive: !headless });
     handleScheme(rendererDir);
     if (!headless) createWindow();
+    started = true;
     const events = await import("./app-events.js");
     events.started({
       showWindow,
@@ -314,6 +344,12 @@ function runWindow(headless: boolean) {
         app.quit();
       }, 2000);
     }
+  });
+
+  // macOS: clicking the Dock icon with no window open brings one back.
+  app.on("activate", () => {
+    // Not at launch (ready opens the window), and not for a headless search the Dock hides.
+    if (started && !win && !(headless && !app.dock?.isVisible())) showWindow();
   });
 
   app.on("window-all-closed", () => {

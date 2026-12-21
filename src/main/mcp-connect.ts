@@ -6,7 +6,7 @@ import { previewDesktopConfig, writeDesktopConfig } from "../core/mcp-config.js"
 import { findClaude, resolveEnv, userPath } from "../providers/programs.js";
 
 /**
- * Settings → MCP connections: registers `JobTracker.exe --mcp` with Claude Desktop and Claude
+ * Settings → MCP connections: registers `JobTracker --mcp` with Claude Desktop and Claude
  * Code, and gives the config for other clients. Every write keeps the rest of the client's
  * config and leaves a .bak copy.
  */
@@ -16,6 +16,7 @@ export function mcpCommand(): { command: string; args: string[] } {
 }
 
 function desktopConfigFile(): string {
+  if (process.platform === "darwin") return path.join(app.getPath("home"), "Library", "Application Support", "Claude", "claude_desktop_config.json");
   return path.join(process.env.APPDATA ?? path.join(app.getPath("home"), "AppData", "Roaming"), "Claude", "claude_desktop_config.json");
 }
 

@@ -1,5 +1,6 @@
 # Windows installer: per-user NSIS, no admin rights, not code-signed. `npm run dist` builds it into
-# dist/ and never publishes. Installed apps update from GitHub releases (electron-updater).
+# dist/ and never publishes (`npm run dist:mac` on a Mac builds the macOS app). Installed apps
+# update from GitHub releases (electron-updater).
 appId: com.ianlee74.jobtracker
 productName: JobTracker
 executableName: JobTracker
@@ -19,6 +20,23 @@ win:
   target:
     - target: nsis
       arch: [x64]
+# macOS: one universal app (Apple silicon and Intel) as a .dmg to install and a .zip that
+# electron-updater installs updates from (latest-mac.yml). CI signs it with a Developer ID
+# certificate and notarizes it when the signing secrets are set (release-mac.yml); updates
+# only install on a signed app.
+mac:
+  icon: build/icon.png
+  category: public.app-category.productivity
+  hardenedRuntime: true
+  notarize: false
+  artifactName: JobTracker-${version}-mac.${ext}
+  target:
+    - target: dmg
+      arch: [universal]
+    - target: zip
+      arch: [universal]
+dmg:
+  title: JobTracker ${version}
 nsis:
   oneClick: false
   perMachine: false

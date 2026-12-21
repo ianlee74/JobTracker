@@ -39,7 +39,13 @@ export function startUpdater(o: NonNullable<typeof deps>) {
   autoUpdater.on("download-progress", (p) => set({ status: "downloading", version: (state as any).version ?? "", percent: Math.round(p.percent) }));
   autoUpdater.on("update-available", (info) => set({ status: "downloading", version: info.version, percent: 0 }));
   autoUpdater.on("update-downloaded", (info) => set({ status: "ready", version: info.version }));
-  autoUpdater.on("error", (err) => state.status !== "ready" && set({ status: "error", message: String(err?.message ?? err).split("\n")[0]! }));
+  autoUpdater.on("error", (err) => {
+    if (state.status === "ready") return;
+    // The Mac app is added to each release up to a day after it is published (release-mac.yml),
+    // so until then the latest release has no latest-mac.yml: that's no update yet, not an error.
+    if (process.platform === "darwin" && (err as any)?.code === "ERR_UPDATER_CHANNEL_FILE_NOT_FOUND") return set({ status: "none" });
+    set({ status: "error", message: String(err?.message ?? err).split("\n")[0]! });
+  });
   const check = () => autoUpdater.checkForUpdates().catch(() => {});
   setTimeout(check, 5_000).unref?.();
   setInterval(check, 3600_000).unref?.();

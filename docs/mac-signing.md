@@ -1,0 +1,107 @@
+# Signing and notarizing the macOS app (no Mac needed)
+
+The macOS app is built on GitHub's macOS runners by the **Release Mac** workflow
+(`release-mac.yml`, which runs `scripts/build-mac.sh`), once a day or when you run it by hand. It
+adds the Mac app to the latest GitHub release if that release doesn't have it yet, so Windows
+releases stay automatic and Mac users get each update within a day. The app is published only
+when it is signed with a Developer ID certificate and notarized by Apple, because an unsigned Mac
+app can't install updates. Until the five secrets below exist, the daily run does nothing, and a
+manual run builds an ad-hoc signed test copy (workflow artifact `unsigned-JobTracker-mac-<tag>`).
+
+Everything here can be done on Windows. The `openssl` commands run in Git Bash, which comes with
+Git for Windows.
+
+## 1. Join the Apple Developer Program
+
+1. Sign in at <https://developer.apple.com/programs/enroll/> with an Apple Account that has
+   two-factor authentication on.
+2. Enroll as an **Individual** ($99 a year). Your own name is shown as the app's developer. To
+   enroll as an organization you need a D-U-N-S number and a legal entity, which takes longer.
+3. Wait for the approval email. It usually comes within 48 hours.
+
+## 2. Create the Developer ID Application certificate
+
+Work in a new, empty folder that you'll delete at the end, for example `C:\Temp\jt-signing`.
+
+1. Make a private key and a certificate signing request (CSR). Put your own email and name in
+   the second command:
+
+   ```bash
+   openssl genrsa -out devid.key 2048
+   openssl req -new -key devid.key -out devid.csr -subj "/emailAddress=you@example.com/CN=Your Name/C=US"
+   ```
+
+2. Go to <https://developer.apple.com/account/resources/certificates/add>, choose
+   **Developer ID Application**, then **G2 Sub-CA**. Upload `devid.csr` and download the
+   certificate (`developerID_application.cer`) into the same folder. Only the Account Holder can
+   create this certificate; on an Individual account that's you.
+3. Download Apple's intermediate certificate, which the runner needs to build the certificate
+   chain: <https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer>.
+4. Combine them into a password-protected `.p12`. The 3DES/SHA-1 options make a file that
+   macOS's keychain tools can import; OpenSSL 3's default format may not import. Pick a strong
+   password when it asks:
+
+   ```bash
+   openssl x509 -inform DER -in developerID_application.cer -out devid.pem
+   openssl x509 -inform DER -in DeveloperIDG2CA.cer -out devid-ca.pem
+   openssl pkcs12 -export -inkey devid.key -in devid.pem -certfile devid-ca.pem \
+     -name "Developer ID Application" -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 \
+     -out devid.p12
+   ```
+
+5. Check it: `openssl pkcs12 -in devid.p12 -info -noout` should ask for the password and
+   finish without errors.
+
+## 3. Create an App Store Connect API key (for notarization)
+
+1. Go to <https://appstoreconnect.apple.com/access/integrations/api>, then **Team Keys**. The
+   first time, the Account Holder has to click **Request Access** and accept the terms.
+2. Click **+** (Generate API Key). Name it `JobTracker notarization` and give it the
+   **Developer** role.
+3. Download the `AuthKey_<KEYID>.p8` file. Apple lets you download it **only once**.
+4. Note the **Key ID** (shown in the key's row) and the **Issuer ID** (shown above the list of
+   keys).
+
+## 4. Add the GitHub secrets
+
+The workflows read exactly these five names. In PowerShell, from the folder with the files (the
+`gh` CLI must be signed in; you can also paste values at
+<https://github.com/ianlee74/JobTracker/settings/secrets/actions>):
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\devid.p12")) | gh secret set MAC_CERTIFICATE_P12_BASE64 --repo ianlee74/JobTracker
+gh secret set MAC_CERTIFICATE_PASSWORD --repo ianlee74/JobTracker
+[Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path "AuthKey_*.p8"))) | gh secret set APPLE_API_KEY_P8_BASE64 --repo ianlee74/JobTracker
+gh secret set APPLE_API_KEY_ID --repo ianlee74/JobTracker
+gh secret set APPLE_API_ISSUER --repo ianlee74/JobTracker
+```
+
+The commands without a pipe ask for the value: the `.p12` password, the Key ID and the
+Issuer ID. The base64 values must be on one line; `ToBase64String` produces that.
+
+| Secret | Value |
+|---|---|
+| `MAC_CERTIFICATE_P12_BASE64` | `devid.p12`, base64 |
+| `MAC_CERTIFICATE_PASSWORD` | the `.p12` password |
+| `APPLE_API_KEY_P8_BASE64` | `AuthKey_<KEYID>.p8`, base64 |
+| `APPLE_API_KEY_ID` | the Key ID |
+| `APPLE_API_ISSUER` | the Issuer ID |
+
+## 5. Keep the originals safe, then clean up
+
+Store `devid.p12`, its password and the `.p8` file in your password manager. Then delete the
+working folder, including `devid.key`. Never commit any of these files.
+
+## 6. Check that it works
+
+This needs a release made after Mac support was merged: older releases are skipped. Run
+**Actions → Release Mac → Run workflow** with the defaults. When it finishes, the `mac` job's
+log should show `signed=true`, notarization, and `spctl` accepting the app as
+`source=Notarized Developer ID`, and the latest release now has the `.dmg`, `.zip` and
+`latest-mac.yml`. From then on, the daily run adds the Mac app to each new release.
+
+## Renewing
+
+A Developer ID certificate lasts 5 years. When it expires, repeat steps 2 and 4. Apps that were
+already signed and notarized keep working. The membership itself renews every year; if it
+lapses, signing fails and new releases stay Windows-only until it is renewed.

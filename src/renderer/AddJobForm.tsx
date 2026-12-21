@@ -6,13 +6,14 @@ import SkillsPicker from './SkillsPicker';
 const today = () => new Date().toISOString().slice(0, 10);
 
 // Accepts normal URLs and file:// URLs as-is; converts a pasted Windows path
-// (C:\..., or \\server\... UNC) into a file:// URL.
+// (C:\..., or \\server\... UNC) or macOS path (/Users/...) into a file:// URL.
 function normalizeUrl(raw) {
   const s = raw.trim();
   if (/^[a-zA-Z]:[\\/]/.test(s) || s.startsWith('\\\\')) {
     const p = s.replace(/\\/g, '/');
     return encodeURI(p.startsWith('//') ? `file:${p}` : `file:///${p}`).replace(/#/g, '%23');
   }
+  if (/^\/(?!\/)/.test(s)) return encodeURI(`file://${s}`).replace(/#/g, '%23');
   return s;
 }
 
