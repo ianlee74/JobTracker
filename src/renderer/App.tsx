@@ -317,6 +317,8 @@ export default function App() {
   // application-details prompt is dismissed. They stay visible even when the
   // status filter would hide them.
   const [pinnedIds, setPinnedIds] = useState(new Set<any>());
+  // The "Are you done with this application?" prompt: { jobs, proceed } (see confirmLeaveApplied).
+  const [leaveCheck, setLeaveCheck] = useState<any>(null);
   // Jobs whose status drop-down has focus. Arrow keys and type-ahead on a
   // closed <select> save every status they pass through, so the row is held
   // on screen until the drop-down loses focus — otherwise an in-between
@@ -456,9 +458,11 @@ export default function App() {
       // The select is controlled by personId, so a cancelled leave keeps it
       // on the current person.
       if (!confirmLeaveSettings()) return;
-      setSelectedId(null);
-      setDetailOpen(false);
-      setPersonId(Number(value));
+      confirmLeaveApplied(() => {
+        setSelectedId(null);
+        setDetailOpen(false);
+        setPersonId(Number(value));
+      });
     }
   };
 
@@ -701,11 +705,28 @@ export default function App() {
   // Settings is open (Back leaves it). section picks the Settings page to open.
   const navigate = (next, section?) => {
     if (next !== 'settings' && !confirmLeaveSettings()) return;
-    if (next === 'settings') {
-      if (view === 'settings' && !section) return;
-      setSettingsSection(resolveSettingsSection(section, personId != null));
-    }
-    showView(next);
+    if (next === 'settings' && view === 'settings' && !section) return;
+    confirmLeaveApplied(() => {
+      if (next === 'settings') setSettingsSection(resolveSettingsSection(section, personId != null));
+      showView(next);
+    });
+  };
+
+  // Jobs just marked Applied whose application questions are still open (Done not
+  // pressed). Every way off the job (another job, Back, the rail, a company or
+  // interviews page, another person) asks first, in-app: "Done" closes the
+  // questions and goes on; "Not yet" stays. keepId is a job that stays on screen.
+  const confirmLeaveApplied = (proceed, keepId?) => {
+    const open = jobs.filter(j => pinnedIds.has(j.id) && j.status === 'Applied' && j.id !== keepId);
+    if (open.length) setLeaveCheck({ jobs: open, proceed });
+    else proceed();
+  };
+  const finishLeaveCheck = (done) => {
+    const check = leaveCheck;
+    setLeaveCheck(null);
+    if (!done || !check) return;
+    check.jobs.forEach(j => unpinJob(j.id));
+    check.proceed();
   };
 
   // Leaving the Interviews page: the job list's interview counts may have changed.
@@ -838,8 +859,10 @@ export default function App() {
         title={railTip(label, tileCounts[stage])} aria-label={railTip(label, tileCounts[stage])}
         onClick={() => {
           if (!confirmLeaveSettings()) return; // before the filter changes
-          toggleStatus(stage);
-          showView('jobs');
+          confirmLeaveApplied(() => {
+            toggleStatus(stage);
+            showView('jobs');
+          });
         }}>
         <Icon name={stage} /><span className="rail-label">{label}</span><span className="rail-count">{tileCounts[stage]}</span>
       </button>
@@ -926,7 +949,7 @@ export default function App() {
           <h2>Stages</h2>
           <button title={railTip('All jobs', allCount) ?? (stats?.lastFound ? 'Latest found ' + stats.lastFound : undefined)}
             aria-label={railTip('All jobs', allCount)}
-            onClick={() => { if (!confirmLeaveSettings()) return; clearFilters(); showView('jobs'); }}>
+            onClick={() => { if (!confirmLeaveSettings()) return; confirmLeaveApplied(() => { clearFilters(); showView('jobs'); }); }}>
             <Icon name="layers" /><span className="rail-label">All jobs</span><span className="rail-count">{allCount}</span>
           </button>
           {MAIN_STAGES.map(stageButton)}
@@ -1058,9 +1081,9 @@ export default function App() {
           loading={!stats}
           selectedId={selectedId}
           detailOpen={detailOpen}
-          onSelect={id => { setSelectedId(id); setDetailOpen(true); }}
-          onBack={() => setDetailOpen(false)}
-          onAdd={() => setAddingJob(true)}
+          onSelect={id => confirmLeaveApplied(() => { setSelectedId(id); setDetailOpen(true); }, id)}
+          onBack={() => confirmLeaveApplied(() => setDetailOpen(false))}
+          onAdd={() => confirmLeaveApplied(() => setAddingJob(true))}
           onFavorite={company => handleCompanySave(company, { favorite: !favoriteCompanies.has(company) })}
           digest={
             isAdmin && (
@@ -1133,8 +1156,8 @@ export default function App() {
           onStatusBlur={releaseJob}
           onDelete={handleDelete}
           onEdit={setEditingJob}
-          onOpenCompany={setActiveCompany}
-          onOpenInterviews={(job) => setInterviewJobId(job.id)}
+          onOpenCompany={company => confirmLeaveApplied(() => setActiveCompany(company))}
+          onOpenInterviews={(job) => confirmLeaveApplied(() => setInterviewJobId(job.id))}
           onGenerate={setGenerateFor}
           onGenerateNow={handleGenerateOne}
           onUploadDocument={handleUploadDocument}
@@ -1186,6 +1209,28 @@ export default function App() {
             onSubmit={handleEditSave}
             onClose={() => setEditingJob(null)}
           />
+        </div>
+      )}
+
+      {leaveCheck && (
+        <div
+          className="modal-backdrop"
+          onClick={e => { if (e.target === e.currentTarget) finishLeaveCheck(false); }}
+          onKeyDown={e => { if (e.key === 'Escape') finishLeaveCheck(false); }}
+        >
+          <div className="add-job-form leave-check" role="dialog" aria-modal="true" aria-labelledby="leave-check-title">
+            <div className="form-title" id="leave-check-title">Are you done with this application?</div>
+            <p>
+              {leaveCheck.jobs.length === 1
+                ? <><b>{leaveCheck.jobs[0].title}</b> at {leaveCheck.jobs[0].company} is marked Applied, but you haven't pressed Done on its application questions.</>
+                : <>{leaveCheck.jobs.length} jobs are marked Applied, but you haven't pressed Done on their application questions.</>}
+            </p>
+            <p className="settings-hint">Press Done if you've answered everything you need to. Choose Not yet to go back and finish.</p>
+            <div className="form-actions">
+              <button type="button" className="primary-btn" autoFocus onClick={() => finishLeaveCheck(true)}>Done</button>
+              <button type="button" className="clear-btn" onClick={() => finishLeaveCheck(false)}>Not yet</button>
+            </div>
+          </div>
         </div>
       )}
     </div>

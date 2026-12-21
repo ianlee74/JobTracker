@@ -90,10 +90,14 @@ const fileName = (p: string) => p.split(/[\\/]/).pop();
 // The prompt is self-contained (the side panel may not reach JobTracker's local MCP server), so one
 // button copies it and opens the application page; the person opens Claude in Chrome and pastes.
 // Fetching the prompt creates the answers file from its template if it doesn't exist yet.
-function Apply({ job }: any) {
+// Once the page has been opened (`opened`, kept by Detail so a visit to another tab doesn't lose
+// it), the tab asks whether the application was submitted; Yes sets the job to Applied, which
+// pins it and moves Detail to the Overview tab's application questions and their Done button.
+function Apply({ job, opened, onOpened, onUpdate }: any) {
   const [info, setInfo] = useState<any>(null);
   const [error, setError] = useState('');
   const [done, setDone] = useState('');
+  const [marking, setMarking] = useState(false);
   const web = /^https?:\/\//i.test(jobHref(job.url) || '');
   useEffect(() => {
     if (!web) return undefined;
@@ -115,9 +119,16 @@ function Apply({ job }: any) {
       if (desktop) await desktop.call('openWeb', { url: fresh.url });
       else window.open(fresh.url, '_blank', 'noopener');
       setDone('Prompt copied. The application page is opening in your default browser.');
+      onOpened();
     } catch (err) {
       setError(err.message);
     }
+  };
+  const asking = opened && !APPLIED_STATUSES.includes(job.status);
+  const markApplied = async () => {
+    setMarking(true);
+    const saved = await onUpdate(job.id, { status: 'Applied' });
+    if (!saved) setMarking(false);
   };
   const show = (p) => desktop?.call('showItemInFolder', { path: p });
   return <section className="detail-section apply-tab">
@@ -129,7 +140,8 @@ function Apply({ job }: any) {
       <li>Open Claude in Chrome: click the Claude icon in Chrome's toolbar (or the puzzle-piece Extensions menu) to open its side panel.</li>
       <li>Paste the prompt into the side panel (Ctrl+V) and send it.</li>
       <li>Claude fills one page at a time from your standard answers and stops after each page. Check its work, answer anything it left blank, then tell it to continue. You click the final Submit.</li>
-      <li>At the end Claude lists any new questions and your answers. Add them to your answers file so it knows them next time, then set this job to Applied.</li>
+      <li>At the end Claude lists any new questions and your answers. Add them to your answers file so it knows them next time.</li>
+      <li>Come back here and press <b>Yes, I submitted it</b>. The job is set to Applied and you're asked about the application. Press <b>Done</b> to finish.</li>
     </ol>
     {info && <div className="apply-files">
       <h4>Files</h4>
@@ -143,11 +155,20 @@ function Apply({ job }: any) {
     </div>}
     {error && <p role="alert" className="settings-warn">{error}</p>}
     <div className="document-actions">
-      <button type="button" className="primary-btn" onClick={start} disabled={!info}>
-        <Icon name="link" />Copy prompt &amp; open application
+      <button type="button" className={asking ? 'clear-btn' : 'primary-btn'} onClick={start} disabled={!info}>
+        <Icon name="link" />{opened ? 'Copy prompt & open again' : 'Copy prompt & open application'}
       </button>
     </div>
     {done && <p role="status">✓ {done}</p>}
+    {asking && <div className="apply-complete" role="group" aria-labelledby={'apply-complete-' + job.id}>
+      <h4 id={'apply-complete-' + job.id}>Did you submit the application?</h4>
+      <p>Once you've clicked the employer's final Submit, mark it here. The job is set to Applied and you're asked about the application.
+        Not finished yet? Come back to this tab when you are.</p>
+      <button type="button" className="primary-btn" onClick={markApplied} disabled={marking}>
+        {marking ? 'Marking Applied…' : 'Yes, I submitted it'}
+      </button>
+    </div>}
+    {opened && !asking && <p role="status">This job is marked {job.status}.</p>}
     {info && <details className="apply-prompt"><summary>See the prompt</summary><pre>{info.prompt}</pre></details>}
   </section>;
 }
@@ -156,6 +177,7 @@ function Overview({ job, actions }: any) {
   const { isAdmin, onUpdate, onPromptDone, promptIds, knownSkills, companyReferrals } = actions;
   const days = Math.floor((Date.now() - Date.parse(job.status_changed_at)) / 86400000);
   const applied = APPLIED_STATUSES.includes(job.status) || job.proposed_salary != null || job.application_notes;
+  const askingDetails = promptIds.has(job.id) && job.status === 'Applied';
   return <>
     {job.status === 'Not Moving Forward' && <section className="detail-section">
       <h3>Reason</h3>
@@ -171,10 +193,13 @@ function Overview({ job, actions }: any) {
         <ReferredBy job={job} referrals={companyReferrals.get(job.company) || []} onUpdate={onUpdate} />
       </div>
     </div>
-    {applied && <div className="overview-line">
+    {applied && <div className={'overview-line' + (askingDetails ? ' applied-ask' : '')}>
       <Icon name="note" />
       <div><h3>Application details</h3>
-        <AppliedDetails job={job} prompt={promptIds.has(job.id) && job.status === 'Applied'} onUpdate={onUpdate} onDone={onPromptDone} />
+        {askingDetails && <p className="applied-callout" role="status">
+          ✓ Marked Applied. Answer what the application asked, then press <b>Done</b> to finish recording it.
+        </p>}
+        <AppliedDetails job={job} prompt={askingDetails} onUpdate={onUpdate} onDone={onPromptDone} />
       </div>
     </div>}
     {job.fit && <div className="overview-line"><Icon name="star" /><div><h3>Fit</h3><p>{job.fit}</p></div></div>}
@@ -217,6 +242,7 @@ function JobIdCopy({ id }: { id: number }) {
 
 function Detail({ job, actions }: any) {
   const [tab, setTab] = useState('Overview');
+  const [applyOpened, setApplyOpened] = useState(false); // the Apply tab has opened the application page
   const { isAdmin, onUpdate, onDelete, onEdit, onFavorite, favoriteCompanies, flaggedCompanies } = actions;
   const favorite = favoriteCompanies.has(job.company);
   const salary = formatSalaryRange(job) || job.salary || 'Not listed';
@@ -282,7 +308,7 @@ function Detail({ job, actions }: any) {
     {tab === 'Overview' && <Overview job={job} actions={actions} />}
     {tab === 'Documents' && <Documents job={job} actions={actions} />}
     {tab === 'Interviews' && <Interviews job={job} onOpen={actions.onOpenInterviews} />}
-    {tab === 'Apply' && <Apply job={job} />}
+    {tab === 'Apply' && <Apply job={job} opened={applyOpened} onOpened={() => setApplyOpened(true)} onUpdate={onUpdate} />}
   </article>;
 }
 
