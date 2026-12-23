@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>JobTracker: a job-search tracker for Windows</title>
-<meta name="description" content="A Windows desktop app that searches for jobs on a schedule, tracks every application and interview, and writes tailored resumes and cover letters. Your data stays in one database on your PC.">
+<title>JobTracker: a job-search tracker for Windows and Mac</title>
+<meta name="description" content="A Windows and Mac desktop app that searches for jobs on a schedule, tracks every application and interview, and writes tailored resumes and cover letters. Your data stays in one database on your computer.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="JobTracker">
-<meta property="og:description" content="Finds jobs on a schedule, tracks every application, and writes tailored resumes. A Windows desktop app.">
+<meta property="og:description" content="Finds jobs on a schedule, tracks every application, and writes tailored resumes. A desktop app for Windows and Mac.">
 <meta property="og:url" content="https://ianlee74.github.io/JobTracker/">
 <meta property="og:image" content="https://ianlee74.github.io/JobTracker/img/jobs-light.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -102,8 +102,9 @@ dt { color: #fff; font-weight: 600; }
 dd { margin: 0; }
 
 .install .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 32px clamp(28px, 6vw, 88px); }
-.install ol { margin: 0; padding-left: 24px; }
-.install li { padding-left: 6px; margin: 0 0 14px; }
+.steps h3 { margin-top: 28px; }
+.steps h3:first-child { margin-top: 0; }
+.steps p { margin-top: 8px; }
 footer { border-top: 1px solid var(--line); padding: 26px max(5vw, 18px); font-size: 15px; }
 footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 28px; }
 footer span { margin-right: auto; }
@@ -136,12 +137,13 @@ footer span { margin-right: auto; }
     <div class="intro">
       <div>
         <h1>Put a hound on your job search</h1>
-        <p>JobTracker is a Windows app that looks for jobs on a schedule, tracks every application and interview, and writes a tailored resume and cover letter for the ones you want.</p>
+        <p>JobTracker is a Windows and Mac app that looks for jobs on a schedule, tracks every application and interview, and writes a tailored resume and cover letter for the ones you want.</p>
         <div class="get">
-          <a class="btn" data-download href="https://github.com/ianlee74/JobTracker/releases/latest">Download for Windows</a>
+          <a class="btn" data-download="win" href="https://github.com/ianlee74/JobTracker/releases/latest">Download for Windows</a>
+          <a class="btn" data-download="mac" href="https://github.com/ianlee74/JobTracker/releases">Download for Mac</a>
           <a href="https://github.com/ianlee74/JobTracker">View the source on GitHub</a>
         </div>
-        <p class="note"><span data-version></span>No account or admin rights needed.</p>
+        <p class="note"><span data-version></span>No account needed.</p>
       </div>
       <img src="img/hound.png" width="512" height="512" alt="JobTracker's mascot, a blue bloodhound in a detective's cap">
     </div>
@@ -178,7 +180,7 @@ footer span { margin-right: auto; }
       <div class="cols">
         <div><h3>It learns from you</h3><p class="soft">Searches take into account the jobs and companies you've already accepted or turned down.</p></div>
         <div><h3>You set the limits</h3><p class="soft">Choose how many jobs a search may add and how long it may run. The defaults are 10 jobs and 30 minutes.</p></div>
-        <div><h3>It runs when closed</h3><p class="soft">Turn on the Windows scheduled task, and searches run even when JobTracker isn't open.</p></div>
+        <div><h3>It runs when closed</h3><p class="soft">Turn on “Also run when JobTracker is closed”, and scheduled searches don't need the app open.</p></div>
       </div>
     </div>
   </section>
@@ -223,8 +225,8 @@ footer span { margin-right: auto; }
   <section class="band data">
     <div class="wrap split">
       <div>
-        <h2>Your data lives on your PC</h2>
-        <p>Jobs, notes and contacts are kept in one SQLite database in your Windows user folder. JobTracker has no server and no accounts. You can back up the database from Settings.</p>
+        <h2>Your data lives on your computer</h2>
+        <p>Jobs, notes and contacts are kept in one SQLite database in your own user folder. JobTracker has no server and no accounts. You can back up the database from Settings.</p>
         <p>AI features send what they need, such as your resume and the posting, to the AI provider you choose. Tracking works without one.</p>
       </div>
       <div>
@@ -243,15 +245,20 @@ footer span { margin-right: auto; }
     <div class="wrap split">
       <div>
         <h2>Install JobTracker</h2>
-        <div class="get"><a class="btn" data-download href="https://github.com/ianlee74/JobTracker/releases/latest">Download for Windows</a></div>
+        <div class="get">
+          <a class="btn" data-download="win" href="https://github.com/ianlee74/JobTracker/releases/latest">Download for Windows</a>
+          <a class="btn" data-download="mac" href="https://github.com/ianlee74/JobTracker/releases">Download for Mac</a>
+        </div>
         <p class="soft" style="margin-top:16px"><a href="https://github.com/ianlee74/JobTracker/releases">All releases</a></p>
       </div>
-      <ol>
-        <li>Download the installer, <strong>JobTracker-Setup</strong>, and run it. It installs for your Windows account only.</li>
-        <li>The installer isn't code-signed, so Windows SmartScreen may warn you. If it does, choose <strong>More info</strong>, then <strong>Run anyway</strong>.</li>
-        <li>To use the AI features, set up a provider in <strong>Settings → AI</strong>.</li>
-        <li>After that, JobTracker updates itself. It never installs an update during a search.</li>
-      </ol>
+      <div class="steps">
+        <h3>Windows</h3>
+        <p>Run the installer, <strong>JobTracker-Setup</strong>. It installs for your Windows account only, so you don't need admin rights. The installer isn't code-signed, so Windows SmartScreen may warn you. If it does, choose <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
+        <h3>Mac</h3>
+        <p>Open the <strong>.dmg</strong> file and drag JobTracker to Applications. One download covers Apple silicon and Intel Macs.</p>
+        <h3>Then</h3>
+        <p>To use the AI features, set up a provider in <strong>Settings → AI</strong>. JobTracker updates itself, and never installs an update during a search.</p>
+      </div>
     </div>
   </section>
 </main>
@@ -265,16 +272,27 @@ footer span { margin-right: auto; }
 </footer>
 
 <script>
-// Point the download buttons straight at the newest installer. If this fails, they still open
-// the latest release's page.
-fetch('https://api.github.com/repos/ianlee74/JobTracker/releases/latest')
+// Point the download buttons straight at the newest installers. The Mac app is added to a release
+// up to a day after the Windows one, so each button uses the newest release that has its file.
+// If this fails, they still open the releases on GitHub.
+fetch('https://api.github.com/repos/ianlee74/JobTracker/releases')
   .then(r => (r.ok ? r.json() : Promise.reject(r.status)))
-  .then(rel => {
-    const exe = rel.assets.find(a => /^JobTracker-Setup-[\d.]+\.exe$/.test(a.name));
-    if (!exe) return;
-    for (const a of document.querySelectorAll('[data-download]')) a.href = exe.browser_download_url;
-    document.querySelector('[data-version]').textContent =
-      `Version ${rel.tag_name.replace(/^v/, '')}, ${Math.round(exe.size / 1e6)} MB. `;
+  .then(all => {
+    const files = { win: /^JobTracker-Setup-([\d.]+)\.exe$/, mac: /^JobTracker-([\d.]+)-mac\.dmg$/ };
+    const names = { win: 'Windows', mac: 'Mac' };
+    const assets = all.filter(rel => !rel.draft && !rel.prerelease).flatMap(rel => rel.assets);
+    const found = [];
+    for (const os of ['win', 'mac']) {
+      const file = assets.find(a => files[os].test(a.name));
+      const buttons = document.querySelectorAll(`[data-download="${os}"]`);
+      if (file) {
+        for (const b of buttons) b.href = file.browser_download_url;
+        found.push(`${names[os]} ${file.name.match(files[os])[1]}, ${Math.round(file.size / 1e6)} MB. `);
+      } else if (os === 'mac') {
+        for (const b of buttons) b.textContent = 'Mac version coming soon';
+      }
+    }
+    document.querySelector('[data-version]').textContent = found.join('');
   })
   .catch(() => {});
 </script>
