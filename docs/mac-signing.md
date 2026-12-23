@@ -8,8 +8,10 @@ when it is signed with a Developer ID certificate and notarized by Apple, becaus
 app can't install updates. Until the five secrets below exist, the daily run does nothing, and a
 manual run builds an ad-hoc signed test copy (workflow artifact `unsigned-JobTracker-mac-<tag>`).
 
-Everything here can be done on Windows. The `openssl` commands run in Git Bash, which comes with
-Git for Windows.
+Everything here can be done on Windows, in PowerShell. The `openssl` commands use the copy that
+comes with Git for Windows, which isn't on PowerShell's PATH, so step 2 starts by pointing
+`openssl` at it. (Avoid Git Bash for these: it rewrites the `-subj "/..."` argument as a file
+path.)
 
 ## 1. Join the Apple Developer Program
 
@@ -21,18 +23,23 @@ Git for Windows.
 
 ## 2. Create the Developer ID Application certificate
 
-Work in a new, empty folder that you'll delete at the end, for example `C:\Temp\jt-signing`.
+Work in a new, empty folder that you'll delete at the end, for example `C:\Temp\jt-signing`. In
+PowerShell, `cd` into it and make `openssl` available for this window:
+
+```powershell
+Set-Alias openssl "$env:ProgramFiles\Git\mingw64\bin\openssl.exe"
+```
 
 1. Make a private key and a certificate signing request (CSR). Put your own email and name in
    the second command:
 
-   ```bash
+   ```powershell
    openssl genrsa -out devid.key 2048
    openssl req -new -key devid.key -out devid.csr -subj "/emailAddress=you@example.com/CN=Your Name/C=US"
    ```
 
 2. Go to <https://developer.apple.com/account/resources/certificates/add>, choose
-   **Developer ID Application**, then **G2 Sub-CA**. Upload `devid.csr` and download the
+   **Developer ID Application** and click **Continue** (it is issued from the G2 Sub-CA). Upload `devid.csr` and download the
    certificate (`developerID_application.cer`) into the same folder. Only the Account Holder can
    create this certificate; on an Individual account that's you.
 3. Download Apple's intermediate certificate, which the runner needs to build the certificate
@@ -41,11 +48,11 @@ Work in a new, empty folder that you'll delete at the end, for example `C:\Temp\
    macOS's keychain tools can import; OpenSSL 3's default format may not import. Pick a strong
    password when it asks:
 
-   ```bash
+   ```powershell
    openssl x509 -inform DER -in developerID_application.cer -out devid.pem
    openssl x509 -inform DER -in DeveloperIDG2CA.cer -out devid-ca.pem
-   openssl pkcs12 -export -inkey devid.key -in devid.pem -certfile devid-ca.pem \
-     -name "Developer ID Application" -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 \
+   openssl pkcs12 -export -inkey devid.key -in devid.pem -certfile devid-ca.pem `
+     -name "Developer ID Application" -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 `
      -out devid.p12
    ```
 
@@ -102,6 +109,8 @@ log should show `signed=true`, notarization, and `spctl` accepting the app as
 
 ## Renewing
 
-A Developer ID certificate lasts 5 years. When it expires, repeat steps 2 and 4. Apps that were
+Check the certificate's expiration date on its page in the Apple Developer site: the one issued
+in December 2026 lasts about 13 months, not the 5 years Developer ID certificates used to get.
+Before it expires, repeat steps 2 and 4 (and 5). Apps that were
 already signed and notarized keep working. The membership itself renews every year; if it
 lapses, signing fails and new releases stay Windows-only until it is renewed.
