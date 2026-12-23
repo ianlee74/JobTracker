@@ -17,10 +17,19 @@ Windows SmartScreen may warn the first time: choose **More info → Run anyway**
 Installed copies update themselves. When an update has downloaded, the title bar shows
 **Update to x.y.z**. It installs then, or when you quit, but never during a job search.
 
-**Coming from the web version?** On first start JobTracker offers to import your old data folder
-(the one with `jobtracker.db`, e.g. `C:\Code\JobTracker\data`). It copies the database,
-postings, logos and resume snapshots, and fixes paths that pointed into the old folder. You can
-also do this later from Settings → Data. The old folder is left untouched.
+### First start
+
+A setup wizard asks for your name, an AI provider, your resume and what you're looking for. With an
+AI provider ready, it can draft your profile and the roles to look for from your resume. It ends by
+starting your first job search, if you want one. You can skip any step, or all of it: the empty Jobs
+page then offers **Finish setting up**. **Settings → App → Run setup again** opens it for the
+selected person.
+
+**Already have JobTracker data?** Choose **I already have JobTracker data…** on the wizard's first
+page and pick the data folder (the one with `jobtracker.db`, e.g. `C:\Code\JobTracker\data`).
+JobTracker restarts and copies the database, postings, logos and resume snapshots, and fixes paths
+that pointed into the old folder. You can also do this later from Settings → Data. The old folder is
+left untouched.
 
 ## The window
 
@@ -282,7 +291,8 @@ npm run dist       # installer in dist/ (never publishes)
 ```
 
 - **Scratch data:** set `JOBTRACKER_HOME` to a scratch folder so a dev run doesn't use your
-  real data.
+  real data. An empty folder shows the setup wizard. Such a copy never touches the scheduled tasks
+  of the installed app, so it can't run searches while it is closed.
 - **MCP in this checkout:** `.mcp.json` runs the dev build with `--mcp` for Claude Code sessions here.
   Build first.
 - **Releasing:** automatic. After merges to `main` go quiet for 30 minutes, the Release now

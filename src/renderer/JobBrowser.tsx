@@ -350,6 +350,7 @@ export default function JobBrowser(props) {
       {toolbar}
       <div className="results" ref={list} aria-label="Jobs">
         {!loading && !current && <p>{total ? 'No jobs match these filters.' : 'Add a job to get started.'}</p>}
+        {!loading && !total && props.onFinishSetup && <p><button className="clear-btn" onClick={props.onFinishSetup}>Finish setting up</button></p>}
         {jobs.map(job => {
           const salary = formatSalaryRange(job) || job.salary;
           return <button key={job.id} className="job-item" aria-current={job.id === current.id}

@@ -42,7 +42,7 @@ const PERSON_INTRO = 'These settings apply only to the selected person; every pe
 // App mounts this with key={personId}, so switching person remounts it with
 // a fresh form. Edits are kept until Save settings; dirty state is reported
 // through onDirtyChange so App can ask before navigating away.
-export default function SettingsPage({ personId, personName, section: requested, onSection, onBack, onDirtyChange, onSaved, aiReady, onOpenSearches }: any) {
+export default function SettingsPage({ personId, personName, section: requested, onSection, onBack, onDirtyChange, onSaved, aiReady, onOpenSearches, onRunSetup }: any) {
   const [settings, setSettings] = useState<any>(null);
   const [baseline, setBaseline] = useState<any>(null);
   const [name, setName] = useState(personName || '');
@@ -349,7 +349,7 @@ export default function SettingsPage({ personId, personName, section: requested,
     body = section === 'mcp' ? <McpSection />
       : section === 'skills' ? <SkillsSection />
       : section === 'data' ? <DataSection />
-      : section === 'app' ? <AppSection />
+      : section === 'app' ? <AppSection onRunSetup={onRunSetup} />
       : <AiSection />;
   }
 

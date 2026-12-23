@@ -124,11 +124,17 @@ async function fileBlock(filePath, label) {
   return { block: null, reason: `is a ${ext} file, which cannot be sent to the API — use PDF, Word (.docx), Markdown, or plain text` };
 }
 
+/** Why a file can't be used as a resume, or null. The setup wizard checks before saving it. */
+export async function resumeProblem(filePath: string): Promise<string | null> {
+  const { block, reason } = await fileBlock(filePath, 'Resume');
+  return block ? null : `This file ${reason}.`;
+}
+
 // The person's standard resume as a content block: the facts the documents
 // are written from. Its formatting is irrelevant — a .docx is reduced to its
 // text — because the look of every generated document comes from the skill's
 // template, so all people's documents come out formatted the same way.
-async function resumeContentBlock(person) {
+export async function resumeContentBlock(person) {
   const { resume_path } = person;
   if (!resume_path) {
     throw new Error(`No standard resume configured for ${person.name}. Set one in Settings first.`);

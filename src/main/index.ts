@@ -271,7 +271,6 @@ function runWindow(headless: boolean) {
 
   app.whenReady().then(async () => {
     const rendererDir = path.join(here, "../renderer");
-    // Before anything opens the database: a pending import, or the first-run offer.
     if (process.platform === "darwin") {
       // An app run from the disk image or Downloads can't update, and its scheduled searches and
       // MCP registrations would point at a temporary copy: offer to move it to Applications.
@@ -296,7 +295,8 @@ function runWindow(headless: boolean) {
       // claude and codex programs are found.
       void import("../providers/programs.js").then((m) => m.userPath()).catch(() => {});
     }
-    await (await import("./data.js")).prepareData({ interactive: !headless });
+    // Before anything opens the database: a pending import.
+    (await import("./data.js")).prepareData();
     handleScheme(rendererDir);
     if (!headless) createWindow();
     started = true;

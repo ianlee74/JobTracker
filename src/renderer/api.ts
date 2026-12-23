@@ -161,6 +161,15 @@ export const openSearchTranscript = (id) => request(`/api/searches/${id}/transcr
 export const fillSearchFields = (text) =>
   request('/api/searches/fill-fields', { method: 'POST', body: JSON.stringify({ text }) });
 
+// The setup wizard's draft from the person's saved resume (slow). Nothing is saved.
+export const draftFromResume = (personId) =>
+  request('/api/searches/draft-from-resume', { method: 'POST', body: JSON.stringify({ person_id: personId }) });
+
+// ---- Desktop: the setup wizard ----
+export const fetchSetup = () => request('/api/setup');
+export const saveSetup = (patch) => request('/api/setup', { method: 'PUT', body: JSON.stringify(patch) });
+export const checkResume = (path) => request('/api/setup/check-resume', { method: 'POST', body: JSON.stringify({ path }) });
+
 // ---- Desktop: app settings ----
 export const fetchAppSettings = () => request('/api/app-settings');
 export const saveAppSettings = (patch) => request('/api/app-settings', { method: 'PUT', body: JSON.stringify(patch) });

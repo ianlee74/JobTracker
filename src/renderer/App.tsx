@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { createPortal } from 'react-dom';
 import { RAIL_HIDDEN_KEY, RAIL_MODE_KEY, parseRailHidden, parseRailMode, resolveSettingsSection, type RailMode } from './chrome';
 import { TITLEBAR_SLOT_END, TITLEBAR_SLOT_START } from './TitleBar';
-import { fetchJobs, fetchStats, fetchCompanies, fetchMissingSkills, fetchPeople, fetchAiStatus, fetchContacts, fetchJob, addPerson, addJob, updateJob, deleteJob, addCompany, updateCompany, addContact, updateContact, deleteContact, generateDocuments, uploadJobDocument, deleteJobDocuments } from './api';
+import { fetchJobs, fetchStats, fetchCompanies, fetchMissingSkills, fetchPeople, fetchAiStatus, fetchSetup, fetchContacts, fetchJob, addPerson, addJob, updateJob, deleteJob, addCompany, updateCompany, addContact, updateContact, deleteContact, generateDocuments, uploadJobDocument, deleteJobDocuments } from './api';
 import { apiUrl, desktop, onDbChanged } from './desktop';
 import SearchesPage from './SearchesPage';
 import { STATUSES, HIDDEN_STATUSES, STATUS_COLORS, LEVELS, REJECTION_REASONS, CUSTOM_REASONS_LIST_ID, parseSkills, parseNames } from './constants';
@@ -14,6 +14,8 @@ import CompaniesPage from './CompaniesPage';
 import ContactsPage from './ContactsPage';
 import InterviewsPage from './InterviewsPage';
 import SettingsPage from './SettingsPage';
+import SetupWizard from './SetupWizard';
+import { firstMissingStep } from './setup';
 import GenerateDialog from './GenerateDialog';
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
@@ -298,6 +300,10 @@ export default function App() {
   // Whether an AI provider is ready (shows the AI-backed
   // actions in the job form).
   const [aiReady, setAiReady] = useState(false);
+  const [aiKnown, setAiKnown] = useState(false);
+  // The setup wizard, over everything else: undefined until main says whether the first run is
+  // still pending, null when it isn't open.
+  const [wizard, setWizard] = useState<{ firstRun: boolean; step: number } | null | undefined>(isChildWindow ? null : undefined);
   const [savedFilters] = useState(loadSavedFilters);
   const [showNotInterested, setShowNotInterested] = useState(savedFilters.showNotInterested);
   const [statusFilters, setStatusFilters] = useState(savedFilters.statusFilters); // empty = all statuses
@@ -366,12 +372,17 @@ export default function App() {
     return () => { off(); clearTimeout(timer); clearInterval(interval); };
   }, [refresh]);
 
+  useEffect(() => {
+    if (isChildWindow) return;
+    fetchSetup().then(s => setWizard(s.status === 'pending' ? { firstRun: true, step: s.step } : null)).catch(() => setWizard(null));
+  }, []);
+
   // A search toast's click opens Searches.
   useEffect(() => desktop?.on('app.navigate', (d: any) => { if (d?.view === 'searches') showView('searches'); }), []);
 
   // Settings → AI changes go through the API, which also signals db.changed.
   useEffect(() => {
-    const load = () => fetchAiStatus().then(s => setAiReady(Boolean(s.api_credentials_found))).catch(() => {});
+    const load = () => fetchAiStatus().then(s => { setAiReady(Boolean(s.api_credentials_found)); setAiKnown(true); }).catch(() => {});
     load();
     let timer: any = null;
     const off = onDbChanged(() => { clearTimeout(timer); timer = setTimeout(load, 500); });
@@ -874,6 +885,8 @@ export default function App() {
   // ☰: the drawer on narrow windows; on wide ones it hides and shows the rail.
   const navShown = wide ? !railHidden : menuOpen;
   const toggleNav = () => (wide ? setRailHidden(h => !h) : setMenuOpen(o => !o));
+  // What the setup wizard would still ask for, offered on the empty Jobs page.
+  const missingStep = firstMissingStep(people.find(p => p.id === personId), aiReady);
   const initials = personName?.split(/\s+/).map(word => word[0]).slice(0, 2).join('');
 
   const startControls = !settingsOpen && (
@@ -918,6 +931,18 @@ export default function App() {
       )}
     </>
   );
+
+  if (wizard === undefined) return <div className="app" />;
+  if (wizard) {
+    return personId == null || !people.length ? <div className="app">{error && <div className="error-banner">{error}</div>}</div> : (
+      <SetupWizard
+        personId={personId}
+        firstRun={wizard.firstRun}
+        startStep={wizard.step}
+        onDone={next => { setWizard(null); showView(next); refresh(); }}
+      />
+    );
+  }
 
   const shellClass = ['app', 'shell',
     settingsOpen && 'settings-mode',
@@ -973,6 +998,7 @@ export default function App() {
           onSaved={() => { flashSaved(); refresh(); }}
           aiReady={aiReady}
           onOpenSearches={() => navigate('searches')}
+          onRunSetup={() => { if (confirmLeaveSettings()) setWizard({ firstRun: false, step: 0 }); }}
         />
       )}
       {settingsOpen && <div role="status" className={savedFlash ? 'saved-flash visible' : 'saved-flash'}>{savedFlash && '✓ Saved'}</div>}
@@ -1084,6 +1110,7 @@ export default function App() {
           onSelect={id => confirmLeaveApplied(() => { setSelectedId(id); setDetailOpen(true); }, id)}
           onBack={() => confirmLeaveApplied(() => setDetailOpen(false))}
           onAdd={() => confirmLeaveApplied(() => setAddingJob(true))}
+          onFinishSetup={aiKnown && missingStep != null ? () => setWizard({ firstRun: false, step: missingStep }) : undefined}
           onFavorite={company => handleCompanySave(company, { favorite: !favoriteCompanies.has(company) })}
           digest={
             isAdmin && (
