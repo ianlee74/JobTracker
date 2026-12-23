@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JobTracker: a job-search tracker for Windows and Mac</title>
+<meta name="description" content="A Windows and Mac desktop app that searches for jobs on a schedule, tracks every application and interview, and writes tailored resumes and cover letters. Your data stays in one database on your computer.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="JobTracker">
+<meta property="og:description" content="Finds jobs on a schedule, tracks every application, and writes tailored resumes. A desktop app for Windows and Mac.">
+<meta property="og:url" content="https://ianlee74.github.io/JobTracker/">
+<meta property="og:image" content="https://ianlee74.github.io/JobTracker/img/jobs-light.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="img/hound.png">
+<style>
+/* The app's own fonts and blues (src/renderer/styles.css); the yellow is its "Just added" badge. */
+:root {
+  color-scheme: light dark;
+  --title: 'Century Gothic', 'Avenir Next', 'Segoe UI', sans-serif;
+  --body: 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+  --navy: #0b1e3d;
+  --bg: #ffffff; --ink: #13223a; --soft: #465873; --line: #cfd9e8; --link: #1a5fc4;
+  --hero: #ffd166; --hero-ink: #0b1e3d;
+  --alt: #e6f2ff;
+  --edge: #0b1e3d33;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101d32; --ink: #dae5f6; --soft: #adbfd8; --line: #30435d; --link: #7cc3ff;
+    --hero: #0a3f86; --hero-ink: #ffffff;
+    --alt: #16294a;
+    --edge: #ffffff2e;
+  }
+}
+* { box-sizing: border-box; min-width: 0; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.6 var(--body); overflow-x: clip; }
+img { display: block; max-width: 100%; height: auto; }
+a { color: var(--link); text-underline-offset: 3px; }
+:focus-visible { outline: 3px solid var(--link); outline-offset: 3px; border-radius: 4px; }
+h1, h2, h3 { font-family: var(--title); font-weight: 400; letter-spacing: -.03em; line-height: 1.1; margin: 0; text-wrap: balance; }
+h1 { font-size: clamp(36px, 5vw, 60px); }
+h2 { font-size: clamp(29px, 3.4vw, 42px); }
+h3 { font-size: 22px; letter-spacing: -.02em; }
+p { margin: 0; max-width: 62ch; }
+.band { padding: clamp(52px, 7vw, 100px) max(5vw, 18px); }
+.wrap { max-width: 1200px; margin: 0 auto; }
+.soft { color: var(--soft); }
+
+/* Hero */
+.hero { background: var(--hero); color: var(--hero-ink); padding-top: 0; padding-bottom: 0; }
+.hero a { color: inherit; }
+.hero :focus-visible { outline-color: currentColor; }
+.top { display: flex; align-items: center; gap: 8px 26px; padding: 18px 0; }
+.top strong { font: 400 21px var(--title); letter-spacing: -.03em; margin-right: auto; }
+.top a { text-decoration: none; padding: 10px 0; }
+.top a:hover { text-decoration: underline; }
+.intro { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: clamp(20px, 5vw, 72px); align-items: center; padding: clamp(16px, 3vw, 40px) 0 clamp(36px, 5vw, 60px); }
+.intro p { font-size: 19px; margin-top: 20px; max-width: 46ch; }
+.intro img { width: 100%; max-width: 400px; justify-self: center; }
+.get { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 24px; margin-top: 30px; }
+.btn { display: inline-block; background: var(--navy); padding: 15px 26px; border-radius: 10px; font-size: 18px; font-weight: 600; text-decoration: none; transition: background-color .15s; }
+.hero .btn, .install .btn { color: #fff; }
+.btn:hover { background: #1b3a6d; }
+@media (prefers-color-scheme: dark) {
+  .btn { background: #ffd166; }
+  .hero .btn, .install .btn { color: #0b1e3d; }
+  .btn:hover { background: #ffdf94; }
+}
+.hero .note { font-size: 15px; margin-top: 16px; }
+.shot { border-radius: 10px; overflow: hidden; border: 1px solid var(--edge); box-shadow: 0 18px 44px #0b1e3d2e; background: var(--alt); }
+.shot img { width: 100%; }
+/* The first screenshot stands half in the hero and half on the page below it. */
+.lead { background: linear-gradient(var(--hero) 50%, var(--bg) 50%); padding: 0 max(5vw, 18px); }
+.lead figure { margin: 0 auto; max-width: 1200px; }
+.cap { font-size: 14px; color: var(--soft); margin: 14px 0 0; }
+
+/* Feature sections */
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.55fr); gap: clamp(28px, 5vw, 68px); align-items: center; }
+.pair.flip { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
+.pair h2 + p { margin-top: 18px; }
+.alt { background: var(--alt); }
+ul { margin: 20px 0 0; padding-left: 20px; }
+li { margin: 8px 0; }
+li::marker { color: var(--link); }
+.crop img { aspect-ratio: 2160 / 800; object-fit: cover; object-position: top; }
+.stack .crop { margin-top: 36px; }
+.cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 34px clamp(24px, 4vw, 56px); margin-top: 38px; }
+.cols > div { border-top: 1px solid var(--line); padding-top: 20px; }
+.cols p { margin-top: 10px; }
+
+/* AI and privacy */
+.data { background: var(--navy); color: #dae5f6; }
+.data h2 { color: #fff; }
+.data a { color: #8fd0ff; }
+.data .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px clamp(28px, 6vw, 88px); }
+.data p { margin-top: 18px; }
+dl { margin: 0; }
+dl div { display: grid; grid-template-columns: minmax(0, 11.5em) minmax(0, 1fr); gap: 2px 20px; padding: 14px 0; border-bottom: 1px solid #ffffff2b; }
+dl div:first-child { padding-top: 0; }
+dt { color: #fff; font-weight: 600; }
+dd { margin: 0; }
+
+.install .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 32px clamp(28px, 6vw, 88px); }
+.steps h3 { margin-top: 28px; }
+.steps h3:first-child { margin-top: 0; }
+.steps p { margin-top: 8px; }
+footer { border-top: 1px solid var(--line); padding: 26px max(5vw, 18px); font-size: 15px; }
+footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 28px; }
+footer span { margin-right: auto; }
+
+@media (max-width: 820px) {
+  .pair, .pair.flip, .data .split, .install .split { grid-template-columns: minmax(0, 1fr); }
+  .pair.flip .shot { order: 2; }
+  .cols { grid-template-columns: minmax(0, 1fr); gap: 26px; }
+}
+@media (max-width: 620px) {
+  .intro { grid-template-columns: minmax(0, 1fr); }
+  .intro img { width: 190px; order: -1; justify-self: start; }
+  .top { gap: 6px 18px; }
+  .top a[href^="#"] { display: none; }
+  dl div { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .btn { transition: none; } }
+</style>
+</head>
+<body>
+
+<header class="band hero">
+  <div class="wrap">
+    <nav class="top" aria-label="Main">
+      <strong>JobTracker</strong>
+      <a href="#features">Features</a>
+      <a href="#install">Install</a>
+      <a href="https://github.com/ianlee74/JobTracker">GitHub</a>
+    </nav>
+    <div class="intro">
+      <div>
+        <h1>Put a hound on your job search</h1>
+        <p>JobTracker is a Windows and Mac app that looks for jobs on a schedule, tracks every application and interview, and writes a tailored resume and cover letter for the ones you want.</p>
+        <div class="get">
+          <a class="btn" data-download="win" href="https://github.com/ianlee74/JobTracker/releases/latest">Download for Windows</a>
+          <a class="btn" data-download="mac" href="https://github.com/ianlee74/JobTracker/releases">Download for Mac</a>
+          <a href="https://github.com/ianlee74/JobTracker">View the source on GitHub</a>
+        </div>
+        <p class="note"><span data-version></span>No account needed.</p>
+      </div>
+      <img src="img/hound.png" width="512" height="512" alt="JobTracker's mascot, a blue bloodhound in a detective's cap">
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="lead">
+    <figure>
+      <div class="shot">
+        <a href="img/jobs-light.png" title="Open full size">
+        <picture>
+          <source srcset="img/jobs-dark.png" media="(prefers-color-scheme: dark)">
+          <img src="img/jobs-light.png" width="2160" height="1350" alt="The Jobs page: stages down the left, a list of jobs with salary and status, and the selected job's details">
+        </picture>
+        </a>
+      </div>
+      <figcaption class="cap">Screenshots show made-up people, companies and jobs.</figcaption>
+    </figure>
+  </div>
+
+  <section class="band stack" id="features">
+    <div class="wrap">
+      <h2>It searches while you do something else</h2>
+      <p style="margin-top:18px">Describe what you want: your background, hard requirements, companies to watch, roles to avoid. Pick the days and a time. Each search checks live postings on the employers' own pages, adds the best matches to your list, and leaves you a report.</p>
+      <div class="shot crop">
+        <a href="img/searches-light.png" title="Open full size">
+        <picture>
+          <source srcset="img/searches-dark.png" media="(prefers-color-scheme: dark)">
+          <img src="img/searches-light.png" width="2160" height="1350" loading="lazy" alt="The Searches page: past runs with how many jobs each added, beside the latest run's report">
+        </picture>
+        </a>
+      </div>
+      <div class="cols">
+        <div><h3>It learns from you</h3><p class="soft">Searches take into account the jobs and companies you've already accepted or turned down.</p></div>
+        <div><h3>You set the limits</h3><p class="soft">Choose how many jobs a search may add and how long it may run. The defaults are 10 jobs and 30 minutes.</p></div>
+        <div><h3>It runs when closed</h3><p class="soft">Turn on “Also run when JobTracker is closed”, and scheduled searches don't need the app open.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band alt">
+    <div class="wrap pair flip">
+      <div class="shot">
+        <a href="img/interviews-light.png" title="Open full size">
+        <picture>
+          <source srcset="img/interviews-dark.png" media="(prefers-color-scheme: dark)">
+          <img src="img/interviews-light.png" width="2160" height="1350" loading="lazy" alt="The interview page: the job on the left; attendees, notes and questions to ask on the right">
+        </picture>
+        </a>
+      </div>
+      <div>
+        <h2>Walk into interviews prepared</h2>
+        <p>Every interview for a job sits on one page, next to the posting details and what you said when you applied.</p>
+        <ul>
+          <li>Notes for before and during the call</li>
+          <li>Questions to ask, with room for the answers</li>
+          <li>AI-suggested questions that build on earlier rounds</li>
+          <li>Contacts for each recruiter and interviewer</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="wrap">
+      <h2>From posting to application</h2>
+      <div class="cols">
+        <div><h3>Add any job</h3><p class="soft">Paste a link or drop in a file. AI reads the posting and fills in the title, company, level and salary for you to check.</p></div>
+        <div><h3>Tailor your documents</h3><p class="soft">Get a Word resume and cover letter written for one posting from your standard resume, or upload your own.</p></div>
+        <div><h3>Fill in the form</h3><p class="soft">Hand the application to Claude in Chrome with your standard answers. It stops for your OK on each page, and you click Submit.</p></div>
+        <div><h3>Know the company</h3><p class="soft">Research a company's size, ownership, reputation and recent news, then choose whether to add the findings to its page.</p></div>
+        <div><h3>Notice the silence</h3><p class="soft">When an application has had no change for 21 days, JobTracker offers to mark it No Response.</p></div>
+        <div><h3>Share it at home</h3><p class="soft">Track several people in one app, each with their own jobs, resume, favorites and search.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band data">
+    <div class="wrap split">
+      <div>
+        <h2>Your data lives on your computer</h2>
+        <p>Jobs, notes and contacts are kept in one SQLite database in your own user folder. JobTracker has no server and no accounts. You can back up the database from Settings.</p>
+        <p>AI features send what they need, such as your resume and the posting, to the AI provider you choose. Tracking works without one.</p>
+      </div>
+      <div>
+        <h2 style="margin-bottom:26px">Use the AI you already have</h2>
+        <dl>
+          <div><dt>Claude subscription</dt><dd>through <a href="https://claude.com/claude-code">Claude Code</a></dd></div>
+          <div><dt>ChatGPT subscription</dt><dd>through the <a href="https://github.com/openai/codex">Codex CLI</a></dd></div>
+          <div><dt>Anthropic or OpenAI API</dt><dd>with your own key, stored encrypted</dd></div>
+          <div><dt>Claude over MCP</dt><dd>Claude Code and Claude Desktop can read and update your jobs directly</dd></div>
+        </dl>
+      </div>
+    </div>
+  </section>
+
+  <section class="band install" id="install">
+    <div class="wrap split">
+      <div>
+        <h2>Install JobTracker</h2>
+        <div class="get">
+          <a class="btn" data-download="win" href="https://github.com/ianlee74/JobTracker/releases/latest">Download for Windows</a>
+          <a class="btn" data-download="mac" href="https://github.com/ianlee74/JobTracker/releases">Download for Mac</a>
+        </div>
+        <p class="soft" style="margin-top:16px"><a href="https://github.com/ianlee74/JobTracker/releases">All releases</a></p>
+      </div>
+      <div class="steps">
+        <h3>Windows</h3>
+        <p>Run the installer, <strong>JobTracker-Setup</strong>. It installs for your Windows account only, so you don't need admin rights. The installer isn't code-signed, so Windows SmartScreen may warn you. If it does, choose <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
+        <h3>Mac</h3>
+        <p>Open the <strong>.dmg</strong> file and drag JobTracker to Applications. One download covers Apple silicon and Intel Macs.</p>
+        <h3>Then</h3>
+        <p>To use the AI features, set up a provider in <strong>Settings → AI</strong>. JobTracker updates itself, and never installs an update during a search.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>JobTracker by <a href="https://github.com/ianlee74">ianlee74</a></span>
+    <a href="https://github.com/ianlee74/JobTracker#readme">Documentation</a>
+    <a href="https://github.com/ianlee74/JobTracker/issues">Report a problem</a>
+  </div>
+</footer>
+
+<script>
+// Point the download buttons straight at the newest installers. The Mac app is added to a release
+// up to a day after the Windows one, so each button uses the newest release that has its file.
+// If this fails, they still open the releases on GitHub.
+fetch('https://api.github.com/repos/ianlee74/JobTracker/releases')
+  .then(r => (r.ok ? r.json() : Promise.reject(r.status)))
+  .then(all => {
+    const files = { win: /^JobTracker-Setup-([\d.]+)\.exe$/, mac: /^JobTracker-([\d.]+)-mac\.dmg$/ };
+    const names = { win: 'Windows', mac: 'Mac' };
+    const assets = all.filter(rel => !rel.draft && !rel.prerelease).flatMap(rel => rel.assets);
+    const found = [];
+    for (const os of ['win', 'mac']) {
+      const file = assets.find(a => files[os].test(a.name));
+      const buttons = document.querySelectorAll(`[data-download="${os}"]`);
+      if (file) {
+        for (const b of buttons) b.href = file.browser_download_url;
+        found.push(`${names[os]} ${file.name.match(files[os])[1]}, ${Math.round(file.size / 1e6)} MB. `);
+      } else if (os === 'mac') {
+        for (const b of buttons) b.textContent = 'Mac version coming soon';
+      }
+    }
+    document.querySelector('[data-version]').textContent = found.join('');
+  })
+  .catch(() => {});
+</script>
+</body>
+</html>
