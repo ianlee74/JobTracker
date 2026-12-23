@@ -79,7 +79,7 @@ flowchart TB
 | AI work | [generate.ts](src/core/generate.ts), [research.ts](src/core/research.ts), [interview.ts](src/core/interview.ts), [email.ts](src/core/email.ts) | Documents, company and posting research, interview questions, digest composition. Each calls `generate()` from the provider layer. |
 | Providers | [src/providers](src/providers/index.ts) | Four providers with one interface: `status`, `models`, `generate` and an agent `run`. They sit in one priority list. |
 | Searches | [src/core/search.ts](src/core/search.ts), [src/search](src/search/runner.ts), [src/main/search-schedule.ts](src/main/search-schedule.ts) | Search configuration and prompt, the `search_runs` records and lock, the runner, the scheduler, and Windows tasks. |
-| Data | [src/core/paths.ts](src/core/paths.ts), [import.ts](src/core/import.ts), [src/main/data.ts](src/main/data.ts) | The data folder, the first-run import from the old app, backups. |
+| Data | [src/core/paths.ts](src/core/paths.ts), [import.ts](src/core/import.ts), [src/main/data.ts](src/main/data.ts) | The data folder, importing another data folder, backups. |
 | Settings | [src/core/config.ts](src/core/config.ts), [secrets.ts](src/main/secrets.ts) | `config.json` holds the provider list and app switches. API keys are encrypted with Electron `safeStorage`. |
 | Shell | [index.ts](src/main/index.ts), [tray.ts](src/main/tray.ts), [updater.ts](src/main/updater.ts), [mcp-connect.ts](src/main/mcp-connect.ts) | Window, tray, single instance, updates, and Settings → MCP connections. |
 | UI | [src/renderer](src/renderer/App.tsx) | React 19, plain `useState`, optimistic edits reconciled on `db.changed`. |
@@ -224,13 +224,17 @@ answers are only ever appended to the file.
 
 - **Data folder:** `%LOCALAPPDATA%\JobTracker\data` by default. `JOBTRACKER_HOME` or
   `JOBTRACKER_DATA_DIR` override it, for tests and scratch copies.
-- **First-run import:** on first start, the app offers to import the old app's data folder:
+- **Setup wizard:** [setup.ts](src/core/setup.ts) keeps `setup: { status, step }` in `config.json`.
+  - The first window decides once: a database with nothing but the blank "Default" person gets the
+    wizard ([SetupWizard.tsx](src/renderer/SetupWizard.tsx)), and an upgrade never does.
+  - Each step saves through the same routes as Settings. The next start resumes at the saved step.
+  - `JOBTRACKER_NO_FIRST_RUN` hides it, for automated runs.
+- **Import:** the wizard and Settings → Data import another data folder, after a restart:
   - `VACUUM INTO` takes a consistent copy, even while the old server has the database open.
   - Postings, logos and resume snapshots are copied.
   - Paths that pointed into the old folder are rewritten.
 
-  Settings → Data can import again later, after a restart, and keeps the replaced database in
-  `data/backups`.
+  The replaced database is kept in `data/backups`.
 - **Updates:**
   - electron-updater checks GitHub Releases at startup and hourly, and downloads in the
     background.

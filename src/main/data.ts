@@ -6,8 +6,8 @@ import { backupDatabase, importDataFolder, looksLikeDataFolder } from "../core/i
 import { readConfig, writeConfig } from "../core/config.js";
 
 /**
- * The data folder: the first-run import from the old web app, Settings → Data's import (done
- * at the next start, before the database opens), and backups.
+ * The data folder: imports chosen in the setup wizard or Settings → Data (done at the next
+ * start, before the database opens), and backups.
  */
 // Where the web version kept its data when run from its repo.
 const OLD_DEFAULT = "C:\\Code\\JobTracker\\data";
@@ -20,57 +20,26 @@ function stamp() {
 
 function runImport(from: string) {
   const r = importDataFolder(from, dataDir());
-  writeConfig({ lastImport: { ...r, at: new Date().toISOString() } });
+  // Imported data needs no setup wizard.
+  writeConfig({ lastImport: { ...r, at: new Date().toISOString() }, setup: { status: "done", step: 0 } });
   return r;
 }
 
-/** Before the database opens: a pending import, or the first-run offer. */
-export async function prepareData(o: { interactive: boolean }) {
-  if (fs.existsSync(marker())) {
-    const { from } = JSON.parse(fs.readFileSync(marker(), "utf8"));
-    fs.rmSync(marker(), { force: true });
-    try {
-      if (fs.existsSync(files.db())) {
-        // Keep the database being replaced, with its WAL, as a backup.
-        fs.mkdirSync(backupsDir(), { recursive: true });
-        const base = path.join(backupsDir(), `before-import-${stamp()}.db`);
-        for (const ext of ["", "-wal", "-shm"]) if (fs.existsSync(files.db() + ext)) fs.renameSync(files.db() + ext, base + ext);
-      }
-      runImport(from);
-    } catch (err) {
-      dialog.showErrorBox("Import failed", `${err.message}\n\nJobTracker kept its current data where it could.`);
+/** Before the database opens: a pending import. */
+export function prepareData() {
+  if (!fs.existsSync(marker())) return;
+  const { from } = JSON.parse(fs.readFileSync(marker(), "utf8"));
+  fs.rmSync(marker(), { force: true });
+  try {
+    if (fs.existsSync(files.db())) {
+      // Keep the database being replaced, with its WAL, as a backup.
+      fs.mkdirSync(backupsDir(), { recursive: true });
+      const base = path.join(backupsDir(), `before-import-${stamp()}.db`);
+      for (const ext of ["", "-wal", "-shm"]) if (fs.existsSync(files.db() + ext)) fs.renameSync(files.db() + ext, base + ext);
     }
-    return;
-  }
-  // JOBTRACKER_NO_FIRST_RUN: automated runs (e2e) on an empty home skip the question.
-  if (fs.existsSync(files.db()) || !o.interactive || process.env.JOBTRACKER_NO_FIRST_RUN) return;
-  const choice = await dialog.showMessageBox({
-    type: "question",
-    title: "Welcome to JobTracker",
-    message: "Do you have data from the earlier JobTracker?",
-    detail: `Import its data folder (the one with jobtracker.db) to keep your jobs, companies, contacts and documents.${looksLikeDataFolder(OLD_DEFAULT) ? ` One was found at ${OLD_DEFAULT}.` : ""} You can also do this later in Settings → Data.`,
-    buttons: ["Import a data folder…", "Start fresh"],
-    defaultId: 0,
-    cancelId: 1,
-  });
-  if (choice.response !== 0) return;
-  const suggested = OLD_DEFAULT && looksLikeDataFolder(OLD_DEFAULT) ? OLD_DEFAULT : "";
-  for (;;) {
-    const picked = await dialog.showOpenDialog({ title: "Choose the old JobTracker data folder", properties: ["openDirectory"], ...(suggested ? { defaultPath: suggested } : {}) });
-    if (picked.canceled || !picked.filePaths[0]) return;
-    const from = picked.filePaths[0];
-    if (!looksLikeDataFolder(from)) {
-      const again = await dialog.showMessageBox({ type: "warning", message: "That folder has no jobtracker.db.", buttons: ["Choose another", "Start fresh"], defaultId: 0, cancelId: 1 });
-      if (again.response !== 0) return;
-      continue;
-    }
-    try {
-      const r = runImport(from);
-      await dialog.showMessageBox({ type: "info", message: "Imported", detail: `${r.jobs} jobs for ${r.people} people, ${r.filesCopied} files.` });
-    } catch (err) {
-      dialog.showErrorBox("Import failed", err.message);
-    }
-    return;
+    runImport(from);
+  } catch (err) {
+    dialog.showErrorBox("Import failed", `${err.message}\n\nJobTracker kept its current data where it could.`);
   }
 }
 
@@ -101,22 +70,27 @@ export function backupNow() {
   return backupDatabase(files.db(), backupsDir());
 }
 
-/** Settings → Data → Import: chosen now, done at the next start (the database must be closed). */
+/** Import (the setup wizard, Settings → Data): chosen now, done at the next start (the database must be closed). */
 export async function scheduleImport(owner: BrowserWindow | null) {
-  const picked = await dialog.showOpenDialog(owner ?? undefined!, { title: "Choose a JobTracker data folder to import", properties: ["openDirectory"] });
+  const suggested = looksLikeDataFolder(OLD_DEFAULT) ? { defaultPath: OLD_DEFAULT } : {};
+  const picked = await dialog.showOpenDialog(owner ?? undefined!, { title: "Choose a JobTracker data folder to import", properties: ["openDirectory"], ...suggested });
   if (picked.canceled || !picked.filePaths[0]) return { cancelled: true };
   const from = picked.filePaths[0];
   if (!looksLikeDataFolder(from)) throw new Error("That folder has no jobtracker.db.");
   if (path.resolve(from).toLowerCase() === path.resolve(dataDir()).toLowerCase()) throw new Error("That is JobTracker's own data folder.");
-  const ok = await dialog.showMessageBox(owner ?? undefined!, {
-    type: "warning",
-    message: "Replace JobTracker's data with this folder?",
-    detail: `${from}\n\nThe current database is kept in data\\backups. JobTracker restarts to import.`,
-    buttons: ["Import and restart", "Cancel"],
-    defaultId: 0,
-    cancelId: 1,
-  });
-  if (ok.response !== 0) return { cancelled: true };
+  // A pristine database (the first-run wizard) has nothing to replace, so it doesn't ask.
+  const { isPristine } = await import("../core/setup.js");
+  if (!isPristine()) {
+    const ok = await dialog.showMessageBox(owner ?? undefined!, {
+      type: "warning",
+      message: "Replace JobTracker's data with this folder?",
+      detail: `${from}\n\nThe current database is kept in data\\backups. JobTracker restarts to import.`,
+      buttons: ["Import and restart", "Cancel"],
+      defaultId: 0,
+      cancelId: 1,
+    });
+    if (ok.response !== 0) return { cancelled: true };
+  }
   fs.writeFileSync(marker(), JSON.stringify({ from }));
   setTimeout(() => {
     app.relaunch();

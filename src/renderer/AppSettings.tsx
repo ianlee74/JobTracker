@@ -397,7 +397,7 @@ function UpdateRow({ version, packaged }) {
   );
 }
 
-export function AppSection() {
+export function AppSection({ onRunSetup }: { onRunSetup?: () => void }) {
   const [s, setS] = useState<any>(null);
   const [error, setError] = useState<any>(null);
   useEffect(() => { fetchAppSettings().then(setS).catch(err => setError(err.message)); }, []);
@@ -434,6 +434,15 @@ export function AppSection() {
       {row('keepInTray', 'Tray', 'Keep running in the tray when the window is closed, so scheduled searches run (on by default while a person has a search schedule)')}
       {row('startAtLogin', 'Start at sign-in', 'Start JobTracker in the tray when you sign in to Windows')}
       {row('catchUp', 'Catch-up searches', 'When JobTracker starts after a scheduled time it missed today, run that search then')}
+      {onRunSetup && (
+        <div className="settings-row">
+          <div className="settings-label">Setup</div>
+          <div className="settings-field">
+            <div className="settings-actions-inline"><button type="button" className="clear-btn" onClick={onRunSetup}>Run setup again</button></div>
+            <span className="settings-hint">Goes through the name, AI, resume and job search of the selected person. What you already have is kept.</span>
+          </div>
+        </div>
+      )}
       {s && <UpdateRow version={s.version} packaged={s.packaged} />}
     </section>
   );

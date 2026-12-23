@@ -51,6 +51,15 @@ export async function extraRoutes(req: Request, url: URL, _parts: string[]): Pro
       if (!p) return json(400, { error: "unknown provider" });
       return json(200, { models: await p.models(), defaultModel: p.defaultModel });
     }
+    // ---- The first-run setup wizard ----
+    if (url.pathname === "/api/setup" && (method === "GET" || method === "PUT")) {
+      const { saveSetup, setupState } = await import("../core/setup.js");
+      return json(200, method === "PUT" ? saveSetup(await body()) : setupState());
+    }
+    if (url.pathname === "/api/setup/check-resume" && method === "POST") {
+      const { resumeProblem } = await import("../core/generate.js");
+      return json(200, { problem: await resumeProblem(String((await body()).path ?? "")) });
+    }
     // ---- Settings → Data ----
     if (url.pathname.startsWith("/api/data")) {
       const data = await import("./data.js");
@@ -171,6 +180,13 @@ export async function extraRoutes(req: Request, url: URL, _parts: string[]): Pro
       const { fillSearchFields } = await import("../search/fill-fields.js");
       const { text } = await body();
       return json(200, await fillSearchFields(String(text ?? "")));
+    }
+    if (url.pathname === "/api/searches/draft-from-resume" && method === "POST") {
+      const { draftFromResume } = await import("../search/fill-fields.js");
+      const { getPerson } = await import("../core/db.js");
+      const person = getPerson(Number((await body()).person_id));
+      if (!person) return json(404, { error: "No such person." });
+      return json(200, await draftFromResume(person));
     }
   } catch (err) {
     return json(400, { error: err.message });
