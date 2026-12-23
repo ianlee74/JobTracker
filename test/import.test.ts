@@ -6,7 +6,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { importDataFolder, rewritePath } from "../src/core/import.js";
 
-test("rewrites paths inside the old folder, in every spelling", () => {
+// Windows spellings (drive letters, backslashes, any case) only resolve as paths on Windows.
+test.skipIf(process.platform !== "win32")("rewrites paths inside the old folder, in every spelling", () => {
   const from = "C:\\Code\\JobTracker\\data";
   const to = "C:\\Users\\ann\\AppData\\Local\\JobTracker\\data";
   expect(rewritePath("C:\\Code\\JobTracker\\data\\standard-resume-1.docx", from, to)).toBe(path.join(to, "standard-resume-1.docx"));
@@ -15,6 +16,16 @@ test("rewrites paths inside the old folder, in every spelling", () => {
   expect(rewritePath("file:///C:/Code/JobTracker/data/postings/a%20b.html", from, to)).toBe(pathToFileURL(path.join(to, "postings", "a b.html")).href);
   expect(rewritePath("https://example.com/job", from, to)).toBe("https://example.com/job");
   expect(rewritePath("C:\\Users\\ann\\OneDrive\\docs", from, to)).toBe("C:\\Users\\ann\\OneDrive\\docs");
+});
+
+test.skipIf(process.platform === "win32")("rewrites paths inside the old folder, POSIX spellings", () => {
+  const from = "/Users/ann/Code/JobTracker/data";
+  const to = "/Users/ann/Library/Application Support/JobTracker/data";
+  expect(rewritePath("/Users/ann/Code/JobTracker/data/standard-resume-1.docx", from, to)).toBe(path.join(to, "standard-resume-1.docx"));
+  expect(rewritePath("/Users/ann/Code/JobTracker/data/postings/a.html", from, to)).toBe(path.join(to, "postings", "a.html"));
+  expect(rewritePath("file:///Users/ann/Code/JobTracker/data/postings/a%20b.html", from, to)).toBe(pathToFileURL(path.join(to, "postings", "a b.html")).href);
+  expect(rewritePath("https://example.com/job", from, to)).toBe("https://example.com/job");
+  expect(rewritePath("/Users/ann/Documents/cv.docx", from, to)).toBe("/Users/ann/Documents/cv.docx");
 });
 
 test("imports a legacy data folder: database, files, rewritten paths", () => {
