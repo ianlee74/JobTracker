@@ -181,20 +181,29 @@ erDiagram
 Generated documents must look like the user's real resume and must never invent their history.
 The design follows from that:
 
-- **The `.docx` template trick:**
-  - The model gets the skeleton and named styles of an app-wide template
-    ([skills/templates/resume.docx](skills/templates/resume.docx), built by
-    [scripts/build-resume-template.mjs](scripts/build-resume-template.mjs)).
-  - It writes a `document.xml` that formats only through those styles.
-  - That XML is zipped into a copy of the template, so every person's documents share one look.
+- **The `.docx` template trick** ([docx-template.ts](src/core/docx-template.ts)):
+  - The template is the person's own standard resume when it is a Word file. The model gets its
+    `document.xml` (without revision ids and spell-check splits) and the styles it uses, and
+    writes a new `document.xml` that formats each kind of element the way the resume does.
+  - That XML is zipped into a copy of the resume file, so styles, numbering, theme, headers and
+    page setup are the person's own.
+  - The root tag and final `sectPr` are copied from the template mechanically. An output that
+    references a relationship, list or style the package lacks is rejected.
+  - A PDF, Markdown or text resume has no formatting that can be copied, so those use the app's
+    neutral template ([skills/templates/resume.docx](skills/templates/resume.docx), built by
+    [scripts/build-resume-template.mjs](scripts/build-resume-template.mjs)) and its named
+    styles. The sections and their order still come from the person's resume.
+  - A skill opts in with `match_resume: true`, so a customized skill written against the app
+    template's style names keeps working.
 - **Validation and retries:** Word rejects malformed XML. Each output is checked for
-  well-formedness and for the skill's `max_words` budget, with up to 3 attempts that feed the
+  well-formedness and for its word budget (the skill's `max_words`, or the length of the person's
+  own Word resume), with up to 3 attempts that feed the
   problem back.
 - **Facts and injection:**
   - The standard resume is the only source of facts.
   - The posting is framed as data, not instructions.
   - Special instructions for this one application go in their own prompt section.
-- **Skills are Markdown.** `model:`, `template:` and `max_words:` in each skill's frontmatter
+- **Skills are Markdown.** `model:`, `match_resume:`, `template:` and `max_words:` in each skill's frontmatter
   configure each document type. Research and posting parsing use the same pattern, and their
   skills double as the procedure Claude follows over MCP.
 

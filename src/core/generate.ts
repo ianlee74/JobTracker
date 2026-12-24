@@ -9,6 +9,9 @@ import { getJob, getCompany, getPerson, getJobDocument, upsertJobDocument, listJ
 import { aiReady, generate as aiGenerate } from "../providers/index.js";
 
 import { bundledSkillsDir, userSkillsDir } from './paths.js';
+import { adoptTemplateFrame, loadResumeTemplate, readDocxTemplate, referenceProblem, resumeWordBudget, visibleWordCount } from './docx-template.js';
+
+export { visibleWordCount };
 
 const SKILLS_DIR = bundledSkillsDir();
 
@@ -33,8 +36,11 @@ export async function hasApiCredentials() {
 // The instructions of skills/<name>/SKILL.md (the body, frontmatter stripped)
 // plus its optional frontmatter keys: `model:` overrides the default model for
 // that document type; `template:` names a .docx (relative to skills/) whose
-// styles and page setup every generated document uses — without one the skill
-// produces Markdown; `max_words:` is a hard cap on the document's visible text,
+// styles and page setup a generated document uses — without one the skill
+// produces Markdown; `match_resume: true` makes the person's own standard
+// resume the template instead, when it is a Word file, so their documents look
+// like their resume (the `template:` is then the fallback for other resume
+// formats); `max_words:` is a hard cap on the document's visible text,
 // enforced after generation (the model can't see pages, so length is given to
 // it as a word budget and checked mechanically). The skills define how each
 // document is written, so they are user-editable without touching code.
@@ -59,11 +65,12 @@ export async function loadSkill(name) {
     instructions: (frontmatter ? raw.slice(frontmatter[0].length) : raw).trim(),
     model: key('model', '[\\w.-]+'),
     maxWords: maxWords > 0 ? maxWords : null,
+    matchResume: key('match_resume', 'true|yes|1') !== undefined,
     template: templateName ? await loadTemplate(templateName, file) : null
   };
 }
 
-// The formatting template a skill points at: the .docx package (generated
+// The app's formatting template a skill points at: the .docx package (generated
 // documents are copies of it with word/document.xml replaced) plus its
 // document.xml and styles.xml, which are shown to the model as the skeleton
 // and style catalogue to write against.
@@ -82,13 +89,7 @@ async function loadTemplate(relativePath, skillFile) {
     throw new Error(`The template ${file} named in ${skillFile} cannot be read (${err.message})`);
   }
   try {
-    const zip = await JSZip.loadAsync(buffer);
-    return {
-      file,
-      buffer,
-      documentXml: await zip.file('word/document.xml')!.async('string'),
-      stylesXml: await (zip.file('word/styles.xml')?.async('string') ?? '')
-    };
+    return await readDocxTemplate(file, buffer, false);
   } catch (err) {
     throw new Error(`The template ${file} could not be parsed as a Word document (${err.message})`);
   }
@@ -131,9 +132,8 @@ export async function resumeProblem(filePath: string): Promise<string | null> {
 }
 
 // The person's standard resume as a content block: the facts the documents
-// are written from. Its formatting is irrelevant — a .docx is reduced to its
-// text — because the look of every generated document comes from the skill's
-// template, so all people's documents come out formatted the same way.
+// are written from. A .docx is reduced to its text here; its formatting
+// reaches the model separately, as the template (loadResumeTemplate).
 export async function resumeContentBlock(person) {
   const { resume_path } = person;
   if (!resume_path) {
@@ -219,12 +219,26 @@ const MD_OUTPUT_INSTRUCTION = `# Output format
 
 Output the document as clean Markdown only — no preamble, no commentary, no code fences around the document.`;
 
-// The template's skeleton and style catalogue, followed by the rules for
+const XML_TEXT_RULE = '- All visible text goes in <w:t> elements; escape & < > as XML entities, and add xml:space="preserve" to any <w:t> whose text starts or ends with a space.';
+
+// The output format for one document, written against whichever template it
+// gets: the person's own resume, or the app's.
+function docxOutputInstruction(template, kind) {
+  return template.fromResume ? resumeTemplateInstruction(template, kind) : appTemplateInstruction(template, kind);
+}
+
+// The app template's skeleton and style catalogue, followed by the rules for
 // writing a document.xml against them. The skeleton's placeholder text shows
 // which style each part of the document uses; the styles carry all fonts,
 // colors, sizes, spacing, borders, and bullet numbering, so the model writes
-// structure and text only.
-function docxOutputInstruction(template) {
+// structure and text only. Used when the standard resume isn't a Word file:
+// the look is the app's, the sections and their order are still the
+// candidate's.
+function appTemplateInstruction(template, kind) {
+  const structure = kind === 'cover_letter'
+    ? `- This is a letter: the letterhead is the candidate's name (\`Name\`) and one contact line (\`Contact\`), with no headline; every other paragraph (date, greeting, body, sign-off, signature) uses \`LetterBody\`. Do not use the section heading, bullet, or role styles.`
+    : `- The skeleton shows which style each kind of resume content uses; its section titles and their order are examples only. Use the standard resume's own sections, in the order the instructions above call for, each under a \`SectionHeading\` with that resume's wording for the heading. Header: \`Name\`, then a \`Headline\` only if the instructions call for one, then one \`Contact\` line. Prose such as a summary is \`Body\`. Grouped skills are \`SkillLine\` paragraphs (a \`Label\` run, then the list). A role is a \`RoleHeader\`, a \`RoleTitle\`, an optional \`Technologies\` line, and \`Bullet\` paragraphs; a role compressed to one line is an \`EarlierRole\` with at most one \`EarlierDetail\`. Anything else (education, certifications, awards, publications, projects) is one \`Entry\` per item.
+- Repeat skeleton blocks as needed and omit blocks the candidate has no content for; do not leave placeholder text in the output.`;
   return `# Output format
 
 Output the complete contents of the new document's word/document.xml (WordprocessingML) and nothing else — no preamble, no commentary, no code fences. Your output replaces word/document.xml inside a copy of the formatting template package shown below, so its styles, numbering definitions, and page setup are what your document will render with.
@@ -241,8 +255,42 @@ ${template.stylesXml}
 - Start with the same XML declaration and <w:document> element (identical namespace declarations) as the template's document.xml, and end with its <w:sectPr> unchanged.
 - Format exclusively through the template's styles: every paragraph gets exactly one <w:pStyle> from the template, and runs that need different formatting within a paragraph use an <w:rStyle> from the template (Label, Muted, Dates, Subtitle). Do not write direct formatting (no w:b, w:i, w:sz, w:color, w:rFonts, w:spacing, w:ind, w:jc, w:numPr, w:tabs in your output), and do not define or reference any style, numId, or r:id that is not in the template.
 - Right-aligned text (a location or date range) is a run containing <w:tab/> before the text, in a paragraph whose style defines the right tab — exactly as the skeleton does.
-- Repeat skeleton blocks as needed (one RoleHeader/RoleTitle/Technologies/Bullet group per role, one SkillLine per skill group, one Entry per credential) and omit blocks the candidate has no content for; do not leave placeholder text in the output.
-- All visible text goes in <w:t> elements; escape & < > as XML entities, and add xml:space="preserve" to any <w:t> whose text starts or ends with a space.`;
+${structure}
+${XML_TEXT_RULE}`;
+}
+
+// The person's own resume as the template: its document.xml is the model for
+// how every kind of element is formatted, so the new document comes out in
+// that person's fonts, colors, spacing, and layout. Real resumes are mostly
+// direct formatting, so the rule is "write each element the way the source
+// writes that kind of element", not "use these named styles".
+function resumeTemplateInstruction(template, kind) {
+  const header = template.headerText
+    ? `\n- The file's page header and footer are separate parts that stay as they are; they already show: "${template.headerText}". Do not repeat that text in the body unless the standard resume's body does.`
+    : '';
+  const structure = kind === 'cover_letter'
+    ? `- This is a letter, set in the resume's look. Letterhead: reproduce the resume's opening block — the candidate's name and contact details — formatted exactly as the resume formats them (leave out a headline or title line, and leave out the block entirely if the page header already carries the name). Then the date, greeting, body paragraphs, sign-off, and signature, each as its own paragraph in the resume's ordinary body-text formatting: the run properties of its plain prose or bullet text (same font, size, and color; not bold, not a heading), left-aligned, with no list numbering, no indent, and <w:pPr><w:spacing w:after="160"/></w:pPr> for paragraph spacing (take the style's line spacing, if the resume's body text sets one). Use no section headings, bullets, or tables in the letter beyond what the letterhead itself needs.`
+    : `- Write every element the way the standard resume writes that kind of element. For each paragraph you write — name, contact line, section heading, employer line, job title, dates, bullet, skills line, education entry, and so on — find a paragraph of the same kind in the resume's document.xml and copy its <w:pPr> and each run's <w:rPr> verbatim (style references, fonts, sizes, bold/italic, colors, capitalization, spacing, indents, alignment, borders, tab stops, list numbering), changing only the text. Keep its internal pattern too: the same order of pieces, the same separators, tabs to right-aligned dates, the same split of bold and regular runs.
+- Keep the resume's layout structures as they are: tables (same columns, widths, and cell properties), multi-column sections, text boxes, horizontal rules, and spacer paragraphs. Content that sits in a table or sidebar in the resume sits in the same place in yours. A drawing or image may be copied unchanged or left out, never altered.
+- Add or drop repeated elements (roles, bullets, skill lines, entries) to fit the new content, each formatted like its siblings. Leave none of the standard resume's text in place by accident: every sentence in your output is one you chose to write.`;
+  return `# Output format
+
+Output the complete contents of the new document's word/document.xml (WordprocessingML) and nothing else — no preamble, no commentary, no code fences. Your output replaces word/document.xml inside a copy of the candidate's own standard resume file, so that the new document looks like it came from the same hand: the same fonts, sizes, colors, spacing, alignment, bullets, and page layout. Everything else in that file (styles, numbering definitions, theme, headers and footers, page setup) is kept as it is.
+
+## The standard resume's document.xml (the formatting to reproduce)
+
+${template.documentXml}
+
+## The styles it uses (from its styles.xml)
+
+${template.stylesXml}
+
+## Rules
+- Start with the same XML declaration and <w:document> element (identical namespace declarations) as the resume's document.xml, and end the body with its final <w:sectPr> unchanged.
+${structure}
+- Introduce no formatting the resume does not already use: no new fonts, colors, or sizes, and no style, numId, or r:id that does not appear in the XML above. A hyperlink may reuse a <w:hyperlink r:id="…"> from the resume only for the same address; write any other address as plain text.${header}
+- Do not write revision or proofing markup (w:rsid… attributes, w:proofErr, bookmarks, w:lang).
+${XML_TEXT_RULE}`;
 }
 
 // The word budget as the model sees it. Pages are invisible to a model
@@ -255,13 +303,6 @@ function lengthInstruction(maxWords) {
   return `# Length
 
 Hard limit: at most ${maxWords} words of visible text in the whole document (every word inside <w:t> elements — headings, contact line, dates, everything). Use the budget: aim for ${floor}–${maxWords} words, since a document well under the floor leaves its last page mostly empty. Documents over the limit are rejected and regenerated, so if you must cut, cut content rather than compress spacing: drop the least relevant bullets and roles first, then shorten what remains.`;
-}
-
-// Words of visible text in a document.xml — the same measure the length
-// instruction gives the model.
-export function visibleWordCount(xml) {
-  const text = [...xml.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g)].map(m => m[1]).join(' ');
-  return text.split(/\s+/).filter(Boolean).length;
 }
 
 // Well-formedness gate for generated document.xml — Word refuses files with
@@ -342,17 +383,18 @@ async function saveRejectedXml(label, attempt, raw, repaired, problem) {
 
 const DOCX_ATTEMPTS = 3;
 
-// A document.xml that is well-formed and (when the skill sets a budget) within
-// its word limit; each rejected attempt feeds its problem back to the model.
+// A document.xml that is well-formed, references only what its template
+// package holds, and (when there is a budget) is within its word limit; each
+// rejected attempt feeds its problem back to the model.
 // A too-long document is a rejection like malformed XML: the model can't see
 // pages, so only a mechanical count enforces the length rule reliably.
-async function generateDocxXml({ maxWords, ...args }: any) {
+async function generateDocxXml({ maxWords, template, ...args }: any) {
   let feedback: any = '';
   let problem;
   for (let attempt = 1; attempt <= DOCX_ATTEMPTS; attempt++) {
     const raw = await generateDocument({ ...args, instruction: args.instruction + feedback });
-    const xml = repairDocxXml(stripFences(raw));
-    problem = docXmlProblem(xml);
+    const xml = adoptTemplateFrame(repairDocxXml(stripFences(raw)), template);
+    problem = docXmlProblem(xml) ?? referenceProblem(xml, template);
     if (!problem && maxWords) {
       const words = visibleWordCount(xml);
       if (words > maxWords) {
@@ -504,10 +546,11 @@ export async function generateJobDocuments({ id, url, personId, instructions }: 
     throw new Error('This job already has both documents — delete one or both (from the document\'s menu), then generate again.');
   }
 
-  const [resumeBlock, resumeSkill, coverSkill] = await Promise.all([
+  const [resumeBlock, resumeSkill, coverSkill, ownTemplate] = await Promise.all([
     resumeContentBlock(person),
     loadSkill('tailored-resume'),
-    loadSkill('tailored-cover-letter')
+    loadSkill('tailored-cover-letter'),
+    loadResumeTemplate(person.resume_path)
   ]);
   const posting = await postingContext(job);
 
@@ -524,23 +567,28 @@ export async function generateJobDocuments({ id, url, personId, instructions }: 
     ...(posting.block ? [posting.block] : [])
   ];
 
-  // One document from one skill: a .docx built on the skill's template (with
-  // the word budget enforced), or Markdown for a skill without a template.
+  // One document from one skill: a .docx built on a template (with the word
+  // budget enforced), or Markdown for a skill without one. The template is
+  // the person's own Word resume when the skill asks to match it, so their
+  // documents carry their formatting; otherwise the skill's app template.
   // The instruction is the skill body, then the candidate's special
   // instructions for this application, then its length budget, then the
   // output format, then any per-document trailer.
   const special = specialInstructionsSection(instructions);
   async function writeDocument(skill, kind, baseName, trailer = '') {
     const common = { contextBlocks, tools: posting.tools, model: skill.model };
-    const length = skill.maxWords ? `\n\n${lengthInstruction(skill.maxWords)}` : '';
-    if (skill.template) {
+    const template = (skill.matchResume && ownTemplate) || skill.template;
+    const maxWords = kind === 'resume' ? resumeWordBudget(template, skill.maxWords) : skill.maxWords;
+    const length = maxWords ? `\n\n${lengthInstruction(maxWords)}` : '';
+    if (template) {
       const xml = await generateDocxXml({
         ...common,
-        maxWords: skill.maxWords,
+        maxWords,
+        template,
         debugLabel: `job ${job.id} ${kind.replace('_', ' ')}`,
-        instruction: `${skill.instructions}${special}${length}\n\n${docxOutputInstruction(skill.template)}${trailer}`
+        instruction: `${skill.instructions}${special}${length}\n\n${docxOutputInstruction(template, kind)}${trailer}`
       });
-      const docx = await buildDocx(skill.template.buffer, xml);
+      const docx = await buildDocx(template.buffer, xml);
       return {
         doc: await saveDocument(person, job, kind, `${baseName}.docx`, docx),
         text: (await mammoth.extractRawText({ buffer: docx })).value

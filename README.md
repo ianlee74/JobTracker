@@ -211,10 +211,17 @@ The writing instructions are `skills/tailored-resume/SKILL.md` and
 
 - `model:` — a Claude model for that document type. It applies with the Claude providers;
   other providers use their own model.
-- `template:` — the `.docx` formatting template, relative to `skills/`
-  (`templates/resume.docx`). Its named styles define the look; the AI writes structure and text
-  only.
-- `max_words:` — a hard cap on visible words. An over-budget document is regenerated.
+- `match_resume: true` — format the document like your own standard resume. With a Word
+  (`.docx`) resume, the new document is written into a copy of that file, so it keeps your
+  fonts, colors, spacing, bullets, headers and page setup. The sections and their order follow
+  your resume whatever its format.
+- `template:` — the app's own `.docx` formatting template, relative to `skills/`
+  (`templates/resume.docx`). It is used when your resume is a PDF, Markdown or text file,
+  which have no formatting that can be copied into a Word document, and when `match_resume`
+  is off.
+- `max_words:` — a hard cap on visible words. An over-budget document is regenerated. A
+  resume matched to your own Word file is held to that file's length instead (two pages at
+  most).
 
 To change a skill without editing the installed copy, put your version at
 `%LOCALAPPDATA%\JobTracker\data\skills\<skill-name>\SKILL.md`. It takes precedence. The
