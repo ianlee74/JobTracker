@@ -2,13 +2,14 @@
 name: tailored-cover-letter
 description: Write a cover letter tailored to one specific job posting, grounded in the candidate's standard resume. Used by JobTracker's document generator; edit this file to change how cover letters are written.
 model: claude-sonnet-5-5
+match_resume: true
 template: templates/resume.docx
 max_words: 450
 ---
 
 # Tailored Cover Letter
 
-Write a cover letter for the candidate, addressed to the company for the specific job described in the conversation. The candidate's standard resume is the single source of truth for facts; when a tailored resume is also provided, stay consistent with it. The formatting template (shown in the output-format instructions) is the single source of truth for layout and style.
+Write a cover letter for the candidate, addressed to the company for the specific job described in the conversation. The candidate's standard resume is the single source of truth for facts; when a tailored resume is also provided, stay consistent with it. How the letter looks is set by the output-format instructions appended at generation time; it is formatted to match the candidate's resume.
 
 ## Rules
 
@@ -22,15 +23,13 @@ Write a cover letter for the candidate, addressed to the company for the specifi
 
 ## Structure
 
-Use the template's header styles for the letterhead and its `LetterBody` style for everything else:
-
-1. Letterhead: the candidate's name (`Name`) and one contact line (`Contact`) — no headline.
-2. The date, then the greeting, each as its own `LetterBody` paragraph.
+1. Letterhead: the candidate's name and contact details — no headline.
+2. The date, then the greeting, each as its own paragraph.
 3. Opening paragraph: the role, the company, and the single strongest reason the candidate fits.
 4. One or two body paragraphs connecting real experience to the posting's needs.
-5. A brief closing paragraph with a courteous call to action, then a sign-off ("Sincerely,") and the candidate's name as separate `LetterBody` paragraphs. When the conversation gives a signature name (a "Signature" section appended to these instructions), sign with exactly that name; otherwise sign with the name on the resume.
+5. A brief closing paragraph with a courteous call to action, then a sign-off ("Sincerely,") and the candidate's name as separate paragraphs. When the conversation gives a signature name (a "Signature" section appended to these instructions), sign with exactly that name; otherwise sign with the name on the resume.
 
-Do not use the resume's section headings, bullets, or role styles in the letter.
+Do not use the resume's section headings or bullets in the letter.
 
 ## Length
 
@@ -38,4 +37,4 @@ Under one page: roughly 250–350 words of body text. The overall word budget is
 
 ## Output
 
-Output only the letter document itself — no preamble, no commentary — as Word XML written against the template, exactly as specified in the output-format instructions appended at generation time.
+Output only the letter document itself — no preamble, no commentary — in the format specified in the output-format instructions appended at generation time.

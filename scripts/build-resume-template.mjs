@@ -1,5 +1,7 @@
-// Builds skills/templates/resume.docx — the app-wide formatting template for
-// generated resumes and cover letters. The package is written from scratch so
+// Builds skills/templates/resume.docx — the app's own formatting template for
+// generated resumes and cover letters, used when a person's standard resume
+// isn't a Word file (a Word resume is its own template; see
+// src/core/docx-template.ts). The package is written from scratch so
 // it carries no personal content or metadata: named paragraph/character
 // styles that define the look (Calibri, navy 1F3864 headings, grey 555555
 // details), one bullet list definition, page setup, and a placeholder

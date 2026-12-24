@@ -251,7 +251,7 @@ export default function SettingsPage({ personId, personName, section: requested,
           </div>
           <span className="settings-hint">
             The source of truth for generated documents — tailored resumes and cover letters never claim anything that isn't in it.
-            With a Word (.docx) resume, generated documents are .docx files that mirror its formatting; other formats produce Markdown.
+            Generated documents keep your resume's sections and order. With a Word (.docx) resume they also keep its look: fonts, colors, spacing and page layout. A PDF or text resume gets JobTracker's standard layout.
             {settings.resume_path && !settings.resume_exists && (
               <span className="settings-warn"> ⚠ The saved path doesn't exist.</span>
             )}
