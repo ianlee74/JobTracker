@@ -11,6 +11,8 @@ import {
 import { GENERATE_HINT, GENERATE_LABEL, GENERATE_PLACEHOLDER, generateWhat } from './GenerateDialog';
 import { fetchApplicationPrompt, fetchJobInterviews } from './api';
 import { desktop } from './desktop';
+import { ApplyTag } from './BulkApply';
+import { applyTag } from './bulk';
 import Icon from './Icon';
 
 
@@ -249,6 +251,7 @@ function Detail({ job, actions }: any) {
   const posting = job.url && jobHref(job.url);
   const prompt = actions.promptIds.has(job.id);
   useEffect(() => { if (prompt) setTab('Overview'); }, [prompt, job.status]);
+  const applyRow = actions.applyRows.get(job.id);
   // New → Interested opens the Documents tab once the change saves, so the
   // candidate can start generating straight away.
   const onStatusUpdate = (id, fields) => {
@@ -284,7 +287,8 @@ function Detail({ job, actions }: any) {
       </div>
     </div>
     {flaggedCompanies.has(job.company) && <p className="ni-notice">Company marked Not Interested</p>}
-    <h2>{posting ? <a href={posting} target="_blank" rel="noopener noreferrer">{job.title}</a> : job.title}</h2>
+    <h2>{posting ? <a href={posting} target="_blank" rel="noopener noreferrer">{job.title}</a> : job.title} <span className="job-number">#{job.id}</span></h2>
+    {applyTag(applyRow) && <p className="apply-line"><ApplyTag row={applyRow} /> {applyTag(applyRow)?.title}</p>}
     <dl className="facts">
       <div><Icon name="Jobs" /><dt>Salary</dt><dd title={job.salary}>{salary}{job.salary_confidence === 'flag' && <small> (estimated)</small>}</dd></div>
       <div><Icon name="layers" /><dt>Level</dt><dd>
@@ -313,7 +317,8 @@ function Detail({ job, actions }: any) {
 }
 
 export default function JobBrowser(props) {
-  const { jobs, sort, onSort, selectedId, detailOpen, onSelect, filters, total, digest, loading } = props;
+  const { jobs, sort, onSort, selectedId, detailOpen, onSelect, filters, total, digest, loading, selectedIds, onToggleSelect, onSelectShown, bulk } = props;
+  const allShown = jobs.length > 0 && jobs.every(job => selectedIds.has(job.id));
   const [table, setTable] = useState(false);
   const current = jobs.find(job => job.id === selectedId) || jobs[0];
   // Read once per render; the 30s auto-refresh re-renders, so a "Just added"
@@ -330,7 +335,10 @@ export default function JobBrowser(props) {
       <button className="add-job-btn" onClick={props.onAdd}><Icon name="plus" />Add job</button>
     </div>
     {filters}
+    {bulk}
     <div className="results-bar">
+      <input type="checkbox" checked={allShown} disabled={!jobs.length} onChange={() => onSelectShown(!allShown)}
+        aria-label="Select all shown jobs" title={allShown ? 'Unselect all shown jobs' : 'Select all shown jobs'} />
       <span>{loading ? 'Loading…' : 'Showing ' + jobs.length + ' of ' + total}</span>
       <button className="icon-btn" title={table ? 'Split view' : 'Table view'} onClick={() => setTable(!table)}>
         <Icon name={table ? 'layers' : 'table'} size={18} />
@@ -353,20 +361,24 @@ export default function JobBrowser(props) {
         {!loading && !total && props.onFinishSetup && <p><button className="clear-btn" onClick={props.onFinishSetup}>Finish setting up</button></p>}
         {jobs.map(job => {
           const salary = formatSalaryRange(job) || job.salary;
-          return <button key={job.id} className="job-item" aria-current={job.id === current.id}
+          return <div key={job.id} className="job-row">
+            <label className="job-check"><input type="checkbox" checked={selectedIds.has(job.id)} onChange={() => onToggleSelect(job.id)}
+              aria-label={`Select ${job.title} at ${job.company}`} /></label>
+            <button className="job-item" aria-current={job.id === current.id}
             title={'#' + job.id + ' · ' + job.title + ' · ' + job.company} onClick={() => onSelect(job.id)}>
             <CompanyMark name={job.company} logo={props.logos.get(job.company)} />
             <span className="job-copy"><strong>{job.title}</strong>
-              <span>{props.favoriteCompanies.has(job.company) && '★ '}{job.company}{salary && ' · ' + salary}</span>
+              <span><span className="job-number">#{job.id}</span> · {props.favoriteCompanies.has(job.company) && '★ '}{job.company}{salary && ' · ' + salary}</span>
             </span>
             <span className="job-side">
               <span className="job-stage"><i style={{ background: STATUS_COLORS[job.status] }} />{job.status === 'new' ? 'New' : job.status}</span>
               {job.date_found && <time className="job-found" dateTime={job.date_found} title={'Found ' + job.date_found}>{formatShortDate(job.date_found)}</time>}
               {isRecentlyAdded(job, now) && <span className="just-added" title={addedTitle(job)}>Just added</span>}
-              {docsReady(job) && READY_BADGE_STATUSES.includes(job.status) && !props.generatingIds.has(job.id) &&
+              <ApplyTag row={props.applyRows.get(job.id)} />
+              {!applyTag(props.applyRows.get(job.id)) && docsReady(job) && READY_BADGE_STATUSES.includes(job.status) && !props.generatingIds.has(job.id) &&
                 <span className="docs-ready" title="Resume and cover letter ready — time to apply">✓ Docs ready</span>}
             </span>
-          </button>;
+          </button></div>;
         })}
       </div>
       {digest}

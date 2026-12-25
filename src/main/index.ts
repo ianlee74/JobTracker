@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { files, homeDir } from "../core/paths.js";
+import { prepareHome } from "../core/private-copy.js";
 import { ORIGIN, SCHEME, handleScheme, registerScheme } from "./protocol.js";
 import { loadWindowState, saveWindowState } from "./window-state.js";
 import { initTheme, windowBackground } from "./theme.js";
@@ -30,7 +31,13 @@ const dev = !app.isPackaged;
 const argv = process.argv.slice(1);
 const mode = argv.includes("--mcp") ? "mcp" : argv.includes("--run-search") ? "search" : "window";
 
-fs.mkdirSync(homeDir(), { recursive: true });
+// The --mcp child reports a private-copy problem to its client itself (mcp-node.ts).
+let homeProblem = "";
+try {
+  prepareHome();
+} catch (err) {
+  homeProblem = err.message;
+}
 // A JOBTRACKER_HOME (tests, side-by-side setups) gets its own Electron profile and instance lock.
 if (process.env.JOBTRACKER_HOME) app.setPath("userData", path.join(homeDir(), "electron"));
 
@@ -40,6 +47,10 @@ if (mode === "mcp") {
   console.info = console.error;
   app.dock?.hide();
   void import("./mcp.js").then((m) => m.runMcp(argv));
+} else if (homeProblem) {
+  console.error(homeProblem);
+  if (mode === "window") dialog.showErrorBox("JobTracker can't open its data", homeProblem);
+  app.exit(1);
 } else {
   runWindow(mode === "search");
 }

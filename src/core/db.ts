@@ -4,7 +4,9 @@ import { mkdirSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { dataDir, files } from './paths.js';
+import { prepareHome } from './private-copy.js';
 
+prepareHome();
 const DATA_DIR = dataDir();
 export const DB_PATH = files.db();
 
@@ -834,6 +836,8 @@ export const SEARCH_TEXT_FIELDS = [
   // The person's standard answers file for job application forms (core/application.ts).
   // Empty = Job_Application_Standard_Answers.md next to their resume.
   add('answers_path', "TEXT NOT NULL DEFAULT ''");
+  // How many queued applications Claude keeps open at once (core/queue.ts).
+  add('apply_max_open', 'INTEGER NOT NULL DEFAULT 3');
 }
 
 // Migration: automated job search runs, one row per run. The running row's heartbeat is
@@ -859,6 +863,18 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_search_runs_person ON search_runs(person_id, started_at);
 `);
 
+// Migration: the application queue, one row per job waiting to be applied to (core/queue.ts).
+db.exec(`
+  CREATE TABLE IF NOT EXISTS application_queue (
+    job_id INTEGER PRIMARY KEY,
+    person_id INTEGER NOT NULL,
+    position INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'queued',
+    note TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+  );
+`);
+
 export function addPerson(name) {
   name = String(name ?? '').trim();
   if (!name) throw new Error('Person name is required');
@@ -868,9 +884,9 @@ export function addPerson(name) {
 }
 
 const PERSON_FIELDS = ['name', 'preferred_name', 'resume_path', 'documents_dir', 'answers_path', 'email', 'search_instructions', ...SEARCH_TEXT_FIELDS, 'search_schedule'];
-// Search settings stored as integers: on/off flags, and limits with a floor of 1.
+// Settings stored as integers: on/off flags, and limits with a floor of 1.
 const PERSON_FLAGS = ['search_enabled', 'search_use_windows_task'];
-const PERSON_LIMITS = { search_max_jobs: [1, 100], search_max_minutes: [1, 240] };
+const PERSON_LIMITS = { search_max_jobs: [1, 100], search_max_minutes: [1, 240], apply_max_open: [1, 10] };
 
 function personValue(k, v) {
   if (PERSON_FLAGS.includes(k)) return v === true || v === 1 || v === '1' || v === 'true' ? 1 : 0;
@@ -1178,6 +1194,7 @@ export function deleteJob({ id, url, personId }: any) {
   db.prepare('DELETE FROM jobs WHERE id = ?').run(job.id);
   // Document rows go with the job; the files themselves are left on disk.
   db.prepare('DELETE FROM job_documents WHERE job_id = ?').run(job.id);
+  db.prepare('DELETE FROM application_queue WHERE job_id = ?').run(job.id);
   // Interviews are unlinked; one that covered no other job goes with it.
   for (const { interview_id } of db.prepare('SELECT interview_id FROM interview_jobs WHERE job_id = ?').all(job.id)) {
     unlinkInterviewJob(interview_id, job.id, { deleteWhenEmpty: true });

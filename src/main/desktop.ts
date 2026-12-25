@@ -20,6 +20,9 @@ export async function desktopCall(cmd: string, args: any, win: BrowserWindow | n
       await shell.openExternal(url.href);
       return null;
     }
+    case "startApplySession":
+      await (await import("./apply-session.js")).startApplySession(Number(args?.personId));
+      return null;
     case "showItemInFolder":
       shell.showItemInFolder(String(args?.path ?? ""));
       return null;

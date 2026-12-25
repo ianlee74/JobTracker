@@ -72,6 +72,12 @@ export const deleteContact = (id) =>
 // The page's data: { job, company, interviews: [{ ..., attendees, questions }], types }.
 export const fetchJobInterviews = (jobId) => request(`/api/jobs/${jobId}/interviews`);
 export const fetchApplicationPrompt = (jobId) => request(`/api/job/application-prompt?job=${jobId}`);
+// The application queue: { queue: [{ job_id, title, company, status, note }], command }.
+export const fetchApplicationQueue = (personId) => request(`/api/application-queue?person=${personId}`);
+export const startApplications = (personId, jobIds) =>
+  request(`/api/application-queue?person=${personId}`, { method: 'POST', body: JSON.stringify({ job_ids: jobIds }) });
+export const clearApplicationQueue = (personId) =>
+  request(`/api/application-queue?person=${personId}`, { method: 'DELETE' });
 export const fetchInterview = (id) => request(`/api/interviews/${id}`);
 export const addInterview = (jobId, fields) =>
   request(`/api/jobs/${jobId}/interviews`, { method: 'POST', body: JSON.stringify(fields) });

@@ -90,6 +90,21 @@ export function jobDocumentPaths(job) {
   return Object.fromEntries(listJobDocuments(job.id).map(d => [d.kind, path.resolve(base, d.path)]));
 }
 
+/** Everything needed to fill in one job's application form, for the MCP tools. */
+export function applicationProfile(job) {
+  const person = getPerson(job.person_id);
+  const answers = readAnswers(person);
+  return {
+    job: { id: job.id, title: job.title, company: job.company, url: job.url, status: job.status },
+    person: { name: person.name, preferred_name: person.preferred_name, email: person.email },
+    answers_path: answers.path,
+    answers_file_created: answers.created,
+    answers: answers.text,
+    documents: jobDocumentPaths(job),
+    standard_resume: person.resume_path || null
+  };
+}
+
 /** The job's web address to apply at, or '' for a local posting. A bare host ("example.com/job") gets https://, as the UI's links do. */
 export function applyUrl(url: string) {
   const u = String(url || '').trim();

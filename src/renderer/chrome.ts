@@ -16,7 +16,7 @@ export function parseRailHidden(value: string | null | undefined): boolean {
   return value === '1' || value === 'true';
 }
 
-export type SettingsSectionId = 'profile' | 'job-search' | 'resume' | 'ai' | 'mcp' | 'skills' | 'data' | 'app';
+export type SettingsSectionId = 'profile' | 'job-search' | 'resume' | 'applying' | 'ai' | 'mcp' | 'skills' | 'data' | 'app';
 
 export interface SettingsSection {
   id: SettingsSectionId;
@@ -29,6 +29,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { id: 'profile', label: 'Profile', group: 'person' },
   { id: 'job-search', label: 'Job search', group: 'person' },
   { id: 'resume', label: 'Resume & documents', group: 'person' },
+  { id: 'applying', label: 'Applying', group: 'person' },
   { id: 'ai', label: 'AI', group: 'app' },
   { id: 'mcp', label: 'MCP connections', group: 'app' },
   { id: 'skills', label: 'Skills', group: 'app' },

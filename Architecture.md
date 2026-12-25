@@ -209,6 +209,27 @@ The design follows from that:
 
 ## Applying
 
+Two ways: one job from its Apply tab, or several through the application queue.
+
+**The queue** ([queue.ts](src/core/queue.ts), table `application_queue`) is filled by the jobs list's
+Start applying and worked through by a Claude Code session that has both Chrome and JobTracker's MCP
+server, with `next_application` and `finish_application`. The app starts that session
+in a terminal window ([apply-session.ts](src/main/apply-session.ts)), on the person's Claude
+subscription with API keys removed, and with its own MCP server passed in. The state is in the
+database, not in the prompt, so a new session can resume. A job left `in_progress`
+comes back with `resumed: true` because it may already have been submitted. A filled-in job
+is `ready` until the person submits it; `next_application` answers `wait: true` once
+`people.apply_max_open` (default 3) are ready. Claude still fills one form at a time, so there is one
+`in_progress` job. A job whose status is changed elsewhere leaves the queue. The person clicks Submit. Neither tool is available to
+automated search runs.
+
+The session must see the real database. The Claude desktop app is a packaged Windows app, so a new
+AppData folder created by anything it starts is private to it. [private-copy.ts](src/core/private-copy.ts)
+stops JobTracker from creating or using such a copy, and the MCP server then serves one tool that
+explains the problem.
+
+**The Apply tab:**
+
 A job's Apply tab copies a prompt for Claude in Chrome and opens the posting in the default
 browser ([application.ts](src/core/application.ts)). The extension's side panel (a Cowork session)
 has the user's plugins and connectors but may not reach the local stdio MCP server, so the prompt

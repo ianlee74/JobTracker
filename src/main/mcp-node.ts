@@ -1,4 +1,6 @@
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { PrivateCopyError } from "../core/private-copy.js";
 import { setSecretResolver } from "../core/secrets.js";
 
 /**
@@ -27,11 +29,23 @@ setSecretResolver((name) => {
   });
 });
 
-const { createMcpServer } = await import("../core/mcp-tools.js");
 const transport = new StdioServerTransport();
 transport.onclose = () => process.exit(0);
 process.stdin.on("end", () => process.exit(0));
 // `--search-run <id>`: serve one automated search run (withheld tools, job cap).
 const at = process.argv.indexOf("--search-run");
 const searchRunId = at > 0 ? Number(process.argv[at + 1]) : undefined;
-await createMcpServer(searchRunId ? { searchRunId } : {}).connect(transport);
+try {
+  const { createMcpServer } = await import("../core/mcp-tools.js");
+  await createMcpServer(searchRunId ? { searchRunId } : {}).connect(transport);
+} catch (err) {
+  if (!(err instanceof PrivateCopyError)) throw err;
+  // Exiting would show the client only "connection closed", so serve the explanation instead.
+  const server = new McpServer({ name: "jobtracker", version: "1.0.0" }, { instructions: err.message });
+  server.registerTool(
+    "jobtracker_unavailable",
+    { title: "Why JobTracker is unavailable", description: `JobTracker's other tools are missing because of a problem the person must fix. Tell them: ${err.message}`, inputSchema: {} },
+    async () => ({ isError: true, content: [{ type: "text" as const, text: err.message }] }),
+  );
+  await server.connect(transport);
+}

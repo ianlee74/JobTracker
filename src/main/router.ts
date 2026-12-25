@@ -15,6 +15,7 @@ import { composeInterestedEmail } from "../core/email.js";
 import { parseSchedule, searchBlocker, SEARCH_TEXT_FIELDS } from "../core/search.js";
 import { researchCompany, researchJob, findNewCompanyLogo } from "../core/research.js";
 import { generateInterviewQuestions } from "../core/interview.js";
+import { clearQueue, enqueueApplications, listQueue, queueCommand } from "../core/queue.js";
 import { aiReady } from "../core/ai.js";
 import { answersPath, applicationPrompt, applyUrl, jobDocumentPaths } from "../core/application.js";
 import { files } from "../core/paths.js";
@@ -105,6 +106,7 @@ export async function settingsPayload(person) {
     answers_path_effective: answersPath(person),
     answers_path_default: answersPath({ ...person, answers_path: "" }),
     answers_exists: existsSync(answersPath(person)),
+    apply_max_open: person.apply_max_open,
     resume_is_snapshot: Boolean(rp) && rp.toLowerCase().startsWith(path.resolve(files.postings()).toLowerCase() + path.sep),
     // The desktop app reads the resume where it is, so nothing is a managed snapshot any more.
     resume_is_managed: false,
@@ -379,6 +381,25 @@ async function route(req: Request): Promise<Response> {
       });
     } catch (err) {
       return json(500, { error: err.message });
+    }
+  }
+
+  // The application queue (core/queue.ts): what the jobs list's "Start applying" fills.
+  if (url.pathname === "/api/application-queue") {
+    try {
+      const person = personFromQuery(url);
+      if (method === "GET") return json(200, { queue: listQueue(person.id), command: queueCommand(person.id) });
+      if (method === "POST") {
+        const { job_ids } = await readBody(req);
+        if (!Array.isArray(job_ids) || !job_ids.every(Number.isInteger)) return json(400, { error: "job_ids must be a list of job ids" });
+        return json(200, { ...enqueueApplications(person.id, job_ids), command: queueCommand(person.id) });
+      }
+      if (method === "DELETE") {
+        clearQueue(person.id);
+        return json(200, { queue: [] });
+      }
+    } catch (err) {
+      return json(400, { error: err.message });
     }
   }
 
