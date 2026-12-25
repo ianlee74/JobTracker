@@ -47,3 +47,19 @@ export function queueSummary(queue: any[]) {
     .map(status => [queue.filter(q => q.status === status).length, QUEUE_LABELS[status].toLowerCase()])
     .filter(([n]) => n).map(([n, label]) => `${n} ${label}`).join(' · ');
 }
+
+/** The assistant's state in a word or two, for its panel's header. */
+export function assistantStatus(state: any): string {
+  if (!state) return 'Not started';
+  if (state.pending.length) return 'Waiting for you';
+  return { starting: 'Starting…', working: 'Working…', idle: 'Ready', stopped: 'Stopped' }[state.status] ?? '';
+}
+
+const answerTo = (i: number, picked: Record<number, string[]>, own: Record<number, string>) =>
+  [...(picked[i] ?? []), (own[i] ?? '').trim()].filter(Boolean).join(', ');
+
+export const questionsAnswered = (questions: any[], picked: any, own: any) => questions.every((_, i) => answerTo(i, picked, own));
+
+/** Claude Code's answer format: the question's text → what was chosen or written. */
+export const questionAnswers = (questions: any[], picked: any, own: any): Record<string, string> =>
+  Object.fromEntries(questions.map((q, i) => [q.question, answerTo(i, picked, own)]));

@@ -1,6 +1,6 @@
 import { db, getJob, getPerson, updateJob } from './db.js';
 import { applyUrl, applicationProfile } from './application.js';
-import { loadSkill } from './generate.js';
+import { existingResumeText, loadSkill } from './generate.js';
 
 // The application queue: the jobs a person chose to apply to in one go. The app fills it (the
 // jobs list's "Start applying"); a Claude session that has both JobTracker's MCP tools and Chrome
@@ -110,7 +110,9 @@ export async function nextApplication(personId: number, jobId?: number) {
   if (!row && !ready.length) return { done: true, counts: counts(personId), queue };
   const skill = await loadSkill('job-application-filler');
   if (!row || full) return { done: false, wait: true, ready, max_open, instructions: skill.instructions, counts: counts(personId) };
-  const profile = applicationProfile(getJob({ id: row.job_id }));
+  const job = getJob({ id: row.job_id });
+  // The assistant has no other way to read a Word file.
+  const profile = { ...applicationProfile(job), resume_text: await existingResumeText(getPerson(personId), job) };
   setStatus(row.job_id, 'in_progress');
   return {
     done: false, resumed: ['in_progress', 'ready'].includes(row.status), ...profile,

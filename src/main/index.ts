@@ -334,8 +334,11 @@ function runWindow(headless: boolean) {
     const { startUpdater } = await import("./updater.js");
     const appEvents = await import("./app-events.js");
     const data = await import("./data.js");
+    const assistant = await import("./assistant.js");
+    app.on("browser-window-focus", () => assistant.windowFocused());
+    app.on("will-quit", () => assistant.closeAllAssistants());
     startUpdater({
-      busy: () => schedule.activeRuns().length > 0,
+      busy: () => schedule.activeRuns().length > 0 || assistant.assistantBusy(),
       broadcast: (st) => appEvents.context()?.broadcast("update.state", st),
       backup: () => {
         try {
@@ -366,9 +369,9 @@ function runWindow(headless: boolean) {
   app.on("window-all-closed", () => {
     void import("./app-events.js").then((m) => {
       if (quitting) return app.quit();
-      void import("./search-schedule.js").then((s) => {
-        // Stay in the tray (setting), and always while a search is running.
-        if (!m.keepsRunning() && !s.activeRuns().length) app.quit();
+      void Promise.all([import("./search-schedule.js"), import("./assistant.js")]).then(([s, a]) => {
+        // Stay in the tray (setting), and always while a search or the assistant is working.
+        if (!m.keepsRunning() && !s.activeRuns().length && !a.assistantBusy()) app.quit();
       });
     });
   });

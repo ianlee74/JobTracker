@@ -497,7 +497,7 @@ export async function deleteJobDocumentFiles(job, kind) {
 // Plain text of the job's existing tailored resume, for cover-letter
 // consistency when only the letter is being regenerated. Returns null when it
 // can't be extracted (missing file, or a format like a hand-uploaded PDF).
-async function existingResumeText(person, job) {
+export async function existingResumeText(person, job) {
   const doc = getJobDocument(job.id, 'resume');
   if (!doc) return null;
   const file = path.resolve(documentsDir(person), doc.path);

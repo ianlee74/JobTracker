@@ -257,7 +257,7 @@ each one fits:
 2. **Generate docs**, which writes the missing resumes and cover letters one job at a time. It
    shows its progress, can be stopped, and carries on past a job that fails.
 3. **Start applying**, for jobs with both documents and a web address. It puts them in the
-   **application queue** and opens Claude Code in its own window to work through them.
+   **application queue** and opens the **assistant**, a panel on the right, to work through them.
 
 Claude runs on your Claude subscription, never an API key, as JobTracker's searches do. It needs
 Claude Code signed in to your Claude account and the Claude in Chrome extension; JobTracker's own
@@ -270,9 +270,23 @@ open at once**. It never limits applications you fill in yourself. When you subm
 carries on with the rest. A job whose posting has closed is set to No Longer Available.
 
 The queue shows above the jobs list and updates as Claude works. Each job Claude has started is also
-tagged in the list and its details: **Applying…**, **Ready to submit** or **Applying: needs you**. It is saved, so if Claude's
-window is closed, **Start Claude** carries on. **Copy prompt** is for a Claude Code session you
-started yourself.
+tagged in the list and its details: **Applying…**, **Ready to submit** or **Applying: needs you**. It is saved, so
+**Start assistant** carries on after JobTracker was closed. **Copy prompt** is for a Claude Code
+session you started yourself.
+
+The **assistant** (the speech bubble in the title bar) is where Claude reports and asks:
+
+- Answer its questions by picking a choice or writing your own, or send it a message at any time.
+  **Stop** interrupts what it is doing; **End** closes the conversation. Hiding the panel does neither.
+- Jobs that wait for you are listed with **I submitted it**, which marks the job Applied, and
+  **Carry on with it**, which has Claude take the job up again. After you submit, Claude also looks
+  for the site's confirmation itself: when you come back to JobTracker, and a few times over the
+  next 40 minutes.
+- It asks before using a website that isn't a queued job's, attaching a file from outside your
+  documents folder (other than your resume), saving to your standard answers, or pressing a button
+  it recognizes as Submit. It never types passwords. It can't recognize every site's final
+  button, so its instructions also tell it never to submit.
+- The conversation isn't saved. Quitting JobTracker ends it; the queue and the tabs in Chrome stay.
 
 ## Interviews & contacts
 

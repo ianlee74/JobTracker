@@ -20,9 +20,22 @@ export async function desktopCall(cmd: string, args: any, win: BrowserWindow | n
       await shell.openExternal(url.href);
       return null;
     }
-    case "startApplySession":
-      await (await import("./apply-session.js")).startApplySession(Number(args?.personId));
-      return null;
+    case "assistant": {
+      // The assistant that fills in applications (assistant.ts).
+      const a = await import("./assistant.js");
+      const personId = Number(args?.personId);
+      switch (args?.op) {
+        case "state": return a.assistantState(personId);
+        case "start": return a.startAssistant(personId, String(args?.text ?? ""));
+        case "reply": a.assistantReply(personId, String(args?.text ?? "")); break;
+        case "answer": a.assistantAnswer(personId, String(args?.id ?? ""), { answers: args?.answers, allow: args?.allow }); break;
+        case "submitted": a.assistantSubmitted(personId, Number(args?.jobId)); break;
+        case "stop": a.assistantInterrupt(personId); break;
+        case "close": a.closeAssistant(personId); break;
+        default: throw new Error(`Unknown assistant call "${args?.op}"`);
+      }
+      return a.assistantState(personId);
+    }
     case "showItemInFolder":
       shell.showItemInFolder(String(args?.path ?? ""));
       return null;

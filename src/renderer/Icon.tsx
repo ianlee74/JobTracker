@@ -23,6 +23,8 @@ const paths = {
   note: 'M4 3h16v18H4zM8 8h8M8 12h8M8 16h4',
   link: 'M5 19 19 5M6 5h13v13',
   table: 'M2 4h20v16H2zM2 9h20M2 14h20M9 9v11',
+  assistant: 'M4 4h16v12H11l-5 5v-5H4zM8 9h8M8 12h5',
+  close: 'M5 5l14 14M19 5 5 19',
   back: 'M20 12H4m7-7-7 7 7 7',
   menu: 'M3 5h18M3 12h18M3 19h18',
   plus: 'M4 12h16M12 4v16',

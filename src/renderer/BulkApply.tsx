@@ -56,7 +56,7 @@ export function BulkGeneration({ generation, onStop, onDismiss }: any) {
 }
 
 // The application queue Claude works through. Its rows change as Claude records results.
-export function ApplicationQueue({ queue, command, session, onStart, onClear, onSelect }: any) {
+export function ApplicationQueue({ queue, command, running, onStart, onOpenAssistant, onClear, onSelect }: any) {
   const [copied, setCopied] = useState('');
   const left = queue.some(q => ['queued', 'in_progress', 'ready', 'needs_you'].includes(q.status));
   const copy = () => copyText(command).then(() => setCopied('Copied'), () => setCopied("Couldn't copy"));
@@ -68,11 +68,12 @@ export function ApplicationQueue({ queue, command, session, onStart, onClear, on
       }}>Clear</button>
     </div>
     {left && <>
-      <p className="settings-hint">{session === 'started' && <b>Claude opened in its own window. </b>}Claude fills in each application in Chrome
-        and leaves it open for you to review and submit. It runs on your Claude subscription and needs the Claude in Chrome extension.
-        If its window was closed, start it again: it carries on where it stopped.</p>
+      <p className="settings-hint">Claude fills in each application in Chrome and leaves it open for you to review and submit.
+        It runs on your Claude subscription and needs the Claude in Chrome extension.</p>
       <div className="bulk-actions">
-        <button type="button" className="primary-btn" disabled={session === 'starting'} onClick={onStart}>{session === 'starting' ? 'Starting…' : 'Start Claude'}</button>
+        {running
+          ? <button type="button" className="clear-btn" onClick={onOpenAssistant}>Show assistant</button>
+          : <button type="button" className="primary-btn" onClick={onStart}>Start assistant</button>}
         <button type="button" className="link-btn" title="To paste into a Claude Code session you started yourself" onClick={copy}>{copied || 'Copy prompt'}</button>
       </div>
     </>}

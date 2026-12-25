@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom';
 import { RAIL_HIDDEN_KEY, RAIL_MODE_KEY, parseRailHidden, parseRailMode, resolveSettingsSection, type RailMode } from './chrome';
 import { TITLEBAR_SLOT_END, TITLEBAR_SLOT_START } from './TitleBar';
 import { clearApplicationQueue, fetchApplicationQueue, startApplications, fetchJobs, fetchStats, fetchCompanies, fetchMissingSkills, fetchPeople, fetchAiStatus, fetchSetup, fetchContacts, fetchJob, addPerson, addJob, updateJob, deleteJob, addCompany, updateCompany, addContact, updateContact, deleteContact, generateDocuments, uploadJobDocument, deleteJobDocuments } from './api';
-import { apiUrl, desktop, onDbChanged } from './desktop';
+import Assistant from './Assistant';
+import { apiUrl, callError, desktop, onDbChanged } from './desktop';
 import SearchesPage from './SearchesPage';
 import { STATUSES, HIDDEN_STATUSES, STATUS_COLORS, LEVELS, REJECTION_REASONS, CUSTOM_REASONS_LIST_ID, parseSkills, parseNames } from './constants';
 import JobBrowser from './JobBrowser';
@@ -249,6 +250,13 @@ export default function App() {
   // The rail drawer on narrow windows (≤1130px), opened by ☰ in the title bar.
   const [menuOpen, setMenuOpen] = useState(false);
   // Wider than 1130px: the rail sits in the grid and can be collapsed to icons or hidden.
+  const [roomy, setRoomy] = useState(() => window.matchMedia('(min-width: 1600px)').matches);
+  useEffect(() => {
+    const query = window.matchMedia('(min-width: 1600px)');
+    const onChange = () => setRoomy(query.matches);
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, []);
   const [wide, setWide] = useState(() => window.matchMedia('(min-width: 1131px)').matches);
   const [railMode, setRailMode] = useState<RailMode>(() => {
     try { return parseRailMode(localStorage.getItem(RAIL_MODE_KEY)); } catch { return 'full'; }
@@ -323,8 +331,18 @@ export default function App() {
   const [bulkGeneration, setBulkGeneration] = useState<any>(null);
   const stopGeneration = useRef(false);
   const [applyQueue, setApplyQueue] = useState<any>({ queue: [], command: '' });
-  // The Claude session for the queue: '' | 'starting' | 'started'.
-  const [applySession, setApplySession] = useState('');
+  // The assistant that works through the queue (main/assistant.ts), and whether its panel is open.
+  const [assistant, setAssistant] = useState<any>(null);
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const assistantRunning = Boolean(assistant && assistant.status !== 'stopped');
+  useEffect(() => {
+    setAssistant(null);
+    if (!desktop || personId == null) return;
+    let stale = false;
+    const off = desktop.on('assistant.state', (m: any) => { if (m.personId === personId) { stale = true; setAssistant(m.state); } });
+    desktop.call('assistant', { op: 'state', personId }).then(s => { if (!stale) setAssistant(s); }).catch(() => {});
+    return off;
+  }, [personId]);
   // Jobs whose status was just changed here and whose follow-up prompt is
   // still open: "Not Moving Forward" until a rejection reason has been chosen
   // (and the custom text entered when "Other" is picked); "Applied" until the
@@ -483,7 +501,6 @@ export default function App() {
         setSelectedId(null);
         setDetailOpen(false);
         setCheckedIds(new Set());
-        setApplySession('');
         setPersonId(Number(value));
       });
     }
@@ -664,29 +681,26 @@ export default function App() {
     setBulkGeneration({ running: false, done, total: pending.length, failures });
   };
 
-  const startApplySession = async () => {
+  // What the panel and the queue ask of the assistant; each call answers with its new state.
+  const assistantCall = async (op: string, args: any = {}) => {
     setError(null);
-    setApplySession('starting');
     try {
-      if (!desktop) throw new Error('Claude can only be started from the JobTracker app');
-      await desktop.call('startApplySession', { personId });
-      setApplySession('started');
+      if (!desktop) throw new Error('The assistant only runs in the JobTracker app');
+      setAssistant(await desktop.call('assistant', { op, personId, ...args }));
     } catch (err) {
-      setApplySession('');
-      setError(err.message.replace(/^Error invoking remote method '[^']*': (Error: )?/, ''));
+      setError(callError(err));
     }
   };
+  const startAssistant = (text = '') => { setAssistantOpen(true); return assistantCall('start', { text }); };
 
   const handleStartApplying = async (targets) => {
     setError(null);
-    // A session may still be working through these; it picks up jobs added to the queue.
-    const underWay = applyQueue.queue.some(q => ['queued', 'in_progress', 'ready'].includes(q.status));
     try {
       const started = await startApplications(personId, targets.map(job => job.id));
       setApplyQueue(started);
       setCheckedIds(new Set());
       if (started.rejected.length) setError(`Not queued: ${started.rejected.map(r => `#${r.job_id} (${r.reason})`).join(', ')}`);
-      if (started.queue.length && !underWay) await startApplySession();
+      if (started.queue.length) await startAssistant();
     } catch (err) {
       setError(err.message);
     }
@@ -696,7 +710,6 @@ export default function App() {
     try {
       await clearApplicationQueue(personId);
       setApplyQueue(prev => ({ ...prev, queue: [] }));
-      setApplySession('');
     } catch (err) {
       setError(err.message);
     }
@@ -945,7 +958,9 @@ export default function App() {
   const allCount = STATUSES.reduce((count, stage) => count + (HIDDEN_STATUSES.includes(stage) ? 0 : tileCounts[stage]), 0);
   // Icons only (wide windows): each label shows as the button's tooltip, with
   // its count; the accessible name keeps both.
-  const iconsOnly = wide && railMode === 'icons';
+  // Beside the assistant's panel the rail always shrinks, unless the window has room for everything.
+  const squeezed = wide && !roomy && assistantOpen;
+  const iconsOnly = wide && (railMode === 'icons' || squeezed);
   const railTip = (label, count?) => (iconsOnly ? (count == null ? label : `${label} (${count})`) : undefined);
 
   const stageButton = stage => {
@@ -980,7 +995,7 @@ export default function App() {
         title={navShown ? 'Hide navigation' : 'Show navigation'} aria-expanded={navShown} onClick={toggleNav}>
         <Icon name="menu" size={16} />
       </button>
-      {wide && !railHidden && (
+      {wide && !railHidden && !squeezed && (
         <button type="button" className="tb-icon" aria-pressed={railMode === 'icons'}
           aria-label={railMode === 'icons' ? 'Expand navigation' : 'Collapse navigation'}
           title={railMode === 'icons' ? 'Expand navigation' : 'Collapse navigation'}
@@ -1008,6 +1023,12 @@ export default function App() {
           </select>
         </div>
       )}
+      {desktop && (
+        <button type="button" className="tb-icon tb-assistant" aria-label={assistant?.pending?.length ? 'Assistant: waiting for you' : 'Assistant'}
+          title={assistant?.pending?.length ? 'The assistant is waiting for you' : 'Assistant'} aria-pressed={assistantOpen} onClick={() => setAssistantOpen(open => !open)}>
+          <Icon name="assistant" size={16} />{assistant?.pending?.length > 0 && <i className="tb-dot" />}
+        </button>
+      )}
       {isAdmin && (
         <button type="button" className="tb-icon" aria-label="Settings" title="Settings" aria-pressed={settingsOpen}
           onClick={() => navigate('settings')}>
@@ -1029,7 +1050,9 @@ export default function App() {
     );
   }
 
+  const showAssistant = assistantOpen && !isChildWindow;
   const shellClass = ['app', 'shell',
+    showAssistant && 'with-assistant',
     settingsOpen && 'settings-mode',
     !settingsOpen && wide && railHidden && 'rail-hidden',
     !settingsOpen && iconsOnly && !railHidden && 'rail-icons'].filter(Boolean).join(' ');
@@ -1216,8 +1239,9 @@ export default function App() {
             {applyQueue.queue.length > 0 && <ApplicationQueue
               queue={applyQueue.queue}
               command={applyQueue.command}
-              session={applySession}
-              onStart={startApplySession}
+              running={assistantRunning}
+              onStart={() => startAssistant()}
+              onOpenAssistant={() => setAssistantOpen(true)}
               onClear={handleClearQueue}
               onSelect={id => confirmLeaveApplied(() => { setSelectedId(id); setDetailOpen(true); }, id)}
             />}
@@ -1317,6 +1341,16 @@ export default function App() {
 
       </main>
       )}
+
+      {showAssistant && <Assistant
+        key={personId}
+        state={assistant}
+        queue={applyQueue.queue}
+        onCall={assistantCall}
+        onStart={startAssistant}
+        onHide={() => setAssistantOpen(false)}
+        onSelect={id => { if (confirmLeaveSettings()) confirmLeaveApplied(() => { showView('jobs'); setSelectedId(id); setDetailOpen(true); }, id); }}
+      />}
 
       {generateFor && (
         <GenerateDialog
