@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { QUEUE_LABELS, applyBlockers, applyTag, bulkTargets, queueSummary } from './bulk';
+import { QUEUE_LABELS, applyBlockers, applyTag, bulkTargets, queueSummary, resumeLabel, unfinished } from './bulk';
 import { desktop } from './desktop';
 
 export async function copyText(text: string) {
@@ -56,24 +56,22 @@ export function BulkGeneration({ generation, onStop, onDismiss }: any) {
 }
 
 // The application queue Claude works through. Its rows change as Claude records results.
-export function ApplicationQueue({ queue, command, running, onStart, onOpenAssistant, onClear, onSelect }: any) {
+export function ApplicationQueue({ queue, command, canResume, onResume, onClear, onSelect }: any) {
   const [copied, setCopied] = useState('');
-  const left = queue.some(q => ['queued', 'in_progress', 'ready', 'needs_you'].includes(q.status));
+  const left = unfinished(queue);
   const copy = () => copyText(command).then(() => setCopied('Copied'), () => setCopied("Couldn't copy"));
   return <div className="bulk-panel">
     <div className="bulk-panel-head">
       <span><b>Applications</b> · {queueSummary(queue)}</span>
       <button type="button" className="link-btn" onClick={() => {
-        if (!left || window.confirm('Clear the application queue? The jobs keep their statuses and documents.')) onClear();
+        if (!left.length || window.confirm('Clear the application queue? The jobs keep their statuses and documents.')) onClear();
       }}>Clear</button>
     </div>
-    {left && <>
+    {left.length > 0 && <>
       <p className="settings-hint">Claude fills in each application in Chrome and leaves it open for you to review and submit.
         It runs on your Claude subscription and needs the Claude in Chrome extension.</p>
       <div className="bulk-actions">
-        {running
-          ? <button type="button" className="clear-btn" onClick={onOpenAssistant}>Show assistant</button>
-          : <button type="button" className="primary-btn" onClick={onStart}>Start assistant</button>}
+        {canResume && <button type="button" className="clear-btn" title={'Carry on with ' + left.map(q => '#' + q.job_id).join(', ')} onClick={onResume}>{resumeLabel(left)}</button>}
         <button type="button" className="link-btn" title="To paste into a Claude Code session you started yourself" onClick={copy}>{copied || 'Copy prompt'}</button>
       </div>
     </>}

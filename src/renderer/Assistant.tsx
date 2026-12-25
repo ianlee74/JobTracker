@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { assistantStatus, questionAnswers, questionsAnswered } from './bulk';
+import { assistantStatus, questionAnswers, questionsAnswered, resumeLabel, unfinished } from './bulk';
 import Icon from './Icon';
 import { renderMarkdown } from './markdown';
 
@@ -25,7 +25,7 @@ export default function Assistant({ state, queue, onCall, onStart, onHide, onSel
     if (running) onCall('reply', { text: message });
     else onStart(message);
   };
-  const left = queue.some(q => ['queued', 'in_progress', 'ready', 'needs_you'].includes(q.status));
+  const left = unfinished(queue);
 
   return <aside className="assistant" aria-label="Assistant">
     <header>
@@ -41,9 +41,8 @@ export default function Assistant({ state, queue, onCall, onStart, onHide, onSel
       const el = e.currentTarget;
       atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
     }}>
-      {!state?.items?.length && <p className="settings-hint">{left
-        ? 'Start the assistant to have Claude fill in your queued applications in Chrome. It asks its questions here, and you review and submit each form.'
-        : 'Tick jobs that have documents in the jobs list and choose Start applying. Claude fills them in, in Chrome, and asks its questions here.'}</p>}
+      {!state?.items?.length && <p className="settings-hint">{'Tick jobs that have documents in the jobs list and choose Start applying. Claude fills them in, in Chrome, and asks its questions here.'}
+        {left.length > 0 && ' ' + left.map(q => '#' + q.job_id).join(', ') + (left.length === 1 ? ' is' : ' are') + ' left from before.'}</p>}
       {state?.items?.map(item => <Message key={item.id} item={item} />)}
     </div>
 
@@ -56,7 +55,7 @@ export default function Assistant({ state, queue, onCall, onStart, onHide, onSel
     </div>}
 
     <form onSubmit={e => { e.preventDefault(); send(); }}>
-      {!running && left && <button type="button" className="primary-btn" onClick={() => onStart()}>Start assistant</button>}
+      {!running && left.length > 0 && <button type="button" className="clear-btn" onClick={() => onStart()}>{resumeLabel(left)}</button>}
       <textarea rows={2} value={text} aria-label="Message to the assistant" placeholder={pending.length ? 'Or answer in your own words' : 'Message Claude'}
         onChange={e => setText(e.target.value)}
         onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />

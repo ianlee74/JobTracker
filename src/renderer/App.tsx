@@ -691,7 +691,7 @@ export default function App() {
       setError(callError(err));
     }
   };
-  const startAssistant = (text = '') => { setAssistantOpen(true); return assistantCall('start', { text }); };
+  const startAssistant = (text = '', jobIds: number[] = []) => { setAssistantOpen(true); return assistantCall('start', { text, jobIds }); };
 
   const handleStartApplying = async (targets) => {
     setError(null);
@@ -700,7 +700,9 @@ export default function App() {
       setApplyQueue(started);
       setCheckedIds(new Set());
       if (started.rejected.length) setError(`Not queued: ${started.rejected.map(r => `#${r.job_id} (${r.reason})`).join(', ')}`);
-      if (started.queue.length) await startAssistant();
+      const refused = new Set(started.rejected.map(r => r.job_id));
+      const picked = targets.map(job => job.id).filter(id => !refused.has(id));
+      if (picked.length) await startAssistant('', picked);
     } catch (err) {
       setError(err.message);
     }
@@ -1239,9 +1241,8 @@ export default function App() {
             {applyQueue.queue.length > 0 && <ApplicationQueue
               queue={applyQueue.queue}
               command={applyQueue.command}
-              running={assistantRunning}
-              onStart={() => startAssistant()}
-              onOpenAssistant={() => setAssistantOpen(true)}
+              canResume={!assistantRunning && !checkedJobs.length}
+              onResume={() => startAssistant()}
               onClear={handleClearQueue}
               onSelect={id => confirmLeaveApplied(() => { setSelectedId(id); setDetailOpen(true); }, id)}
             />}

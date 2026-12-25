@@ -132,6 +132,18 @@ test("starting again clears finished jobs, keeps waiting ones and refuses what c
   expect(q.queueCommand(ann.id)).toContain('person "Ann Example"');
 });
 
+test("jobs picked now go ahead of ones left waiting, and take one that needed the person with them", () => {
+  const [a, b, c, d] = [addJob(), addJob(), addJob(), addJob()];
+  q.clearQueue(ann.id);
+  q.enqueueApplications(ann.id, [a, b]);
+  q.finishApplication(a, "needs_you", { note: "Sign in" });
+  const order = (ids: number[]) => q.enqueueApplications(ann.id, ids).queue.map((r: any) => r.job_id);
+  expect(order([c, d])).toEqual([c, d, a, b]);
+  expect(order([b, a])).toEqual([b, a, c, d]);
+  expect(q.listQueue(ann.id).every((r: any) => r.status === "queued")).toBe(true);
+  q.clearQueue(ann.id);
+});
+
 test("only jobs Claude has started and not finished are tagged", () => {
   const label = (status: string) => applyTag({ status, note: "" })?.label ?? null;
   expect(["queued", "in_progress", "ready", "needs_you", "applied", "skipped"].map(label))

@@ -416,7 +416,7 @@ server.registerTool('get_application_profile', {
 }, async ({ job_id }) => {
   const job = getJob({ id: job_id });
   if (!job) throw new Error('Job not found');
-  return ok(applicationProfile(job));
+  return ok(await applicationProfile(job));
 });
 
 server.registerTool('next_application', {

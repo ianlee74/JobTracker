@@ -26,6 +26,8 @@ Fill the job application open in the browser from the person's standard applicat
 - Never infer salary answers, legal attestations (debarment, background check, certifications, signatures) or disability status. If the standard answers don't settle them, ask.
 - Any other new question: leave the field blank and note the question's exact wording. Never make up an answer, even for a required field.
 - Resume details (dates, employers, job titles, skills, education) come from the resume listed for this job. If you can't read it, ask the person for it.
+- Fill in optional fields too, whenever the answers, the resume or the cover letter settle them. That includes work experience and education entries (one per entry in the resume), a headline and a summary, in the resume's own words. Leave an optional field blank only when nothing settles it, and say so in the report.
+- When the form has a text box for the cover letter, put the whole letter in it, unchanged (`cover_letter_text` from JobTracker's tools). If the form takes a file as well, attach the file too. If the letter is longer than the box allows, leave the box blank and say so; don't shorten it yourself.
 - Attach the listed resume and cover letter where the form asks for them. If you can't upload local files, say which field needs which file and let the person attach it.
 
 ## After each page

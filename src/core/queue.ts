@@ -1,6 +1,6 @@
 import { db, getJob, getPerson, updateJob } from './db.js';
 import { applyUrl, applicationProfile } from './application.js';
-import { existingResumeText, loadSkill } from './generate.js';
+import { loadSkill } from './generate.js';
 
 // The application queue: the jobs a person chose to apply to in one go. The app fills it (the
 // jobs list's "Start applying"); a Claude session that has both JobTracker's MCP tools and Chrome
@@ -55,8 +55,9 @@ function counts(personId: number) {
 }
 
 /**
- * Adds jobs to a person's queue. The last run's finished rows are cleared first. A job already
- * waiting or in progress keeps its place; one that needed the person is tried again. Jobs that
+ * Adds jobs to a person's queue, ahead of any still waiting from before: these are the ones the
+ * person just picked. The last run's finished rows are cleared first. A job in progress or ready
+ * is left alone; one that needed the person is tried again. Jobs that
  * can't be applied to are returned with the reason.
  */
 export function enqueueApplications(personId: number, jobIds: number[]) {
@@ -65,18 +66,19 @@ export function enqueueApplications(personId: number, jobIds: number[]) {
   db.exec('BEGIN');
   try {
     db.prepare("DELETE FROM application_queue WHERE person_id = ? AND status IN ('applied', 'skipped')").run(personId);
-    for (const id of new Set(jobIds)) {
+    const ids = [...new Set(jobIds)];
+    const { first } = db.prepare('SELECT COALESCE(MIN(position), 1) AS first FROM application_queue WHERE person_id = ?').get(personId);
+    for (const [i, id] of ids.entries()) {
       const job = getJob({ id });
       const reason = !job || job.person_id !== personId ? 'No such job for this person'
         : !OPEN_STATUSES.includes(job.status) ? `The job is marked ${job.status}`
         : !applyUrl(job.url) ? 'The job has no web address to apply at' : '';
       if (reason) { rejected.push({ job_id: id, reason }); continue; }
-      const { next } = db.prepare('SELECT COALESCE(MAX(position), 0) + 1 AS next FROM application_queue').get();
       db.prepare(`
         INSERT INTO application_queue (job_id, person_id, position, updated_at) VALUES (?, ?, ?, ?)
-        ON CONFLICT(job_id) DO UPDATE SET status = 'queued', note = '', updated_at = excluded.updated_at
-        WHERE application_queue.status = 'needs_you'
-      `).run(id, personId, next, now());
+        ON CONFLICT(job_id) DO UPDATE SET status = 'queued', note = '', position = excluded.position, updated_at = excluded.updated_at
+        WHERE application_queue.status IN ('needs_you', 'queued')
+      `).run(id, personId, first - ids.length + i, now());
     }
     db.exec('COMMIT');
   } catch (err) {
@@ -111,8 +113,7 @@ export async function nextApplication(personId: number, jobId?: number) {
   const skill = await loadSkill('job-application-filler');
   if (!row || full) return { done: false, wait: true, ready, max_open, instructions: skill.instructions, counts: counts(personId) };
   const job = getJob({ id: row.job_id });
-  // The assistant has no other way to read a Word file.
-  const profile = { ...applicationProfile(job), resume_text: await existingResumeText(getPerson(personId), job) };
+  const profile = await applicationProfile(job);
   setStatus(row.job_id, 'in_progress');
   return {
     done: false, resumed: ['in_progress', 'ready'].includes(row.status), ...profile,

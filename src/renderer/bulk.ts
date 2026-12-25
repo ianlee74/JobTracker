@@ -48,6 +48,12 @@ export function queueSummary(queue: any[]) {
     .filter(([n]) => n).map(([n, label]) => `${n} ${label}`).join(' · ');
 }
 
+/** The queue's jobs that aren't finished, including those waiting for the person. */
+export const unfinished = (queue: any[]) => queue.filter(q => ['queued', 'in_progress', 'ready', 'needs_you'].includes(q.status));
+
+/** Says that it carries on with jobs from before, not with the ones ticked in the list. */
+export const resumeLabel = (left: any[]) => `Resume ${left.length} unfinished`;
+
 /** The assistant's state in a word or two, for its panel's header. */
 export function assistantStatus(state: any): string {
   if (!state) return 'Not started';

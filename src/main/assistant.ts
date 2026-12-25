@@ -88,14 +88,24 @@ export function assistantBusy(): boolean {
   return [...running.values()].some((r) => ["starting", "working"].includes(r.session.state.status));
 }
 
-/** Starts working through the queue, or tells a running session that there is more in it. */
-export async function startAssistant(personId: number, message = ""): Promise<AssistantState> {
-  const extra = message ? `\n\n${message}` : "";
+/** What the person asked for by picking jobs, or by resuming what an earlier session left. */
+export function startRequest(jobIds: number[], queue: { job_id: number; status: string }[]): { text: string; shown: string } {
+  const list = (ids: number[]) => ids.map((id) => `#${id}`).join(", ");
+  if (jobIds.length) return { text: `I just picked these jobs to apply to: ${list(jobIds)}. They are next in the queue. Take them with next_application first, before anything left from earlier.`, shown: `Apply to ${list(jobIds)}` };
+  const left = queue.filter((q) => ["queued", "in_progress", "ready", "needs_you"].includes(q.status)).map((q) => q.job_id);
+  return { text: "Carry on with my application queue with next_application.", shown: left.length ? `Resume ${list(left)}` : "Work through my application queue" };
+}
+
+/**
+ * Starts working through the queue, or tells a running session what was added. jobIds are the jobs
+ * just picked; message is something the person wrote instead.
+ */
+export async function startAssistant(personId: number, message = "", jobIds: number[] = []): Promise<AssistantState> {
+  const request = message ? { text: message, shown: message } : startRequest(jobIds, listQueue(personId));
   const r = live(personId);
   if (r) {
     allowQueueSites(personId, r.sites);
-    // One that is working finds new jobs by itself.
-    if (r.session.state.status === "idle" || message) tell(r, message || "I added jobs to my application queue. Carry on with next_application.", message ? {} : { shown: "Carry on with my queue" });
+    if (r.session.state.status === "idle" || message || jobIds.length) tell(r, request.text, { shown: request.shown });
     return r.session.state;
   }
   const person = getPerson(personId);
@@ -108,7 +118,7 @@ export async function startAssistant(personId: number, message = ""): Promise<As
     next.session.ended(String((err as Error)?.message ?? err));
     return next.session.state;
   }
-  if (next.session.state.status !== "stopped") tell(next, queueCommand(personId) + extra, { shown: message || "Work through my application queue" });
+  if (next.session.state.status !== "stopped") tell(next, `${queueCommand(personId)}\n\n${request.text}`, { shown: request.shown });
   return next.session.state;
 }
 

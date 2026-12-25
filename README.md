@@ -271,7 +271,8 @@ carries on with the rest. A job whose posting has closed is set to No Longer Ava
 
 The queue shows above the jobs list and updates as Claude works. Each job Claude has started is also
 tagged in the list and its details: **Applying…**, **Ready to submit** or **Applying: needs you**. It is saved, so
-**Start assistant** carries on after JobTracker was closed. **Copy prompt** is for a Claude Code
+**Resume … unfinished** carries on with it after JobTracker was closed. Jobs you tick and start
+applying to always go ahead of ones left from before. **Copy prompt** is for a Claude Code
 session you started yourself.
 
 The **assistant** (the speech bubble in the title bar) is where Claude reports and asks:
