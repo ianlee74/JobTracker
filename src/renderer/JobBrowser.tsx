@@ -287,7 +287,8 @@ function Detail({ job, actions }: any) {
       </div>
     </div>
     {flaggedCompanies.has(job.company) && <p className="ni-notice">Company marked Not Interested</p>}
-    <h2>{posting ? <a href={posting} target="_blank" rel="noopener noreferrer">{job.title}</a> : job.title} <span className="job-number">#{job.id}</span></h2>
+    <h2>{posting ? <a href={posting} target="_blank" rel="noopener noreferrer">{job.title}</a> : job.title}</h2>
+    <p className="detail-number" title="Job number, for referring to this job when talking to Claude">#{job.id}</p>
     {applyTag(applyRow) && <p className="apply-line"><ApplyTag row={applyRow} /> {applyTag(applyRow)?.title}</p>}
     <dl className="facts">
       <div><Icon name="Jobs" /><dt>Salary</dt><dd title={job.salary}>{salary}{job.salary_confidence === 'flag' && <small> (estimated)</small>}</dd></div>
@@ -368,7 +369,7 @@ export default function JobBrowser(props) {
             title={'#' + job.id + ' · ' + job.title + ' · ' + job.company} onClick={() => onSelect(job.id)}>
             <CompanyMark name={job.company} logo={props.logos.get(job.company)} />
             <span className="job-copy"><strong>{job.title}</strong>
-              <span><span className="job-number">#{job.id}</span> · {props.favoriteCompanies.has(job.company) && '★ '}{job.company}{salary && ' · ' + salary}</span>
+              <span>#{job.id} · {props.favoriteCompanies.has(job.company) && '★ '}{job.company}{salary && ' · ' + salary}</span>
             </span>
             <span className="job-side">
               <span className="job-stage"><i style={{ background: STATUS_COLORS[job.status] }} />{job.status === 'new' ? 'New' : job.status}</span>

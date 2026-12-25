@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { assistantStatus, questionAnswers, questionsAnswered, resumeLabel, unfinished } from './bulk';
+import { ASSISTANT_WIDTH, assistantMax, assistantStatus, clampAssistant, questionAnswer, resumeLabel, unfinished } from './bulk';
 import Icon from './Icon';
 import { renderMarkdown } from './markdown';
 
 // The assistant's panel: the conversation with Claude, the questions and permissions it waits on,
 // and the applications waiting for the person. Its state lives in the main process
 // (main/assistant-session.ts); this only draws it and sends answers back.
-export default function Assistant({ state, queue, onCall, onStart, onHide, onSelect }: any) {
+export default function Assistant({ state, queue, onCall, onStart, onHide, onSelect, width, onWidth }: any) {
   const [text, setText] = useState('');
   const log = useRef<any>(null);
   const atEnd = useRef(true);
@@ -28,6 +28,7 @@ export default function Assistant({ state, queue, onCall, onStart, onHide, onSel
   const left = unfinished(queue);
 
   return <aside className="assistant" aria-label="Assistant">
+    <Resizer width={width} onWidth={onWidth} />
     <header>
       <Icon name="assistant" size={18} /><strong>Assistant</strong>
       <span className="assistant-status" role="status">{assistantStatus(state)}</span>
@@ -50,13 +51,13 @@ export default function Assistant({ state, queue, onCall, onStart, onHide, onSel
 
     {pending.length > 0 && <div className="assistant-asks">
       {pending.map(p => p.kind === 'question'
-        ? <Question key={p.id} ask={p} onAnswer={answers => onCall('answer', { id: p.id, answers })} />
+        ? <Question key={p.id} ask={p} onAnswer={text => onCall('answer', { id: p.id, text })} />
         : <Approval key={p.id} ask={p} onAnswer={allow => onCall('answer', { id: p.id, allow })} />)}
     </div>}
 
     <form onSubmit={e => { e.preventDefault(); send(); }}>
       {!running && left.length > 0 && <button type="button" className="clear-btn" onClick={() => onStart()}>{resumeLabel(left)}</button>}
-      <textarea rows={2} value={text} aria-label="Message to the assistant" placeholder={pending.length ? 'Or answer in your own words' : 'Message Claude'}
+      <textarea rows={2} value={text} aria-label="Message to the assistant" placeholder={pending.length ? 'Or tell Claude something else' : 'Message Claude'}
         onChange={e => setText(e.target.value)}
         onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
       <div className="assistant-send">
@@ -65,6 +66,24 @@ export default function Assistant({ state, queue, onCall, onStart, onHide, onSel
       </div>
     </form>
   </aside>;
+}
+
+// The panel's left edge: drag it, use the arrow keys, or double-click for the standard width.
+function Resizer({ width, onWidth }: any) {
+  const [dragging, setDragging] = useState(false);
+  const set = w => onWidth(clampAssistant(w, window.innerWidth));
+  const now = clampAssistant(width, window.innerWidth);
+  return <div className={'assistant-resize' + (dragging ? ' dragging' : '')} role="separator" aria-orientation="vertical" tabIndex={0}
+    aria-label="Assistant width" aria-valuenow={now} aria-valuemin={ASSISTANT_WIDTH.min} aria-valuemax={assistantMax(window.innerWidth)}
+    title="Drag to change the width. Double-click for the standard width."
+    onPointerDown={e => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); setDragging(true); }}
+    onPointerMove={e => { if (dragging) set(window.innerWidth - e.clientX); }}
+    onPointerUp={() => setDragging(false)} onPointerCancel={() => setDragging(false)}
+    onDoubleClick={() => set(ASSISTANT_WIDTH.standard)}
+    onKeyDown={e => {
+      const step = { ArrowLeft: 20, ArrowRight: -20 }[e.key];
+      if (step) { e.preventDefault(); set(now + step); }
+    }} />;
 }
 
 function Message({ item }: any) {
@@ -110,29 +129,30 @@ function Approval({ ask, onAnswer }: any) {
 }
 
 function Question({ ask, onAnswer }: any) {
-  const [picked, setPicked] = useState<Record<number, string[]>>({});
-  const [own, setOwn] = useState<Record<number, string>>({});
-  const { questions } = ask;
-  const pick = (i, q, label) => {
-    setPicked(prev => {
-      const now = prev[i] ?? [];
-      return { ...prev, [i]: q.multiSelect ? (now.includes(label) ? now.filter(l => l !== label) : [...now, label]) : [label] };
-    });
-    if (!q.multiSelect) setOwn(prev => ({ ...prev, [i]: '' }));
+  const [picked, setPicked] = useState<string[]>([]);
+  const [own, setOwn] = useState('');
+  const q = ask.question;
+  const pick = label => {
+    if (q.multiSelect) return setPicked(now => (now.includes(label) ? now.filter(l => l !== label) : [...now, label]));
+    setPicked([label]);
+    setOwn('');
   };
-  return <form className="assistant-ask" onSubmit={e => { e.preventDefault(); onAnswer(questionAnswers(questions, picked, own)); }}>
-    {questions.map((q, i) => <fieldset key={i}>
+  const answer = questionAnswer(picked, own);
+  return <form className="assistant-ask" onSubmit={e => { e.preventDefault(); if (answer) onAnswer(answer); }}>
+    <fieldset>
       <legend>{q.question}</legend>
       {(q.options ?? []).map(o => <label key={o.label}>
-        <input type={q.multiSelect ? 'checkbox' : 'radio'} name={`${ask.id}-${i}`} checked={(picked[i] ?? []).includes(o.label)} onChange={() => pick(i, q, o.label)} />
+        <input type={q.multiSelect ? 'checkbox' : 'radio'} name={ask.id} checked={picked.includes(o.label)} onChange={() => pick(o.label)} />
         <span><b>{o.label}</b>{o.description && <small>{o.description}</small>}{o.preview && <pre>{o.preview}</pre>}</span>
       </label>)}
-      <textarea rows={2} aria-label={`Your own answer to: ${q.question}`} placeholder="Your own answer" value={own[i] ?? ''} onChange={e => {
-        const value = e.target.value;
-        setOwn(prev => ({ ...prev, [i]: value }));
-        if (!q.multiSelect && value) setPicked(prev => ({ ...prev, [i]: [] }));
+      <textarea rows={2} aria-label={`Your own answer to: ${q.question}`} placeholder="Your own answer" value={own} onChange={e => {
+        setOwn(e.target.value);
+        if (!q.multiSelect && e.target.value) setPicked([]);
       }} />
-    </fieldset>)}
-    <button type="submit" className="primary-btn" disabled={!questionsAnswered(questions, picked, own)}>Answer</button>
+    </fieldset>
+    <div className="bulk-actions">
+      <button type="submit" className="primary-btn" disabled={!answer}>Answer</button>
+      <button type="button" className="link-btn" title="Leave this one blank" onClick={() => onAnswer('')}>Skip</button>
+    </div>
   </form>;
 }

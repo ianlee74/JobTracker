@@ -28,7 +28,7 @@ export async function desktopCall(cmd: string, args: any, win: BrowserWindow | n
         case "state": return a.assistantState(personId);
         case "start": return a.startAssistant(personId, String(args?.text ?? ""), Array.isArray(args?.jobIds) ? args.jobIds.map(Number) : []);
         case "reply": a.assistantReply(personId, String(args?.text ?? "")); break;
-        case "answer": a.assistantAnswer(personId, String(args?.id ?? ""), { answers: args?.answers, allow: args?.allow }); break;
+        case "answer": a.assistantAnswer(personId, String(args?.id ?? ""), { text: args?.text === undefined ? undefined : String(args.text), allow: args?.allow }); break;
         case "submitted": a.assistantSubmitted(personId, Number(args?.jobId)); break;
         case "stop": a.assistantInterrupt(personId); break;
         case "close": a.closeAssistant(personId); break;

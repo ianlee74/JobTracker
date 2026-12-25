@@ -2,7 +2,7 @@ import path from "node:path";
 import { expect, test } from "vitest";
 import { decide, isSubmit, learnLabels, siteAllowed, stepLines, type PolicyContext } from "../src/main/assistant-policy.js";
 import { AssistantSession } from "../src/main/assistant-session.js";
-import { questionAnswers, questionsAnswered } from "../src/renderer/bulk.js";
+import { questionAnswer } from "../src/renderer/bulk.js";
 
 // The built-in assistant: what it may do by itself (main/assistant-policy.ts) and how the
 // conversation with Claude Code is kept (main/assistant-session.ts).
@@ -74,17 +74,49 @@ test("a question waits for its answer, picked or typed", () => {
   const { s, sent, last } = session();
   const questions = [{ question: "Colour?", options: [{ label: "Blue" }] }];
   s.receive({ type: "control_request", request_id: "a", request: { subtype: "can_use_tool", tool_name: "AskUserQuestion", input: { questions } } });
-  expect(s.state.pending).toMatchObject([{ id: "a", kind: "question" }]);
+  expect(s.state.pending).toMatchObject([{ id: "a:0", kind: "question" }]);
   expect(sent).toHaveLength(1);
-  s.answer("a", { "Colour?": "Blue" });
+  s.answer("a:0", "Blue");
   expect(last()).toEqual({ behavior: "allow", updatedInput: { questions, answers: { "Colour?": "Blue" } } });
-  s.answer("a", { "Colour?": "Red" });
+  s.answer("a:0", "Red");
   expect(sent).toHaveLength(2);
 
   s.receive({ type: "control_request", request_id: "b", request: { subtype: "can_use_tool", tool_name: "AskUserQuestion", input: { questions } } });
   s.reply("Neither");
   expect(last()).toMatchObject({ behavior: "deny", message: expect.stringContaining("Neither") });
   expect(s.state.pending).toEqual([]);
+});
+
+test("questions asked together are answered one at a time, without holding Claude up", () => {
+  const { s, sent, last } = session();
+  const questions = [{ question: "#1 colour?", header: "#1" }, { question: "#2 size?", header: "#2" }, { question: "#3 why?", header: "#3" }];
+  const ask = (id: string, qs: any[]) => s.receive({ type: "control_request", request_id: id, request: { subtype: "can_use_tool", tool_name: "AskUserQuestion", input: { questions: qs } } });
+  ask("a", questions);
+  s.answer("a:1", "Large");
+  expect(last().updatedInput.answers).toEqual({ "#1 colour?": expect.stringContaining("Not answered yet"), "#2 size?": "Large", "#3 why?": expect.stringContaining("Not answered yet") });
+  expect(s.state.pending.map((p) => p.id)).toEqual(["a:0", "a:2"]);
+
+  s.answer("a:0", "Teal");
+  expect(sent.at(-1)).toMatchObject({ type: "user", message: { content: 'My answer to your earlier question "#1 colour?": Teal' } });
+  // What the person types now is a message, not an answer to the question left on screen.
+  s.reply("Hello");
+  expect(sent.at(-1)).toMatchObject({ type: "user", message: { content: "Hello" } });
+  s.interrupt();
+  expect(s.state.pending.map((p) => p.id)).toEqual(["a:2"]);
+  ask("b", [questions[2]]);
+  expect(s.state.pending.map((p) => p.id)).toEqual(["b:0"]);
+  s.answer("b:0", "");
+  expect(last().updatedInput.answers["#3 why?"]).toContain("skipped");
+  expect(s.state.pending).toEqual([]);
+});
+
+test("a message typed while several questions are open leaves them all open", () => {
+  const { s, sent } = session();
+  s.receive({ type: "control_request", request_id: "a", request: { subtype: "can_use_tool", tool_name: "AskUserQuestion", input: { questions: [{ question: "A?" }, { question: "B?" }] } } });
+  s.reply("Skip the first job");
+  expect(sent.at(-2).response.response.behavior).toBe("allow");
+  expect(sent.at(-1).message.content).toBe("Skip the first job");
+  expect(s.state.pending.map((p) => p.id)).toEqual(["a:0", "a:1"]);
 });
 
 test("an allowed site is not asked about again, and a cancelled request goes away", () => {
@@ -133,8 +165,7 @@ test("Claude stopping by itself says why and drops what was waiting", () => {
   expect(s.state.items.at(-1)).toMatchObject({ kind: "error", text: "exit 1" });
 });
 
-test("answers combine choices with the person's own words", () => {
-  const qs = [{ question: "A?" }, { question: "B?", multiSelect: true }];
-  expect(questionsAnswered(qs, { 0: ["x"] }, {})).toBe(false);
-  expect(questionAnswers(qs, { 0: ["x"], 1: ["y", "z"] }, { 1: " mine " })).toEqual({ "A?": "x", "B?": "y, z, mine" });
+test("an answer combines choices with the person's own words", () => {
+  expect(questionAnswer([], " ")).toBe("");
+  expect(questionAnswer(["y", "z"], " mine ")).toBe("y, z, mine");
 });

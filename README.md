@@ -278,6 +278,9 @@ session you started yourself.
 The **assistant** (the speech bubble in the title bar) is where Claude reports and asks:
 
 - Answer its questions by picking a choice or writing your own, or send it a message at any time.
+  Each question has its own **Answer** button: Claude goes on with that application while the other
+  questions wait. **Skip** leaves the field blank.
+  Drag the panel's left edge to change its width.
   **Stop** interrupts what it is doing; **End** closes the conversation. Hiding the panel does neither.
 - Jobs that wait for you are listed with **I submitted it**, which marks the job Applied, and
   **Carry on with it**, which has Claude take the job up again. After you submit, Claude also looks

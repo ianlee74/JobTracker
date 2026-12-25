@@ -4,6 +4,7 @@ import { RAIL_HIDDEN_KEY, RAIL_MODE_KEY, parseRailHidden, parseRailMode, resolve
 import { TITLEBAR_SLOT_END, TITLEBAR_SLOT_START } from './TitleBar';
 import { clearApplicationQueue, fetchApplicationQueue, startApplications, fetchJobs, fetchStats, fetchCompanies, fetchMissingSkills, fetchPeople, fetchAiStatus, fetchSetup, fetchContacts, fetchJob, addPerson, addJob, updateJob, deleteJob, addCompany, updateCompany, addContact, updateContact, deleteContact, generateDocuments, uploadJobDocument, deleteJobDocuments } from './api';
 import Assistant from './Assistant';
+import { ASSISTANT_WIDTH } from './bulk';
 import { apiUrl, callError, desktop, onDbChanged } from './desktop';
 import SearchesPage from './SearchesPage';
 import { STATUSES, HIDDEN_STATUSES, STATUS_COLORS, LEVELS, REJECTION_REASONS, CUSTOM_REASONS_LIST_ID, parseSkills, parseNames } from './constants';
@@ -250,13 +251,21 @@ export default function App() {
   // The rail drawer on narrow windows (≤1130px), opened by ☰ in the title bar.
   const [menuOpen, setMenuOpen] = useState(false);
   // Wider than 1130px: the rail sits in the grid and can be collapsed to icons or hidden.
-  const [roomy, setRoomy] = useState(() => window.matchMedia('(min-width: 1600px)').matches);
+  // The assistant panel's width, remembered on this computer; roomy: the page beside it still fits in full.
+  const [assistantWidth, setAssistantWidth] = useState(() => {
+    try { return Number(localStorage.getItem('jobtracker-assistant-width')) || ASSISTANT_WIDTH.standard; } catch { return ASSISTANT_WIDTH.standard; }
+  });
   useEffect(() => {
-    const query = window.matchMedia('(min-width: 1600px)');
+    try { localStorage.setItem('jobtracker-assistant-width', String(assistantWidth)); } catch { /* not remembered */ }
+  }, [assistantWidth]);
+  const [roomy, setRoomy] = useState(true);
+  useEffect(() => {
+    const query = window.matchMedia(`(min-width: ${1200 + assistantWidth}px)`);
     const onChange = () => setRoomy(query.matches);
+    onChange();
     query.addEventListener('change', onChange);
     return () => query.removeEventListener('change', onChange);
-  }, []);
+  }, [assistantWidth]);
   const [wide, setWide] = useState(() => window.matchMedia('(min-width: 1131px)').matches);
   const [railMode, setRailMode] = useState<RailMode>(() => {
     try { return parseRailMode(localStorage.getItem(RAIL_MODE_KEY)); } catch { return 'full'; }
@@ -1055,12 +1064,13 @@ export default function App() {
   const showAssistant = assistantOpen && !isChildWindow;
   const shellClass = ['app', 'shell',
     showAssistant && 'with-assistant',
+    squeezed && 'squeezed',
     settingsOpen && 'settings-mode',
     !settingsOpen && wide && railHidden && 'rail-hidden',
     !settingsOpen && iconsOnly && !railHidden && 'rail-icons'].filter(Boolean).join(' ');
 
   return (
-    <div className={shellClass}>
+    <div className={shellClass} style={{ '--assistant-set': assistantWidth + 'px' } as React.CSSProperties}>
       {!isChildWindow && slots.start && createPortal(startControls, slots.start)}
       {!isChildWindow && slots.end && createPortal(endControls, slots.end)}
       <datalist id={CUSTOM_REASONS_LIST_ID}>
@@ -1346,6 +1356,8 @@ export default function App() {
       {showAssistant && <Assistant
         key={personId}
         state={assistant}
+        width={assistantWidth}
+        onWidth={setAssistantWidth}
         queue={applyQueue.queue}
         onCall={assistantCall}
         onStart={startAssistant}

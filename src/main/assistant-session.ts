@@ -13,7 +13,8 @@ export type Item =
 export interface Pending {
   id: string;
   kind: "question" | "approval";
-  questions?: any[];
+  /** One question; Claude can ask several at once, and each is answered on its own. */
+  question?: any;
   title?: string;
   detail?: string;
   allowLabel?: string;
@@ -26,6 +27,7 @@ export interface AssistantState {
 }
 
 const MAX_ITEMS = 400;
+const NOT_YET = "(Not answered yet. The question is still on the person's screen, and the answer will come as a message. Don't guess it or ask again; carry on with what is answered.)";
 const NO_CHANGE = /^\W*no change\W*$/i;
 
 export class AssistantSession {
@@ -33,6 +35,8 @@ export class AssistantSession {
   private nextId = 1;
   private streaming: { id: number; text: string } | null = null;
   private asks = new Map<string, { request: any; sites?: string[]; refusal?: string }>();
+  /** Questions by pending id. `ask` is the request Claude waits on, until any of its questions is answered. */
+  private questions = new Map<string, { ask: string | null; question: any }>();
   private reads = new Map<string, unknown>();
   private interrupts = 0;
   private stopping = false;
@@ -57,19 +61,40 @@ export class AssistantSession {
 
   /** What the person typed. While Claude waits for an answer, it is that answer. */
   reply(text: string) {
-    const waiting = this.state.pending[0];
+    const waiting = [...this.asks.keys()][0];
     if (!waiting) return this.say(text);
+    const together = [...this.questions.values()].filter((q) => q.ask === waiting);
+    if (together.length > 1) {
+      // It may answer only one of them, so they all stay on screen.
+      const { input } = this.asks.get(waiting)!.request;
+      for (const q of together) q.ask = null;
+      this.settle(waiting, { behavior: "allow", updatedInput: { ...input, answers: Object.fromEntries(together.map((q) => [q.question.question, NOT_YET])) } });
+      return this.say(text);
+    }
     this.add({ kind: "user", text });
-    this.settle(waiting.id, { behavior: "deny", message: `The person answered in their own words: ${text}` });
+    this.settle(waiting, { behavior: "deny", message: `The person answered in their own words: ${text}` });
   }
 
-  /** answers: question text → the chosen label, or labels joined with ", ". */
-  answer(id: string, answers: Record<string, string>) {
-    const ask = this.asks.get(id);
-    if (!ask) return;
-    const headers = new Map((ask.request.input?.questions ?? []).map((q: any) => [q.question, q.header]));
-    this.add({ kind: "user", text: Object.entries(answers).map(([q, a]) => (headers.get(q) ? `${headers.get(q)}: ${a}` : a)).join("\n") });
-    this.settle(id, { behavior: "allow", updatedInput: { ...ask.request.input, answers } });
+  /**
+   * Answers one question; an empty answer skips it. Claude waits on all the questions it asked
+   * together, so the first answer lets it carry on, and the answers to the rest reach it later as
+   * messages.
+   */
+  answer(id: string, text: string) {
+    const q = this.questions.get(id);
+    if (!q) return;
+    const { question, header } = q.question;
+    const answer = text.trim() || "(The person skipped this question. Leave it blank and don't ask it again.)";
+    const shown = `${header ? `${header}: ` : ""}${text.trim() || "skipped"}`;
+    this.questions.delete(id);
+    this.state.pending = this.state.pending.filter((p) => p.id !== id);
+    if (!q.ask) return this.say(`My answer to your earlier question "${question}": ${answer}`, { shown });
+    const { request } = this.asks.get(q.ask)!;
+    const answers = Object.fromEntries((request.input?.questions ?? []).map((other: any) => [other.question, NOT_YET]));
+    answers[question] = answer;
+    for (const other of this.questions.values()) if (other.ask === q.ask) other.ask = null;
+    this.add({ kind: "user", text: shown });
+    this.settle(q.ask, { behavior: "allow", updatedInput: { ...request.input, answers } });
   }
 
   approve(id: string, allow: boolean) {
@@ -93,6 +118,7 @@ export class AssistantSession {
   ended(problem = "") {
     if (this.state.status === "stopped") return;
     this.asks.clear();
+    this.questions.clear();
     this.state.pending = [];
     this.streaming = null;
     this.state.status = "stopped";
@@ -111,8 +137,7 @@ export class AssistantSession {
     } else if (ev?.type === "control_request") {
       this.send({ type: "control_response", response: { subtype: "error", request_id: ev.request_id, error: "Not supported by JobTracker" } });
     } else if (ev?.type === "control_cancel_request") {
-      this.asks.delete(ev.request_id);
-      this.state.pending = this.state.pending.filter((p) => p.id !== ev.request_id);
+      this.forget(ev.request_id);
     } else if (ev?.type === "stream_event") {
       const d = ev.event?.delta;
       if (ev.event?.type !== "content_block_delta" || d?.type !== "text_delta" || this.checking) return;
@@ -151,7 +176,12 @@ export class AssistantSession {
   private asked(id: string, request: any) {
     if (request.tool_name === "AskUserQuestion") {
       this.asks.set(id, { request });
-      this.state.pending.push({ id, kind: "question", questions: request.input?.questions ?? [] });
+      (request.input?.questions ?? []).forEach((question: any, i: number) => {
+        // Asked again: the new one replaces the one still on screen.
+        for (const [old, q] of this.questions) if (!q.ask && q.question.question === question.question) this.dropQuestion(old);
+        this.questions.set(`${id}:${i}`, { ask: id, question });
+        this.state.pending.push({ id: `${id}:${i}`, kind: "question", question });
+      });
       return;
     }
     const d = decide(request, this.ctx);
@@ -161,15 +191,26 @@ export class AssistantSession {
     this.state.pending.push({ id, kind: "approval", title: d.title, detail: d.detail, allowLabel: d.allowLabel });
   }
 
-  private settle(id: string, response: unknown) {
+  /** Drops a request and the questions still tied to it. */
+  private forget(id: string) {
     this.asks.delete(id);
     this.state.pending = this.state.pending.filter((p) => p.id !== id);
+    for (const [key, q] of this.questions) if (q.ask === id) this.dropQuestion(key);
+  }
+
+  private dropQuestion(key: string) {
+    this.questions.delete(key);
+    this.state.pending = this.state.pending.filter((p) => p.id !== key);
+  }
+
+  private settle(id: string, response: unknown) {
+    this.forget(id);
     this.respond(id, response);
     this.changed();
   }
 
   private clearAsks(message: string) {
-    for (const p of [...this.state.pending]) this.settle(p.id, { behavior: "deny", message });
+    for (const id of [...this.asks.keys()]) this.settle(id, { behavior: "deny", message });
   }
 
   private respond(id: string, response: unknown) {

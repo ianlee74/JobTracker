@@ -445,9 +445,9 @@ table .company-mark, .company-header .company-mark {
 .bulk-panel li .settings-hint { flex-basis: 100%; margin: 0; }
 .queue-status { color: var(--text-muted); }
 .queue-needs_you, .queue-ready { color: var(--text); font-weight: 600; }
-/* Job numbers, for referring to a job when talking to Claude. Selectable in the details. */
-.job-number { font-variant-numeric: tabular-nums; }
-h2 .job-number { color: var(--text-muted); font-size: .6em; white-space: nowrap; user-select: text; }
+/* The job's number under its title, for referring to it when talking to Claude. */
+.job-detail h2:has(+ .detail-number) { margin-bottom: 4px; }
+.detail-number { margin: 0 0 20px; color: var(--text-muted); font-size: 14px; font-variant-numeric: tabular-nums; user-select: text; }
 /* A job Claude is applying to. Filled in while Claude works, outlined when it's the person's turn. */
 .apply-tag {
   display: inline-block; padding: 0 8px; border: 1px solid var(--primary); border-radius: 999px;
@@ -460,14 +460,16 @@ h2 .job-number { color: var(--text-muted); font-size: .6em; white-space: nowrap;
 .settings-field .settings-hint { overflow-wrap: anywhere; }
 /* The assistant's panel: beside the page when there is room, over it when there isn't. */
 .assistant {
-  position: fixed; z-index: 30; top: var(--titlebar-h, 0px); right: 0; bottom: 0; width: min(400px, 100vw);
+  position: fixed; z-index: 30; top: var(--titlebar-h, 0px); right: 0; bottom: 0; width: var(--assistant-w);
   display: flex; flex-direction: column; background: var(--bg); border-left: 1px solid var(--border); font-size: 14px;
 }
-@media (min-width: 1250px) { .shell.with-assistant { padding-right: 400px; } }
-@media (max-width: 1599px) {
-  .with-assistant .detail-tabs { gap: 0; justify-content: space-between; }
-  .with-assistant .detail-tabs button { padding: 12px 3px; font-size: 16px; }
-}
+/* The width the person chose, as long as the page keeps enough room (assistantMax in bulk.ts). */
+.shell.with-assistant { --assistant-w: min(var(--assistant-set, 400px), max(400px, 100vw - 780px), 100vw); }
+@media (min-width: 1250px) { .shell.with-assistant { padding-right: var(--assistant-w); } }
+.squeezed .detail-tabs { gap: 0; justify-content: space-between; }
+.squeezed .detail-tabs button { padding: 12px 3px; font-size: 16px; }
+.assistant-resize { position: absolute; z-index: 1; top: 0; bottom: 0; left: -4px; width: 8px; cursor: col-resize; touch-action: none; }
+.assistant-resize:hover, .assistant-resize:focus-visible, .assistant-resize.dragging { background: var(--highlight); opacity: .5; }
 .with-assistant .detail-tabs button { white-space: nowrap; }
 .assistant > header { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
 .assistant-status { flex: 1; color: var(--text-muted); }

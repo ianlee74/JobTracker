@@ -54,6 +54,12 @@ export const unfinished = (queue: any[]) => queue.filter(q => ['queued', 'in_pro
 /** Says that it carries on with jobs from before, not with the ones ticked in the list. */
 export const resumeLabel = (left: any[]) => `Resume ${left.length} unfinished`;
 
+/** How wide the assistant's panel can be: the page beside it keeps 780px. jobs.css has the same limit. */
+export const ASSISTANT_WIDTH = { min: 320, standard: 400 };
+export const assistantMax = (windowWidth: number) => Math.max(ASSISTANT_WIDTH.standard, windowWidth - 780);
+export const clampAssistant = (width: number, windowWidth: number) =>
+  Math.round(Math.min(Math.max(width, ASSISTANT_WIDTH.min), assistantMax(windowWidth)));
+
 /** The assistant's state in a word or two, for its panel's header. */
 export function assistantStatus(state: any): string {
   if (!state) return 'Not started';
@@ -61,11 +67,5 @@ export function assistantStatus(state: any): string {
   return { starting: 'Starting…', working: 'Working…', idle: 'Ready', stopped: 'Stopped' }[state.status] ?? '';
 }
 
-const answerTo = (i: number, picked: Record<number, string[]>, own: Record<number, string>) =>
-  [...(picked[i] ?? []), (own[i] ?? '').trim()].filter(Boolean).join(', ');
-
-export const questionsAnswered = (questions: any[], picked: any, own: any) => questions.every((_, i) => answerTo(i, picked, own));
-
-/** Claude Code's answer format: the question's text → what was chosen or written. */
-export const questionAnswers = (questions: any[], picked: any, own: any): Record<string, string> =>
-  Object.fromEntries(questions.map((q, i) => [q.question, answerTo(i, picked, own)]));
+/** The answer to one of Claude's questions: what was chosen, and what the person wrote. */
+export const questionAnswer = (picked: string[], own: string) => [...picked, own.trim()].filter(Boolean).join(', ');
