@@ -68,6 +68,13 @@ exports[`lists the same tools with the same arguments 1`] = `
     "person",
     "url",
   ],
+  "finish_application": [
+    "application_notes",
+    "job_id",
+    "note",
+    "proposed_salary",
+    "result",
+  ],
   "generate_documents": [
     "id",
     "instructions",
@@ -123,6 +130,10 @@ exports[`lists the same tools with the same arguments 1`] = `
     "until",
   ],
   "list_people": [],
+  "next_application": [
+    "job_id",
+    "person",
+  ],
   "research_company": [
     "apply",
     "name",

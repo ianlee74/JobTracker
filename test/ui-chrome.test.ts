@@ -27,15 +27,15 @@ test('parseRailHidden', () => {
 });
 
 test('SETTINGS_SECTIONS', () => {
-  assert.deepEqual(SETTINGS_SECTIONS.map(s => s.id), ['profile', 'job-search', 'resume', 'ai', 'mcp', 'skills', 'data', 'app']);
-  assert.deepEqual(SETTINGS_SECTIONS.map(s => s.label), ['Profile', 'Job search', 'Resume & documents', 'AI', 'MCP connections', 'Skills', 'Data', 'App']);
-  assert.deepEqual(SETTINGS_SECTIONS.map(s => s.group), ['person', 'person', 'person', 'app', 'app', 'app', 'app', 'app']);
+  assert.deepEqual(SETTINGS_SECTIONS.map(s => s.id), ['profile', 'job-search', 'resume', 'applying', 'ai', 'mcp', 'skills', 'data', 'app']);
+  assert.deepEqual(SETTINGS_SECTIONS.map(s => s.label), ['Profile', 'Job search', 'Resume & documents', 'Applying', 'AI', 'MCP connections', 'Skills', 'Data', 'App']);
+  assert.deepEqual(SETTINGS_SECTIONS.map(s => s.group), ['person', 'person', 'person', 'person', 'app', 'app', 'app', 'app', 'app']);
 });
 
 test('settings section helpers', () => {
   assert.equal(defaultSettingsSection(true), 'profile');
   assert.equal(defaultSettingsSection(false), 'ai');
-  assert.equal(settingsSectionsFor(true).length, 8);
+  assert.equal(settingsSectionsFor(true).length, 9);
   assert.ok(settingsSectionsFor(false).every(s => s.group === 'app'));
   assert.deepEqual(settingsSectionsFor(false).map(s => s.id), ['ai', 'mcp', 'skills', 'data', 'app']);
   assert.equal(resolveSettingsSection('job-search', true), 'job-search');

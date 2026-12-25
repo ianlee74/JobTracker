@@ -22,21 +22,23 @@ const valuesFrom = (s) => ({
   search: searchValuesFrom(s),
   resumePath: s.resume_path ?? '',
   documentsDir: s.documents_dir ?? '',
-  answersPath: s.answers_path ?? ''
+  answersPath: s.answers_path ?? '',
+  applyMaxOpen: s.apply_max_open ?? 3
 });
 
 // Which form values each person section edits (for its unsaved dot).
 const SECTION_FIELDS = {
   profile: ['name', 'preferredName', 'email'],
   'job-search': ['search'],
-  resume: ['resumePath', 'documentsDir', 'answersPath'],
+  resume: ['resumePath', 'documentsDir'],
+  applying: ['answersPath', 'applyMaxOpen'],
 };
 
 const PERSON_INTRO = 'These settings apply only to the selected person; every person has their own.';
 
 // The Settings page (⚙ in the title bar): a full-window page with Back and the section list on
 // the left and one section on the right. The person sections (Profile, Job search, Resume &
-// documents) share one form and one Save, whose values live here so they survive switching
+// documents, Applying) share one form and one Save, whose values live here so they survive switching
 // sections; the app sections (AI, MCP connections, Skills, Data, App) save themselves.
 //
 // App mounts this with key={personId}, so switching person remounts it with
@@ -52,6 +54,7 @@ export default function SettingsPage({ personId, personName, section: requested,
   const [resumePath, setResumePath] = useState('');
   const [documentsDir, setDocumentsDir] = useState('');
   const [answersPath, setAnswersPath] = useState('');
+  const [applyMaxOpen, setApplyMaxOpen] = useState<any>(3);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<any>(null);
   // Set when Save stopped on a bad email: focus the field once Profile has mounted.
@@ -69,6 +72,7 @@ export default function SettingsPage({ personId, personName, section: requested,
     setResumePath(values.resumePath);
     setDocumentsDir(values.documentsDir);
     setAnswersPath(values.answersPath);
+    setApplyMaxOpen(values.applyMaxOpen);
   };
 
   useEffect(() => {
@@ -86,7 +90,7 @@ export default function SettingsPage({ personId, personName, section: requested,
     return () => { cancelled = true; };
   }, [personId]);
 
-  const current = { name, preferredName, email, search, resumePath, documentsDir, answersPath };
+  const current = { name, preferredName, email, search, resumePath, documentsDir, answersPath, applyMaxOpen };
   const differs = (keys) => Boolean(baseline) && keys.some(k => JSON.stringify(current[k]) !== JSON.stringify(baseline[k]));
   const dirty = differs(Object.keys(current));
   const sectionDirty = (id) => Boolean(SECTION_FIELDS[id]) && differs(SECTION_FIELDS[id]);
@@ -153,7 +157,7 @@ export default function SettingsPage({ personId, personName, section: requested,
     setError(null);
     try {
       const path = cleanPath(resumePath);
-      const saved = await saveSettings(personId, { name, preferred_name: preferredName.trim(), email: email.trim(), ...searchPayload(search), resume_path: path, documents_dir: cleanPath(documentsDir), answers_path: cleanPath(answersPath) });
+      const saved = await saveSettings(personId, { name, preferred_name: preferredName.trim(), email: email.trim(), ...searchPayload(search), resume_path: path, documents_dir: cleanPath(documentsDir), answers_path: cleanPath(answersPath), apply_max_open: Number(applyMaxOpen) || 3 });
       if (saved?.task_error) setError(`Settings saved, but the scheduled task couldn't be updated: ${saved.task_error}`);
       onSaved?.();
       const s = await fetchSettings(personId);
@@ -275,6 +279,13 @@ export default function SettingsPage({ personId, personName, section: requested,
           </span>
         </div>
       </div>
+    </section>
+  );
+
+  const applying = settings && (
+    <section className="settings-section" aria-labelledby="settings-applying">
+      <h2 id="settings-applying">Applying</h2>
+      {intro}
       <div className="settings-row">
         <label htmlFor="settings-answers-path">Standard application answers (Markdown)</label>
         <div className="settings-field">
@@ -296,11 +307,21 @@ export default function SettingsPage({ personId, personName, section: requested,
             </button>
           </div>
           <span className="settings-hint">
-            The answers you give on job application forms. A job's Apply tab hands them to Claude in Chrome to fill in the application.
+            The answers you give on job application forms. Claude fills in your applications from them.
             Leave blank to use {settings.answers_path_default}.
             {answersPath === settings.answers_path && (settings.answers_exists
               ? <> <button type="button" className="link-btn" onClick={() => desktop?.call('openPath', { path: settings.answers_path_effective })}>Open it</button></>
               : " It doesn't exist yet, so it will be created from a blank template the first time you open a job's Apply tab.")}
+          </span>
+        </div>
+      </div>
+      <div className="settings-row">
+        <label htmlFor="settings-apply-max-open">Automated applications open at once</label>
+        <div className="settings-field">
+          <input id="settings-apply-max-open" style={{ width: 90 }} type="number" min={1} max={10} value={applyMaxOpen} onChange={e => setApplyMaxOpen(e.target.value)} />
+          <span className="settings-hint">
+            When Claude works through your application queue, how many it can fill in and leave open for you to submit before it stops starting more.
+            Applications you fill in yourself are never limited.
           </span>
         </div>
       </div>
@@ -332,6 +353,7 @@ export default function SettingsPage({ personId, personName, section: requested,
               />
             )}
             {section === 'resume' && resume}
+            {section === 'applying' && applying}
             <div className="settings-actions">
               <button type="submit" className="primary-btn" disabled={saving || !dirty}>
                 {saving ? 'Saving…' : 'Save settings'}

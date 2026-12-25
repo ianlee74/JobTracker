@@ -1,0 +1,157 @@
+import { expect, test } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { applyBlockers, applyTag, bulkTargets, queueSummary } from "../src/renderer/bulk.js";
+
+// The application queue (core/queue.ts) on a copy of the legacy fixture, and the bulk action rules.
+const home = fs.mkdtempSync(path.join(os.tmpdir(), "jt-queue-"));
+fs.mkdirSync(path.join(home, "data"));
+fs.copyFileSync(path.resolve("test/fixtures/legacy/jobtracker.db"), path.join(home, "data", "jobtracker.db"));
+process.env.JOBTRACKER_HOME = home;
+process.env.JOBTRACKER_DATA_DIR = path.join(home, "data");
+
+const db = await import("../src/core/db.js");
+const q = await import("../src/core/queue.js");
+
+const ann = db.listPeople().find((p: any) => p.name === "Ann Example");
+let n = 0;
+const addJob = (fields = {}) => {
+  n++;
+  return db.addJobs([{ title: `Role ${n}`, company: "Acme", url: `https://example.com/q/${n}`, ...fields }], ann.id).jobs[0].id;
+};
+const statuses = () => Object.fromEntries(q.listQueue(ann.id).map((r: any) => [r.job_id, r.status]));
+
+test("jobs are applied to in order, and applied sets the job's status", async () => {
+  q.clearQueue(ann.id);
+  const [a, b] = [addJob(), addJob()];
+  expect(q.enqueueApplications(ann.id, [a, b, a]).queue.map((r: any) => r.job_id)).toEqual([a, b]);
+
+  const first: any = await q.nextApplication(ann.id);
+  expect(first).toMatchObject({ done: false, resumed: false, job: { id: a }, counts: { queued: 1, in_progress: 1 } });
+  expect(first.instructions).toContain("Working through the queue");
+  expect(first.answers).toContain("Job Application Standard Answers");
+
+  // A new session gets the same job back, flagged, rather than silently repeating or losing it.
+  expect(await q.nextApplication(ann.id)).toMatchObject({ resumed: true, job: { id: a } });
+
+  q.finishApplication(a, "applied", { proposed_salary: 150000, application_notes: "Asked about travel" });
+  expect(db.getJob({ id: a })).toMatchObject({ status: "Applied", proposed_salary: 150000, application_notes: "Asked about travel" });
+  expect(await q.nextApplication(ann.id)).toMatchObject({ resumed: false, job: { id: b } });
+  q.finishApplication(b, "skipped", { note: "Posting closed" });
+  expect(db.getJob({ id: b }).status).toBe("new");
+  expect(await q.nextApplication(ann.id)).toMatchObject({ done: true, counts: { applied: 1, skipped: 1 } });
+});
+
+test("a job that needs the person is set aside and can be taken again by id", async () => {
+  q.clearQueue(ann.id);
+  const [a, b] = [addJob(), addJob()];
+  q.enqueueApplications(ann.id, [a, b]);
+  await q.nextApplication(ann.id);
+  expect(() => q.finishApplication(a, "needs_you")).toThrow(/note/);
+  q.finishApplication(a, "needs_you", { note: "Sign in to Workday" });
+  expect(await q.nextApplication(ann.id)).toMatchObject({ job: { id: b } });
+  expect(await q.nextApplication(ann.id, a)).toMatchObject({ resumed: false, job: { id: a } });
+  q.finishApplication(a, "applied");
+  await expect(q.nextApplication(ann.id, a)).rejects.toThrow(/already finished/);
+  expect(() => q.finishApplication(a, "skipped", { note: "x" })).toThrow(/already recorded as applied/);
+});
+
+test("filled-in jobs wait for the person while others start, up to the limit", async () => {
+  q.clearQueue(ann.id);
+  expect(db.getPerson(ann.id).apply_max_open).toBe(3);
+  db.updatePerson(ann.id, { apply_max_open: 2 });
+  const [a, b, c] = [addJob(), addJob(), addJob()];
+  q.enqueueApplications(ann.id, [a, b, c]);
+  await q.nextApplication(ann.id);
+  q.finishApplication(a, "ready");
+  expect(db.getJob({ id: a }).status).toBe("new");
+  expect(await q.nextApplication(ann.id)).toMatchObject({ resumed: false, job: { id: b }, ready: [{ job_id: a }], max_open: 2 });
+  q.finishApplication(b, "ready");
+  const full: any = await q.nextApplication(ann.id);
+  expect(full).toMatchObject({ done: false, wait: true, ready: [{ job_id: a }, { job_id: b }] });
+  expect(full.job).toBeUndefined();
+  expect(statuses()[c]).toBe("queued");
+
+  // Submitting one makes room. Starting again leaves a filled-in job alone.
+  q.finishApplication(a, "applied");
+  q.enqueueApplications(ann.id, [b]);
+  expect(statuses()).toEqual({ [b]: "ready", [c]: "queued" });
+  expect(await q.nextApplication(ann.id)).toMatchObject({ job: { id: c } });
+  q.finishApplication(c, "ready");
+  // Nothing is queued, but the run isn't done until the person has submitted.
+  db.updatePerson(ann.id, { apply_max_open: 3 });
+  expect(await q.nextApplication(ann.id)).toMatchObject({ done: false, wait: true });
+  // A ready job whose tab is gone may have been submitted.
+  expect(await q.nextApplication(ann.id, b)).toMatchObject({ resumed: true, job: { id: b }, ready: [{ job_id: c }] });
+  q.finishApplication(b, "applied");
+  db.updateJob({ id: c }, { status: "Applied" });
+  expect(await q.nextApplication(ann.id)).toMatchObject({ done: true, counts: { ready: 0, applied: 2 } });
+  expect(db.updatePerson(ann.id, { apply_max_open: 0 }).apply_max_open).toBe(1);
+  db.updatePerson(ann.id, { apply_max_open: 3 });
+});
+
+test("a closed posting sets the job to No Longer Available", async () => {
+  q.clearQueue(ann.id);
+  const a = addJob();
+  q.enqueueApplications(ann.id, [a]);
+  await q.nextApplication(ann.id);
+  expect(() => q.finishApplication(a, "closed")).toThrow(/note/);
+  q.finishApplication(a, "closed", { note: "Page not found" });
+  expect(db.getJob({ id: a }).status).toBe("No Longer Available");
+  expect(q.listQueue(ann.id)).toMatchObject([{ job_id: a, status: "skipped", note: "Page not found" }]);
+});
+
+test("jobs marked Applied or closed elsewhere are never handed out", async () => {
+  q.clearQueue(ann.id);
+  const [a, b, c] = [addJob(), addJob(), addJob()];
+  q.enqueueApplications(ann.id, [a, b, c]);
+  db.updateJob({ id: a }, { status: "Interviewing" });
+  db.updateJob({ id: b }, { status: "No Longer Available" });
+  expect(await q.nextApplication(ann.id)).toMatchObject({ job: { id: c } });
+  expect(statuses()).toEqual({ [a]: "applied", [b]: "skipped", [c]: "in_progress" });
+  // Recording it anyway keeps the later status.
+  q.finishApplication(a, "applied");
+  expect(db.getJob({ id: a }).status).toBe("Interviewing");
+});
+
+test("starting again clears finished jobs, keeps waiting ones and refuses what can't be applied to", async () => {
+  q.clearQueue(ann.id);
+  const [a, b, c] = [addJob(), addJob(), addJob()];
+  const local = addJob({ url: "file:///C:/postings/a.pdf" });
+  q.enqueueApplications(ann.id, [a, b]);
+  await q.nextApplication(ann.id);
+  q.finishApplication(a, "applied");
+  await q.nextApplication(ann.id);
+  q.finishApplication(b, "needs_you", { note: "CAPTCHA" });
+  const { rejected } = q.enqueueApplications(ann.id, [a, b, c, local, 999999]);
+  expect(statuses()).toEqual({ [b]: "queued", [c]: "queued" });
+  expect(rejected.map((r) => r.job_id)).toEqual([a, local, 999999]);
+  db.deleteJob({ id: c });
+  expect(statuses()).toEqual({ [b]: "queued" });
+  expect(q.queueCommand(ann.id)).toContain('person "Ann Example"');
+});
+
+test("only jobs Claude has started and not finished are tagged", () => {
+  const label = (status: string) => applyTag({ status, note: "" })?.label ?? null;
+  expect(["queued", "in_progress", "ready", "needs_you", "applied", "skipped"].map(label))
+    .toEqual([null, "Applying…", "Ready to submit", "Applying: needs you", null, null]);
+  expect(applyTag({ status: "needs_you", note: "Sign in" })!.title).toBe("Sign in");
+  expect(applyTag(undefined)).toBeNull();
+});
+
+test("bulk actions apply only to the jobs they fit", () => {
+  const docs = "resume,cover_letter";
+  const jobs = [
+    { id: 1, status: "new", url: "https://x.example/1", doc_kinds: "" },
+    { id: 2, status: "Interested", url: "https://x.example/2", doc_kinds: docs },
+    { id: 3, status: "Interested", url: "file:///C:/a.pdf", doc_kinds: docs },
+    { id: 4, status: "Applied", url: "https://x.example/4", doc_kinds: docs },
+  ];
+  const ids = (list: any[]) => list.map((j) => j.id);
+  const t = bulkTargets(jobs);
+  expect([ids(t.interested), ids(t.generate), ids(t.apply)]).toEqual([[1], [1], [2]]);
+  expect(applyBlockers(jobs)).toBe("1 without documents, 1 with no web address, 1 already applied to or closed");
+  expect(applyBlockers([jobs[1]])).toBe("");
+  expect(queueSummary([{ status: "queued" }, { status: "applied" }, { status: "ready" }, { status: "queued" }])).toBe("1 applied · 1 ready to submit · 2 waiting");
+});

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { createPortal } from 'react-dom';
 import { RAIL_HIDDEN_KEY, RAIL_MODE_KEY, parseRailHidden, parseRailMode, resolveSettingsSection, type RailMode } from './chrome';
 import { TITLEBAR_SLOT_END, TITLEBAR_SLOT_START } from './TitleBar';
-import { fetchJobs, fetchStats, fetchCompanies, fetchMissingSkills, fetchPeople, fetchAiStatus, fetchSetup, fetchContacts, fetchJob, addPerson, addJob, updateJob, deleteJob, addCompany, updateCompany, addContact, updateContact, deleteContact, generateDocuments, uploadJobDocument, deleteJobDocuments } from './api';
+import { clearApplicationQueue, fetchApplicationQueue, startApplications, fetchJobs, fetchStats, fetchCompanies, fetchMissingSkills, fetchPeople, fetchAiStatus, fetchSetup, fetchContacts, fetchJob, addPerson, addJob, updateJob, deleteJob, addCompany, updateCompany, addContact, updateContact, deleteContact, generateDocuments, uploadJobDocument, deleteJobDocuments } from './api';
 import { apiUrl, desktop, onDbChanged } from './desktop';
 import SearchesPage from './SearchesPage';
 import { STATUSES, HIDDEN_STATUSES, STATUS_COLORS, LEVELS, REJECTION_REASONS, CUSTOM_REASONS_LIST_ID, parseSkills, parseNames } from './constants';
@@ -17,6 +17,7 @@ import SettingsPage from './SettingsPage';
 import SetupWizard from './SetupWizard';
 import { firstMissingStep } from './setup';
 import GenerateDialog from './GenerateDialog';
+import { ApplicationQueue, BulkBar, BulkGeneration } from './BulkApply';
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
 
@@ -317,6 +318,13 @@ export default function App() {
   const [editingJob, setEditingJob] = useState<any>(null);
   const [generatingIds, setGeneratingIds] = useState(new Set<any>()); // jobs with a generation in flight
   const [generateFor, setGenerateFor] = useState<any>(null); // job whose special-instructions dialog is open
+  // Applying to several jobs: the ticked jobs, "Generate docs" progress, and the queue Claude works through.
+  const [checkedIds, setCheckedIds] = useState(new Set<any>());
+  const [bulkGeneration, setBulkGeneration] = useState<any>(null);
+  const stopGeneration = useRef(false);
+  const [applyQueue, setApplyQueue] = useState<any>({ queue: [], command: '' });
+  // The Claude session for the queue: '' | 'starting' | 'started'.
+  const [applySession, setApplySession] = useState('');
   // Jobs whose status was just changed here and whose follow-up prompt is
   // still open: "Not Moving Forward" until a rejection reason has been chosen
   // (and the custom text entered when "Other" is picked); "Applied" until the
@@ -347,7 +355,9 @@ export default function App() {
         pid = peopleData[0]?.id ?? null;
         setPersonId(pid);
       }
-      const [jobsData, statsData, companiesData, skillsData, contactsData] = await Promise.all([fetchJobs(pid), fetchStats(pid), fetchCompanies(pid), fetchMissingSkills(), fetchContacts()]);
+      const [jobsData, statsData, companiesData, skillsData, contactsData, queueData] = await Promise.all([fetchJobs(pid), fetchStats(pid), fetchCompanies(pid), fetchMissingSkills(), fetchContacts(),
+        pid ? fetchApplicationQueue(pid) : { queue: [], command: '' }]);
+      setApplyQueue(queueData);
       setJobs(jobsData);
       setStats(statsData);
       setCompanies(companiesData);
@@ -472,6 +482,8 @@ export default function App() {
       confirmLeaveApplied(() => {
         setSelectedId(null);
         setDetailOpen(false);
+        setCheckedIds(new Set());
+        setApplySession('');
         setPersonId(Number(value));
       });
     }
@@ -619,6 +631,77 @@ export default function App() {
     }
   };
 
+  // ---- Applying to several jobs ----
+  const toggleChecked = (id) => setCheckedIds(prev => {
+    const next = new Set(prev);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  });
+
+  const handleBulkInterested = async (targets) => {
+    for (const job of targets) if (!await handleUpdate(job.id, { status: 'Interested' })) return;
+  };
+
+  // One job at a time: each takes minutes and several model calls. A failure is listed and the
+  // rest carry on; Stop lets the current job finish.
+  const handleBulkGenerate = async (targets) => {
+    const pending = targets.filter(job => !generatingIds.has(job.id));
+    if (!pending.length) return;
+    stopGeneration.current = false;
+    const failures: any[] = [];
+    let done = 0;
+    for (const job of pending) {
+      if (stopGeneration.current) break;
+      const label = `${job.title} at ${job.company}`;
+      setBulkGeneration({ running: true, stopping: false, done, total: pending.length, current: label, failures: [...failures] });
+      try {
+        await handleGenerate(job);
+      } catch (err) {
+        failures.push({ id: job.id, label, error: err.message });
+      }
+      done++;
+    }
+    setBulkGeneration({ running: false, done, total: pending.length, failures });
+  };
+
+  const startApplySession = async () => {
+    setError(null);
+    setApplySession('starting');
+    try {
+      if (!desktop) throw new Error('Claude can only be started from the JobTracker app');
+      await desktop.call('startApplySession', { personId });
+      setApplySession('started');
+    } catch (err) {
+      setApplySession('');
+      setError(err.message.replace(/^Error invoking remote method '[^']*': (Error: )?/, ''));
+    }
+  };
+
+  const handleStartApplying = async (targets) => {
+    setError(null);
+    // A session may still be working through these; it picks up jobs added to the queue.
+    const underWay = applyQueue.queue.some(q => ['queued', 'in_progress', 'ready'].includes(q.status));
+    try {
+      const started = await startApplications(personId, targets.map(job => job.id));
+      setApplyQueue(started);
+      setCheckedIds(new Set());
+      if (started.rejected.length) setError(`Not queued: ${started.rejected.map(r => `#${r.job_id} (${r.reason})`).join(', ')}`);
+      if (started.queue.length && !underWay) await startApplySession();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const handleClearQueue = async () => {
+    try {
+      await clearApplicationQueue(personId);
+      setApplyQueue(prev => ({ ...prev, queue: [] }));
+      setApplySession('');
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
   const handleCompanySave = async (name, fields) => {
     try {
       const updated = await updateCompany(name, fields, personId);
@@ -746,6 +829,8 @@ export default function App() {
     refresh();
   };
 
+  // Ticked jobs that still exist, whether or not the filters show them.
+  const checkedJobs = jobs.filter(j => checkedIds.has(j.id));
   // The job list is showing (no company, add-job or interviews page on top, companies view not selected).
   const jobsView = view === 'jobs' && !activeCompany && !addingJob && interviewJobId == null && !editJobPage;
   // Named in the company pages, since favorite / not-interested are theirs.
@@ -1105,6 +1190,38 @@ export default function App() {
           key={personId}
           total={jobs.length}
           loading={!stats}
+          selectedIds={checkedIds}
+          onToggleSelect={toggleChecked}
+          onSelectShown={on => setCheckedIds(prev => {
+            const next = new Set(prev);
+            for (const job of visibleJobs) if (on) next.add(job.id); else next.delete(job.id);
+            return next;
+          })}
+          bulk={<>
+            {checkedJobs.length > 0 && <BulkBar
+              selected={checkedJobs}
+              shownIds={new Set(visibleJobs.map(j => j.id))}
+              canGenerate={aiReady}
+              generation={bulkGeneration}
+              onMarkInterested={handleBulkInterested}
+              onGenerate={handleBulkGenerate}
+              onStartApplying={handleStartApplying}
+              onClear={() => setCheckedIds(new Set())}
+            />}
+            {bulkGeneration && <BulkGeneration
+              generation={bulkGeneration}
+              onStop={() => { stopGeneration.current = true; setBulkGeneration(prev => ({ ...prev, stopping: true })); }}
+              onDismiss={() => setBulkGeneration(null)}
+            />}
+            {applyQueue.queue.length > 0 && <ApplicationQueue
+              queue={applyQueue.queue}
+              command={applyQueue.command}
+              session={applySession}
+              onStart={startApplySession}
+              onClear={handleClearQueue}
+              onSelect={id => confirmLeaveApplied(() => { setSelectedId(id); setDetailOpen(true); }, id)}
+            />}
+          </>}
           selectedId={selectedId}
           detailOpen={detailOpen}
           onSelect={id => confirmLeaveApplied(() => { setSelectedId(id); setDetailOpen(true); }, id)}
@@ -1190,6 +1307,7 @@ export default function App() {
           onUploadDocument={handleUploadDocument}
           onDeleteDocuments={handleDeleteDocuments}
           generatingIds={generatingIds}
+          applyRows={new Map(applyQueue.queue.map(row => [row.job_id, row]))}
           flaggedCompanies={flaggedCompanies}
           favoriteCompanies={favoriteCompanies}
           companyReferrals={companyReferrals}

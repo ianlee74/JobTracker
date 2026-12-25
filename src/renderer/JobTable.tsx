@@ -2,6 +2,8 @@ import CompanyMark from './CompanyMark';
 import React, { useEffect, useRef, useState } from 'react';
 import { STATUSES, STATUS_COLORS, LEVELS, REJECTION_REASONS, STALE_APPLIED_DAYS, CUSTOM_REASONS_LIST_ID, formatSalaryRange, formatDollars, jobHref, parseSkills, isRecentlyAdded, addedTitle, DOC_KINDS } from './constants';
 import { documentUrl } from './api';
+import { ApplyTag } from './BulkApply';
+import { applyTag } from './bulk';
 import SkillsPicker from './SkillsPicker';
 
 // Autosaving textarea bound to one of a job's note fields: `note` (the
@@ -584,7 +586,7 @@ export function StatusPicker({ job, onUpdate, onStatusFocus, onStatusBlur }: any
   );
 }
 
-function JobRow({ job, logo, wide, isAdmin, knownSkills, referrals, promptOpen, onUpdate, onPromptDone, onStatusFocus, onStatusBlur, onDelete, onEdit, onOpenCompany, onOpenInterviews, onGenerate, onUploadDocument, onDeleteDocuments, generating, companyNotInterested, companyFavorite }: any) {
+function JobRow({ job, selected, onToggleSelect, logo, wide, isAdmin, knownSkills, referrals, promptOpen, onUpdate, onPromptDone, onStatusFocus, onStatusBlur, onDelete, onEdit, onOpenCompany, onOpenInterviews, onGenerate, onUploadDocument, onDeleteDocuments, generating, companyNotInterested, companyFavorite, applyRow }: any) {
   const showApplied = job.status === 'Applied' || job.proposed_salary != null || Boolean(job.application_notes);
   // The Interviews page is offered while interviewing, and stays reachable
   // afterwards (Offer, Not Moving Forward, …) once interviews were recorded.
@@ -603,10 +605,14 @@ function JobRow({ job, logo, wide, isAdmin, knownSkills, referrals, promptOpen, 
 
   const mainRow = (
     <tr className={wide ? 'main-row' : undefined}>
-      <td className="cell-id" rowSpan={span}>{job.id}</td>
+      <td className="cell-id" rowSpan={span}>
+        <label className="cell-select"><input type="checkbox" checked={selected} onChange={() => onToggleSelect(job.id)}
+          aria-label={`Select ${job.title} at ${job.company}`} />{job.id}</label>
+      </td>
       <td className="cell-date" rowSpan={span}>
         {job.date_found}
         {isRecentlyAdded(job) && <><br /><span className="just-added" title={addedTitle(job)}>Just added</span></>}
+        {applyTag(applyRow) && <><br /><ApplyTag row={applyRow} /></>}
       </td>
       <td className="cell-title" rowSpan={span}>
         <a href={jobHref(job.url)} target="_blank" rel="noopener noreferrer">{job.title}</a>
@@ -762,7 +768,7 @@ function SortableHeader({ label, sortKey, sort, onSort, width }: any) {
 // prompt (rejection reason, application details) hasn't been completed yet.
 // companyReferrals: company name -> names of past referrers, for the
 // Referred-by drop-down.
-export default function JobTable({ jobs, logos, sort, onSort, knownSkills = [], promptIds = new Set(), onUpdate, onPromptDone, onStatusFocus = () => {}, onStatusBlur = () => {}, onDelete, onEdit, onOpenCompany, onOpenInterviews, onGenerate, onUploadDocument, onDeleteDocuments, generatingIds, flaggedCompanies, favoriteCompanies, companyReferrals = new Map(), isAdmin = true }: any) {
+export default function JobTable({ selectedIds = new Set(), onToggleSelect = () => {}, jobs, logos, sort, onSort, knownSkills = [], promptIds = new Set(), onUpdate, onPromptDone, onStatusFocus = () => {}, onStatusBlur = () => {}, onDelete, onEdit, onOpenCompany, onOpenInterviews, onGenerate, onUploadDocument, onDeleteDocuments, generatingIds, flaggedCompanies, favoriteCompanies, companyReferrals = new Map(), applyRows = new Map(), isAdmin = true }: any) {
   const wide = useWideLayout();
   if (!jobs.length) {
     return <div className="empty-state">No jobs match the current filters.</div>;
@@ -789,6 +795,8 @@ export default function JobTable({ jobs, logos, sort, onSort, knownSkills = [], 
             <JobRow
               key={job.id}
               job={job}
+              selected={selectedIds.has(job.id)}
+              onToggleSelect={onToggleSelect}
               logo={logos?.get(job.company)}
               wide={wide}
               isAdmin={isAdmin}
@@ -807,6 +815,7 @@ export default function JobTable({ jobs, logos, sort, onSort, knownSkills = [], 
               onUploadDocument={onUploadDocument}
               onDeleteDocuments={onDeleteDocuments}
               generating={generatingIds.has(job.id)}
+              applyRow={applyRows.get(job.id)}
               companyNotInterested={flaggedCompanies.has(job.company)}
               companyFavorite={favoriteCompanies.has(job.company)}
             />

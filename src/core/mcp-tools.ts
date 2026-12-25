@@ -6,7 +6,8 @@ import { composeInterestedEmail } from './email.js';
 import { researchCompany, findNewCompanyLogo } from './research.js';
 import { generateInterviewQuestions } from './interview.js';
 import { getRun, runAllowance, countRunJobs, searchConfig, SEARCH_FIELDS } from './search.js';
-import { answersPath, readAnswers, addAnswers, jobDocumentPaths } from './application.js';
+import { answersPath, addAnswers, applicationProfile } from './application.js';
+import { nextApplication, finishApplication } from './queue.js';
 
 // The tools an automated search run gets. The rest (person, interview and contact writes,
 // delete_job, document generation) are withheld, which enforces the search skill's rule
@@ -415,18 +416,29 @@ server.registerTool('get_application_profile', {
 }, async ({ job_id }) => {
   const job = getJob({ id: job_id });
   if (!job) throw new Error('Job not found');
-  const person = getPerson(job.person_id);
-  const answers = readAnswers(person);
-  return ok({
-    job: { id: job.id, title: job.title, company: job.company, url: job.url, status: job.status },
-    person: { name: person.name, preferred_name: person.preferred_name, email: person.email },
-    answers_path: answers.path,
-    answers_file_created: answers.created,
-    answers: answers.text,
-    documents: jobDocumentPaths(job),
-    standard_resume: person.resume_path || null
-  });
+  return ok(applicationProfile(job));
 });
+
+server.registerTool('next_application', {
+  title: 'Next application in the queue',
+  description: 'Take the next job from the person\'s application queue (jobs they picked in JobTracker with "Start applying") and return everything needed to fill in its form in the browser: what get_application_profile returns, plus `instructions` to follow and the queue\'s counts. `resumed: true` means an earlier session had started this job: find out whether it was already submitted before filling anything. `ready` lists the jobs already filled in and waiting for the person to submit. `wait: true` means no other job can start until one of those is submitted (`max_open` is the person\'s limit). `done: true` means nothing is left; `queue` then lists how each job ended. Record every job with finish_application ("ready" once it is filled in) before taking the next.',
+  inputSchema: {
+    person: personArg,
+    job_id: z.number().int().optional().describe('Take this queued job instead of the next one, e.g. one that was waiting for the person and is now unblocked')
+  }
+}, async ({ person, job_id }) => ok(await nextApplication(resolvePerson(person).id, job_id)));
+
+server.registerTool('finish_application', {
+  title: 'Record a queued application',
+  description: 'Record how one application from next_application stands. "ready": it is filled in, checked and waiting in its tab for the person to submit; call this again with the outcome once they have. "applied": the application was submitted (the site confirmed it, or the person said so); sets the job\'s status to Applied. "needs_you": it can\'t go on without the person (sign-in, CAPTCHA, an unanswered question), so it is set aside and the queue moves on. "closed": the posting is gone or no longer takes applications; sets the job\'s status to No Longer Available. "skipped": it won\'t be applied to for another reason, such as the person said to skip it; the job\'s status is left alone. Never record "applied" for a form that was only filled in.',
+  inputSchema: {
+    job_id: z.number().int(),
+    result: z.enum(['ready', 'applied', 'needs_you', 'closed', 'skipped']),
+    note: z.string().optional().describe('Why it is needs_you, closed or skipped, shown to the person in JobTracker. Required for those three.'),
+    proposed_salary: z.number().int().optional().describe('With "applied": the annual salary in dollars asked for in the application, if it asked'),
+    application_notes: z.string().optional().describe('With "applied": anything about the application worth remembering in an interview. Replaces the job\'s existing application notes.')
+  }
+}, async ({ job_id, result, ...details }) => ok(finishApplication(job_id, result, details)));
 
 server.registerTool('save_application_answers', {
   title: 'Save application answers',

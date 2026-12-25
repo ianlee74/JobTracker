@@ -3,7 +3,7 @@ import path from "node:path";
 import { findClaude, installText, programInfo, resolveEnv, userPath } from "./programs.js";
 import { execCli, neutralDir, resetPhrase, subscriptionEnv } from "./cli.js";
 import { blocksAsText, webNote } from "./text.js";
-import { ProviderError, type GenerateRequest, type Provider } from "./types.js";
+import { ProviderError, type GenerateRequest, type Provider, type ProviderStatus } from "./types.js";
 
 /**
  * Claude subscription: the Claude Code CLI (`claude -p`) with its own sign-in. Its settings,
@@ -28,23 +28,27 @@ async function env() {
 
 const notFound = () => new ProviderError("not_ready", `Claude Code isn't installed. ${installText("claude-code")}`);
 
+/** Whether Claude Code is signed in to a subscription in this environment. */
+export async function claudeSignIn(e: NodeJS.ProcessEnv): Promise<ProviderStatus> {
+  const info = programInfo("claude-code");
+  const [file] = findClaude(e);
+  const r = await execCli(file!, ["auth", "status", "--json"], "", { env: e, cwd: neutralDir(), timeoutMs: 30_000 });
+  if (r.code === 127) return { ready: false, detail: "Claude Code isn't installed.", installSteps: info.installSteps, installUrl: info.installUrl };
+  try {
+    const s = JSON.parse(r.stdout);
+    if (s.loggedIn && s.authMethod !== "api_key") return { ready: true, detail: `Signed in${s.subscriptionType ? ` (Claude ${s.subscriptionType})` : ""}.` };
+    if (s.loggedIn) return { ready: false, detail: "Claude Code is signed in with an API key, not a subscription. Run `claude` and sign in with your Claude account." };
+  } catch {}
+  return { ready: false, detail: "Claude Code isn't signed in. Run `claude` in a terminal and sign in." };
+}
+
 export const claudeCode: Provider = {
   id: "claude-code",
   title: "Claude subscription",
   defaultModel: "opus",
 
   async status() {
-    const info = programInfo("claude-code");
-    const e = await env();
-    const [file] = findClaude(e);
-    const r = await execCli(file!, ["auth", "status", "--json"], "", { env: e, cwd: neutralDir(), timeoutMs: 30_000 });
-    if (r.code === 127) return { ready: false, detail: "Claude Code isn't installed.", installSteps: info.installSteps, installUrl: info.installUrl };
-    try {
-      const s = JSON.parse(r.stdout);
-      if (s.loggedIn && s.authMethod !== "api_key") return { ready: true, detail: `Signed in${s.subscriptionType ? ` (Claude ${s.subscriptionType})` : ""}.` };
-      if (s.loggedIn) return { ready: false, detail: "Claude Code is signed in with an API key, not a subscription. Run `claude` and sign in with your Claude account." };
-    } catch {}
-    return { ready: false, detail: "Claude Code isn't signed in. Run `claude` in a terminal and sign in." };
+    return claudeSignIn(await env());
   },
 
   async models() {

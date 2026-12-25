@@ -40,7 +40,7 @@ The title bar holds the app's controls:
   it again. JobTracker remembers the sidebar's state.
 - The **person selector** at the top right picks whose jobs you see, or adds a person.
 - **⚙** opens **Settings**, a full-window page: **← Back** at the top left and a page per section
-  (Profile, Job search, Resume & documents, AI, MCP connections, Skills, Data, App). The person
+  (Profile, Job search, Resume & documents, Applying, AI, MCP connections, Skills, Data, App). The person
   sections share one **Save settings**; switching sections keeps unsaved edits.
 - **⛶** (or **F11**) toggles full screen. The title bar stays visible there, with
   **Exit full screen** and Close.
@@ -146,6 +146,8 @@ same configuration.
 | `generate_documents` | Tailored resume + cover letter for one job |
 | `configure_document_generation` | View/set one person's standard resume path, documents folder and standard application answers file |
 | `get_application_profile` | Everything needed to fill one job's application form: the job and its URL, the person's standard application answers, and the files to attach |
+| `next_application` | The next job in a person's application queue, with everything needed to fill in its form and the instructions to follow |
+| `finish_application` | Record how a queued application stands: `ready` (filled in, waiting for you to submit), `applied` (sets the job to Applied), `closed` (sets it to No Longer Available), `needs_you` or `skipped` |
 | `save_application_answers` | Add new question/answer rows to a person's standard application answers file (existing answers are never changed) |
 
 
@@ -231,7 +233,7 @@ template is built by `node scripts/build-resume-template.mjs`.
 
 Each person has a **standard application answers** file: a Markdown file of the answers they
 give on application forms (contact details, work authorization, salary, screening questions).
-Settings → Resume & documents points to it. Left blank, it is
+Settings → Applying points to it. Left blank, it is
 `Job_Application_Standard_Answers.md` next to the resume, created from a blank template the first
 time it is needed.
 
@@ -245,6 +247,32 @@ At the end it lists the new questions with your answers, for the answers file.
 
 In Claude Code or Claude Desktop, the same skill uses `get_application_profile`, then
 `save_application_answers` and `update_job` instead.
+
+### Applying to several jobs
+
+Tick jobs in the jobs list, in either view. A bar above the list then offers, for the ticked jobs
+each one fits:
+
+1. **Mark Interested**, for new jobs.
+2. **Generate docs**, which writes the missing resumes and cover letters one job at a time. It
+   shows its progress, can be stopped, and carries on past a job that fails.
+3. **Start applying**, for jobs with both documents and a web address. It puts them in the
+   **application queue** and opens Claude Code in its own window to work through them.
+
+Claude runs on your Claude subscription, never an API key, as JobTracker's searches do. It needs
+Claude Code signed in to your Claude account and the Claude in Chrome extension; JobTracker's own
+tools are connected for you. Claude opens each job, fills in every page from
+your standard answers, attaches the documents and reports what it filled in. It leaves
+each one open in its own tab for you to review and **Submit**, and fills in the next one meanwhile.
+Up to 3 wait for you at once; change that in Settings → Applying → **Automated applications
+open at once**. It never limits applications you fill in yourself. When you submit one, Claude marks the job Applied. A job that needs you
+(a sign-in, a CAPTCHA, a question your answers don't cover) is set aside with a note, and Claude
+carries on with the rest. A job whose posting has closed is set to No Longer Available.
+
+The queue shows above the jobs list and updates as Claude works. Each job Claude has started is also
+tagged in the list and its details: **Applying…**, **Ready to submit** or **Applying: needs you**. It is saved, so if Claude's
+window is closed, **Start Claude** carries on. **Copy prompt** is for a Claude Code session you
+started yourself.
 
 ## Interviews & contacts
 
