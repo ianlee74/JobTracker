@@ -494,6 +494,7 @@ table .company-mark, .company-header .company-mark {
 .assistant-error { padding: 8px 10px; border: 1px solid var(--status-no-longer-available); border-radius: 8px; }
 .assistant-waiting { flex: none; max-height: 32%; overflow: auto; list-style: none; margin: 0; padding: 4px 12px; border-top: 1px solid var(--border); }
 .assistant-waiting li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; padding: 7px 0; }
+.assistant-waiting li .link-btn { text-align: left; }
 .assistant-waiting li + li { border-top: 1px solid var(--border); }
 .assistant-waiting details { flex-basis: 100%; color: var(--text-muted); font-size: 13px; }
 .assistant-waiting details:not([open]) summary { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
