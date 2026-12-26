@@ -306,6 +306,9 @@ panel's heading says whether it is working or waiting for you.
 - A question about salary shows the job's posted range. An amount outside it, from you or from your
   standard answers, is flagged and used only if you confirm it. The salary entered on the form is
   recorded as the job's proposed salary once you've submitted.
+- When the queue is finished, Claude offers to add the new answers to your standard answers. Tick the ones to
+  keep, and reword any of them first, such as to take out an employer's name. Only the ticked ones are saved, as you
+  left them; the forms already filled in don't change.
 - It asks before using a website that isn't a queued job's, attaching a file from outside your
   documents folder (other than your resume), saving to your standard answers, or pressing a button
   it recognizes as Submit on an application you haven't approved. It never types passwords. It can't recognize every site's final

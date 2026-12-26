@@ -334,6 +334,42 @@ test("an allowed site is not asked about again, and a cancelled request goes awa
   expect(s.state.pending).toEqual([]);
 });
 
+test("the person picks which standard answers are saved, and can reword them", () => {
+  const { s, last } = session();
+  const answers = [
+    { question: "Why this role?", answer: "I love Acme", section: "Screening Questions" },
+    { question: "Notice period?", answer: "Two weeks" },
+    { question: "Worked at Acme?", answer: "No" },
+  ];
+  const save = (id: string, input: any) => s.receive({ type: "control_request", request_id: id, request: { subtype: "can_use_tool", tool_name: "mcp__jobtracker__save_application_answers", input } });
+  save("a", { person: "Ann", answers });
+  expect(s.state.pending).toMatchObject([{ kind: "approval", answers: answers.map((a) => ({ ...a, keep: true })) }]);
+  s.chooseAnswers("a", [{ keep: true, answer: " I like the work " }, { keep: true, answer: "Two weeks" }, { keep: false, answer: "No" }]);
+  s.approve("a", true);
+  expect(last()).toEqual({ behavior: "allow", updatedInput: { person: "Ann", answers: [{ ...answers[0], answer: "I like the work" }, answers[1]] } });
+  expect(s.state.items.at(-1)?.text).toBe("Saving 2 of 3 to your standard answers.");
+
+  // As they were, when nothing is changed.
+  save("b", { person: "Ann", answers });
+  s.approve("b", true);
+  expect(last().updatedInput).toEqual({ person: "Ann", answers });
+
+  // None kept, or refused: the tool isn't called, since it takes no empty list.
+  save("c", { person: "Ann", answers });
+  s.chooseAnswers("c", answers.map((a, i) => (i ? { keep: false, answer: a.answer } : { keep: true, answer: " " })));
+  s.approve("c", true);
+  expect(last().behavior).toBe("deny");
+  save("d", { person: "Ann", answers });
+  s.approve("d", false);
+  expect(last()).toMatchObject({ behavior: "deny", message: expect.stringContaining("don't offer them again") });
+
+  // Not what the tool takes: a plain yes or no, and the tool says what is wrong.
+  save("e", { person: "Ann", answers: [{ question: "Q" }] });
+  expect(s.state.pending[0]?.answers).toBeUndefined();
+  s.approve("e", true);
+  expect(last().updatedInput).toEqual({ person: "Ann", answers: [{ question: "Q" }] });
+});
+
 test("Stop answers what was waiting and keeps the conversation", () => {
   const { s, sent } = session();
   s.receive({ type: "control_request", request_id: "a", request: { subtype: "can_use_tool", tool_name: "Bash", input: {} } });

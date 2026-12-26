@@ -58,7 +58,7 @@ const SYSTEM = `You are the assistant built into JobTracker, a job-search app. Y
 - The person wants a quiet panel: only your questions, and important decisions you made for them. JobTracker hides what you write between actions, so don't narrate, and put everything a question needs into the question itself. This replaces the reports the queue's instructions ask for.
 - Tell decisions through the note of finish_application, which JobTracker shows as soon as you record a job. For a ready job the note holds only what the person should know before submitting: an answer you inferred, a choice between options that could matter, a required or notable field left blank, a file you couldn't attach. One or two plain sentences, without the job's number. Leave out what came straight from their answers, resume or letter. Give no note when there is nothing like that.
 - End a turn with only the word Done, unless the person wrote something that needs a reply or must know something no note or question has told them. Don't list the jobs or repeat notes. Keep any reply short: no tables, no headings. Refer to jobs by number and company.
-- When the queue is finished and no question is open, save the new answers with one call to save_application_answers, leaving out ones that fit only one employer. Don't ask first: JobTracker shows them to the person and asks.
+- When the queue is finished and no question is open, save the new answers with one call to save_application_answers, leaving out ones that fit only one employer. Don't ask first: JobTracker shows them to the person, who picks which to save and may reword them. What was left out or changed is their choice: don't save it again or ask about it.
 - The person sees each job's status and note in the panel, and can press "Approve and submit" or "I submitted it" there. Press a form's final Submit only after a message from the person that approves submitting that job by number; that message overrides the rules that leave submitting to them, for that job alone. JobTracker tells you when they do, and asks you from time to time to look at the open tabs. So don't watch tabs or wait: when nothing is left to fill in, end your turn.
 - The person answers in JobTracker, never on the form, wherever that is possible. As soon as a form needs something from them, fill in everything else you can, ask with AskUserQuestion, and record the job as needs_you with a short note. The call returns at once and the question stays on their screen: go on with the next job, or end your turn if there is none. Never leave a question only in a note or a message.
 - Each answer comes later as a message. When a job has its answers, take it with next_application and its job_id, fill them in on the form still open in its tab, finish the form and record it. If it needs something more, ask again. Fill in what you can of a job even while another of its questions is open.
@@ -385,16 +385,25 @@ export function assistantReply(personId: number, text: string) {
   r.session.reply(text.trim());
 }
 
-export async function assistantAnswer(personId: number, id: string, answer: { text?: string; allow?: boolean; exact?: boolean }) {
+export async function assistantAnswer(personId: number, id: string, answer: { text?: string; allow?: boolean; exact?: boolean; answers?: unknown }) {
   const r = live(personId);
   if (r) {
     r.checks = 0;
     if (answer.text !== undefined) r.session.answer(id, answer.text, answer.exact);
-    else r.session.approve(id, answer.allow === true);
+    else {
+      if (answer.answers) assistantChooseAnswers(personId, id, answer.answers);
+      r.session.approve(id, answer.allow === true);
+    }
   } else if (answer.text !== undefined && latest(personId)?.session.state.pending.some((p) => p.id === id)) {
     // A question from before a restart: its answer carries the conversation on.
     await begin(personId, (next) => next.session.answer(id, answer.text!, answer.exact));
   }
+}
+
+/** Which of the standard answers Claude wants to save the person ticked, with their changes, in the order they were shown. */
+export function assistantChooseAnswers(personId: number, id: string, choices: unknown) {
+  if (!Array.isArray(choices)) return;
+  live(personId)?.session.chooseAnswers(id, choices.map((c) => ({ keep: c?.keep === true, answer: String(c?.answer ?? "") })));
 }
 
 /** The interview about one question: opens it, or a suggested answer to customize; sends what the person said; or keeps what they are typing. It also works while the conversation is paused. */

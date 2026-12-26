@@ -236,7 +236,8 @@ queued jobs needs and turns the rest into questions for the person. That include
 outside the posted range ([salary.ts](src/shared/salary.ts)), which `finishApplication` also refuses for any
 other session unless the person confirmed it. Recognizing Submit there
 is a safeguard by name, not a guarantee. "Approve and submit" allows it for one job, and only in the tab whose
-form was filled in for that job. The process lives until it is closed or the app quits.
+form was filled in for that job. For `save_application_answers` the person picks and rewords the answers on the card,
+and the session replaces the call's input with what they kept. The process lives until it is closed or the app quits.
 
 The conversation outlives the process. What the panel shows, and which job's form each tab holds, is saved in
 `data/assistant/<person id>.json`, and Claude Code keeps its own transcript. The next process runs with
