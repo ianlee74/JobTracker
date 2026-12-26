@@ -504,6 +504,17 @@ if (!db.prepare('SELECT 1 FROM people LIMIT 1').get()) {
   }
 }
 
+// Migration: jobs.via_recruiter — 1 when a recruiter is handling this job for the
+// candidate, so they must not apply for it themselves. Such a job can't be ticked
+// in the jobs list, and the application queue and prompts refuse it (see
+// applyRefusal in application.ts).
+{
+  const cols = db.prepare('PRAGMA table_info(jobs)').all().map(c => c.name);
+  if (!cols.includes('via_recruiter')) {
+    db.exec('ALTER TABLE jobs ADD COLUMN via_recruiter INTEGER NOT NULL DEFAULT 0');
+  }
+}
+
 // Migration: more company profile fields. ticker is the stock symbol of a
 // publicly traded company (the UI links it to Fidelity's research page);
 // gross_revenue is free text ("$245.1B (FY2024)") since sources report it in
@@ -1025,8 +1036,8 @@ export function addJobs(jobs, defaultPersonId, { skipPreviouslyRejected = false 
     return rejectedKeys.get(personId);
   };
   const insert = db.prepare(`
-    INSERT INTO jobs (person_id, date_found, title, company, url, category, salary, salary_min, salary_max, salary_confidence, fit, status, note, level, rejection_reason, missing_skills, proposed_salary, application_notes, referred_by, status_changed_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    INSERT INTO jobs (person_id, date_found, title, company, url, category, salary, salary_min, salary_max, salary_confidence, fit, status, note, level, rejection_reason, missing_skills, proposed_salary, application_notes, referred_by, via_recruiter, status_changed_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
     ON CONFLICT(person_id, url) DO NOTHING
   `);
   const results: any = { added: 0, skipped: 0, skippedRejected: [], jobs: [] };
@@ -1066,7 +1077,8 @@ export function addJobs(jobs, defaultPersonId, { skipPreviouslyRejected = false 
       reason === 'Not Qualified' ? normalizeSkills(job.missing_skills) : '',
       normalizeProposedSalary(job.proposed_salary),
       job.application_notes || '',
-      referredBy
+      referredBy,
+      job.via_recruiter ? 1 : 0
     );
     if (info.changes > 0) {
       results.added++;
@@ -1082,12 +1094,12 @@ export function addJobs(jobs, defaultPersonId, { skipPreviouslyRejected = false 
   return results;
 }
 
-const EDITABLE_FIELDS = ['person_id', 'date_found', 'title', 'company', 'url', 'category', 'salary', 'salary_min', 'salary_max', 'salary_confidence', 'fit', 'status', 'note', 'user_note', 'level', 'rejection_reason', 'missing_skills', 'proposed_salary', 'application_notes', 'referred_by'];
+const EDITABLE_FIELDS = ['person_id', 'date_found', 'title', 'company', 'url', 'category', 'salary', 'salary_min', 'salary_max', 'salary_confidence', 'fit', 'status', 'note', 'user_note', 'level', 'rejection_reason', 'missing_skills', 'proposed_salary', 'application_notes', 'referred_by', 'via_recruiter'];
 
 // The subset of job fields a non-admin user may change on their own jobs.
 // The application details and the referral belong to the candidate — they're
 // the one applying, and the one who knows who referred them.
-export const USER_EDITABLE_JOB_FIELDS = ['status', 'rejection_reason', 'missing_skills', 'user_note', 'proposed_salary', 'application_notes', 'referred_by'];
+export const USER_EDITABLE_JOB_FIELDS = ['status', 'rejection_reason', 'missing_skills', 'user_note', 'proposed_salary', 'application_notes', 'referred_by', 'via_recruiter'];
 
 export function updateJob({ id, url, personId }: any, fields) {
   const job = getJob({ id, url, personId });
@@ -1137,6 +1149,9 @@ export function updateJob({ id, url, personId }: any, fields) {
   }
   if ('referred_by' in fields) {
     fields = { ...fields, referred_by: String(fields.referred_by ?? '').trim() };
+  }
+  if ('via_recruiter' in fields) {
+    fields = { ...fields, via_recruiter: fields.via_recruiter ? 1 : 0 };
   }
   const updates = Object.entries(touch(fields)).filter(([k]) => EDITABLE_FIELDS.includes(k) || k === 'updated_at' || k === 'status_changed_at');
   if (!updates.length) return job;

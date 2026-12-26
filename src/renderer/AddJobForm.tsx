@@ -40,6 +40,7 @@ const EMPTY = {
   proposed_salary: '',
   application_notes: '',
   referred_by: '',
+  via_recruiter: false,
   note: ''
 };
 
@@ -65,6 +66,7 @@ function formFromJob(job) {
     proposed_salary: job.proposed_salary ?? '',
     application_notes: job.application_notes || '',
     referred_by: job.referred_by || '',
+    via_recruiter: Boolean(job.via_recruiter),
     note: job.note || ''
   };
 }
@@ -154,6 +156,7 @@ export function JobForm({ jobs, job, companies = [], knownSkills = [], personId,
             : '',
         application_notes: form.application_notes,
         referred_by: form.referred_by.trim(),
+        via_recruiter: form.via_recruiter ? 1 : 0,
         // An empty level lets the server auto-classify (add) / keep it (edit).
         ...(form.level ? { level: form.level } : {})
       };
@@ -374,7 +377,7 @@ export function JobForm({ jobs, job, companies = [], knownSkills = [], personId,
             <input inputMode="numeric" value={formatMoney(form.salary_max)} onChange={setMoney('salary_max')} placeholder="Auto" />
           </div>
         </label>
-        <label>
+        <div className="salary-listed-cell"><label>
           Referred by
           <input
             list="referral-options"
@@ -387,6 +390,10 @@ export function JobForm({ jobs, job, companies = [], knownSkills = [], personId,
             {referralOptions.map(n => <option key={n} value={n} />)}
           </datalist>
         </label>
+        <label className="checkbox-label" title="Keeps JobTracker from filling in an application for this job">
+          <input type="checkbox" checked={form.via_recruiter} onChange={set('via_recruiter')} />
+          Working with a recruiter (don't apply myself)
+        </label></div>
         {form.status === 'Not Moving Forward' && (
           <label>
             Why not moving forward

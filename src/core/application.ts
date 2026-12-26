@@ -127,8 +127,17 @@ export async function documentText(file: string): Promise<string | null> {
   }
 }
 
+/** Why this job must not be applied to from JobTracker, or '' when it may be. */
+export const applyRefusal = (job) => (job.via_recruiter ? 'You are working with a recruiter on this job, so don\'t apply for it yourself' : '');
+
+function refuseApply(job) {
+  const reason = applyRefusal(job);
+  if (reason) throw new Error(`Job ${job.id}: ${reason}.`);
+}
+
 /** Everything needed to fill in one job's application form, for the MCP tools. */
 export async function applicationProfile(job) {
+  refuseApply(job);
   const person = getPerson(job.person_id);
   const answers = readAnswers(person);
   const documents: Record<string, string> = jobDocumentPaths(job);
@@ -164,6 +173,7 @@ export function applyUrl(url: string) {
  * and the answers file.
  */
 export async function applicationPrompt(job) {
+  refuseApply(job);
   const person = getPerson(job.person_id);
   const answers = readAnswers(person);
   const skill = await loadSkill('job-application-filler');
