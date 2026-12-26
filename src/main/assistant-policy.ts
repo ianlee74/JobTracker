@@ -46,6 +46,7 @@ const CLICKS = new Set(["left_click", "double_click", "triple_click", "key"]);
 
 const SUBMIT = /\bsubmit(s|ting)?\b|\bsends? (in )?(my |the |your |this )?application\b|\b(finish|complet|finali[sz])e?(s|es|ing)? (and send )?(my |the |your |this )?application\b/i;
 const NOT_SUBMIT = /\b(without|not|before|don't|doesn't|never) submit/i;
+const PASSWORD = /\bpass(word|code|phrase)\b/i;
 export const isSubmit = (text: string) => SUBMIT.test(text) && !NOT_SUBMIT.test(text);
 
 export function hostOf(url: unknown): string {
@@ -99,6 +100,9 @@ function submits(a: Action, ctx: PolicyContext): boolean {
   return /\b(request)?submit\s*\(/i.test(code) || (/submit/i.test(code) && /\bclick\b|dispatchEvent/.test(code));
 }
 
+/** The names that decide what Claude may do. The page keeps its refs over a restart, so these are kept too. */
+export const guardedLabels = (labels: Map<string, string>) => [...labels].filter(([, name]) => isSubmit(name) || PASSWORD.test(name));
+
 /** The tabs whose form these actions fill in. */
 export function filledTabs(tool: string, input: any): unknown[] {
   return actionsOf(tool, input)
@@ -144,7 +148,7 @@ export function decide(request: any, ctx: PolicyContext): Decision {
     if (code.some((c) => /password/i.test(c) && /\.value\s*=[^=]|setAttribute|execCommand/.test(c))) return { act: "deny", message: NO_PASSWORDS };
   }
   const typesPassword = actions.some((a) =>
-    (a.name === "form_input" || (a.name === "computer" && a.input.action === "type")) && /\bpass(word|code|phrase)\b/i.test(`${labelOf(a, ctx)} ${a.input.action_summary ?? ""}`));
+    (a.name === "form_input" || (a.name === "computer" && a.input.action === "type")) && PASSWORD.test(`${labelOf(a, ctx)} ${a.input.action_summary ?? ""}`));
   if (typesPassword) return { act: "deny", message: NO_PASSWORDS };
 
   const files = actions.filter((a) => a.name === "file_upload").flatMap((a) => (Array.isArray(a.input.paths) ? a.input.paths : [a.input.paths]));

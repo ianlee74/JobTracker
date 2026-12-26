@@ -223,6 +223,95 @@ test("an approved application may be submitted, in its own tab and only until it
   expect(press("g", 60)).toBe("asked");
 });
 
+/** Two jobs filled in, in tabs 50 and 60, and a question about a third; then JobTracker is restarted. */
+function restarted(approve = false) {
+  const { s } = session();
+  s.receive({ type: "system", subtype: "init", session_id: "s-1", tools: ["mcp__claude-in-chrome__navigate"] });
+  for (const [job, tab] of [[5, 50], [6, 60]] as const) {
+    for (const e of [use(`n${job}`, "mcp__jobtracker__next_application", { job_id: job }), result(`n${job}`), use(`f${job}`, "mcp__claude-in-chrome__form_input", { tabId: tab }),
+      finish(`r${job}`, { job_id: job, result: "ready", proposed_salary: null }), result(`r${job}`)]) s.receive(e);
+  }
+  s.receive(use("rd", "mcp__claude-in-chrome__read_page", { tabId: 50 }));
+  s.receive({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "rd", content: 'textbox "Full name" [ref_1]\nbutton "Submit application" [ref_9]\ntextbox "Password" [ref_3]' }] } });
+  s.receive(ask("q", [{ question: "#7 colour?", header: "#7" }]));
+  s.receive({ type: "control_request", request_id: "p", request: { subtype: "can_use_tool", ...chrome("read_page", {}, "careers.acme.com") } });
+  if (approve) s.submit(5);
+  s.ended();
+  const sent: any[] = [];
+  const saved = JSON.parse(JSON.stringify(s.saved()));
+  return { before: s, saved, sent, s: new AssistantSession(ctx(), (m) => sent.push(m), () => {}, undefined, saved) };
+}
+const tabs = (s: AssistantSession, content: string) => {
+  for (const e of [use("t", "mcp__claude-in-chrome__tabs_context_mcp"), { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t", content: [{ type: "text", text: content }] }] } }]) s.receive(e);
+};
+const presses = (s: AssistantSession, sent: any[], tabId: number) => {
+  s.receive({ type: "control_request", request_id: `press${sent.length}`, request: { subtype: "can_use_tool", ...chrome("computer", { action: "left_click", tabId, action_summary: "Clicks Submit application" }) } });
+  return s.state.pending.some((p) => p.kind === "approval") ? "asked" : sent.at(-1).response.response.behavior;
+};
+
+test("a restart keeps the conversation, its questions and its filled-in forms", () => {
+  const { before, saved, s, sent } = restarted();
+  expect(before.state).toMatchObject({ status: "stopped", paused: true });
+  expect(saved).toMatchObject({ sessionId: "s-1", paused: true, ready: [5, 6] });
+  expect(s.state.items).toEqual(before.state.items);
+  // The permission Claude waited for ended with its process; the question didn't.
+  expect(s.state.pending.map((p) => p.id)).toEqual(["q:0"]);
+  s.answer("q:0", "Red");
+  expect(sentText(sent.at(-1))).toContain("Red");
+  expect(new Set(s.state.items.map((i) => i.id)).size).toBe(s.state.items.length);
+  // Each form can still be submitted from its own tab.
+  tabs(s, '{"availableTabs":[{"tabId":50},{"tabId":60}],"tabGroupId":1}');
+  s.submit(5);
+  expect(presses(s, sent, 50)).toBe("allow");
+  expect(presses(s, sent, 60)).toBe("asked");
+});
+
+test("an approval to submit doesn't survive a restart", () => {
+  const { s, sent, saved } = restarted(true);
+  expect(JSON.stringify(saved)).not.toContain("submitting");
+  expect(s.state).toMatchObject({ ready: [5, 6], submitting: [] });
+  expect(presses(s, sent, 50)).toBe("asked");
+});
+
+test("a Submit button or password field seen before a restart is still recognized after it", () => {
+  const { s, sent, saved } = restarted();
+  expect(saved.labels).toEqual([["50:ref_9", "Submit application"], ["50:ref_3", "Password"]]);
+  const does = (id: string, name: string, input: any) => s.receive({ type: "control_request", request_id: id, request: { subtype: "can_use_tool", ...chrome(name, { tabId: 50, ...input }) } });
+  does("pw", "form_input", { ref: "ref_3", value: "x" });
+  expect(sent.at(-1).response.response.behavior).toBe("deny");
+  does("go", "computer", { action: "left_click", ref: "ref_9", action_summary: "Clicks the button" });
+  expect(s.state.pending).toMatchObject([{ id: "q:0" }, { title: "Claude wants to press Submit" }]);
+});
+
+test("forms whose tabs are gone are no longer ready for Claude to submit", () => {
+  const one = restarted().s;
+  tabs(one, '{"availableTabs":[{"tabId":60}],"tabGroupId":1}');
+  expect(one.state.ready).toEqual([6]);
+  const none = restarted().s;
+  tabs(none, "This session's tab group no longer exists.");
+  expect(none.state.ready).toEqual([]);
+  const unread = restarted().s;
+  tabs(unread, "Failed to query tabs");
+  expect(unread.state.ready).toEqual([5, 6]);
+});
+
+test("jobs finished while JobTracker was closed drop out, and a lost conversation has no tabs", () => {
+  const { s } = restarted();
+  s.keepJobs(new Set([6]));
+  expect(s.state).toMatchObject({ ready: [6], pending: [] });
+  const { s: gone } = restarted();
+  gone.lost();
+  expect(gone.saved()).toBeNull();
+  expect(gone.state).toMatchObject({ ready: [], pending: [{ id: "q:0" }] });
+});
+
+test("ending the conversation, also a paused one, drops its questions", () => {
+  const { before } = restarted();
+  before.ended("", true);
+  expect(before.state).toMatchObject({ status: "stopped", paused: false, pending: [] });
+  expect(before.saved()).toMatchObject({ paused: false });
+});
+
 test("details of queued jobs are updated without asking; other jobs and tools ask in plain words", () => {
   const c = { ...ctx(), queued: (id: number) => id === 5 };
   const update = (input: any) => decide({ tool_name: "mcp__jobtracker__update_job", input }, c);
