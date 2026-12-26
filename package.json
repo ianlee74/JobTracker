@@ -1,7 +1,7 @@
 {
   "name": "jobtracker",
   "productName": "JobTracker",
-  "version": "2.3.2",
+  "version": "2.4.0",
   "description": "JobTracker: a desktop job-search tracker with automated AI job searches and an MCP server",
   "type": "module",
   "private": true,
