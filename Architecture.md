@@ -239,6 +239,14 @@ is a safeguard by name, not a guarantee. "Approve and submit" allows it for one 
 form was filled in for that job. The process lives until it is closed or the app quits: a new
 one can't see the browser tabs an earlier one opened.
 
+**Interviews** ([answer-interview.ts](src/core/answer-interview.ts)): instead of answering a question, the
+person can have Claude interview them about it. This doesn't go through the assistant's own process, which may be
+busy with other forms for minutes. Each turn is one generation through the provider list with the whole
+interview in it, and returns the next question or a draft. The interview is kept with its question in
+`AssistantSession`, with what the person is typing, so hiding the panel, a failed turn or Claude repeating the
+question loses nothing. If the question goes away first, what they said is left in the panel's log. Only the approved
+text reaches the assistant, to be entered word for word.
+
 The session must see the real database. The Claude desktop app is a packaged Windows app, so a new
 AppData folder created by anything it starts is private to it. [private-copy.ts](src/core/private-copy.ts)
 stops JobTracker from creating or using such a copy, and the MCP server then serves one tool that

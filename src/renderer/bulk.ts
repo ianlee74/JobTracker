@@ -77,5 +77,20 @@ export function assistantStatus(state: any): string {
 export const asksAbout = (pending: any[], jobId: number) =>
   pending.some(p => new RegExp(`#${jobId}(?!\\d)`).test(`${p.question?.header} ${p.question?.question}`));
 
+/**
+ * Whether being interviewed could help with this question. Claude doesn't say which ones are
+ * written answers, so this leaves out what surely isn't: salaries, several choices, and things to
+ * do in Chrome ("Done, carry on").
+ */
+export const canInterview = (ask: any) =>
+  !ask.salary && !ask.question?.multiSelect && !(ask.question?.options ?? []).some(o => /^done\b/i.test(o.label));
+
+/** "812 characters · 140 words", to hold against a form's limit. */
+export function lengthText(text: string): string {
+  const t = text.trim();
+  const words = t ? t.split(/\s+/).length : 0;
+  return `${t.length.toLocaleString('en-US')} characters · ${words.toLocaleString('en-US')} ${words === 1 ? 'word' : 'words'}`;
+}
+
 /** The answer to one of Claude's questions: what was chosen, and what the person wrote. */
 export const questionAnswer = (picked: string[], own: string) => [...picked, own.trim()].filter(Boolean).join(', ');

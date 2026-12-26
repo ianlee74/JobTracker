@@ -287,6 +287,14 @@ panel's heading says whether it is working or waiting for you.
   Claude goes on with other applications while questions wait. **Skip** leaves the field blank.
   Drag the panel's left edge to change its width.
   **Stop** interrupts what it is doing; **End** closes the conversation. Hiding the panel does neither.
+- For a question that wants a written answer ("Walk us through one project you owned"), press
+  **Interview me** instead of picking a draft. Claude asks you about it, one question at a time; tell
+  it the story in your own words. It asks for what a hiring manager would still want to know, then
+  drafts the answer from what you said and your resume. **Write it now** ends the questions early.
+  Edit the draft or say what should change, and press **Use this answer**: that exact text goes on
+  the form. Other applications carry on meanwhile; that one can be submitted once you've used the answer or
+  skipped the question. Interviews use the AI provider set in Settings → AI, as
+  documents do, which can be an API key. How it asks and writes is the **Interviewing you for an answer** skill in Settings → Skills.
 - Jobs that wait for you are listed. Review a filled-in form in Chrome, then either press **Approve and
   submit**, and Claude submits that one application, checks that the site received it and marks it
   Applied, or submit it yourself and press **I submitted it**. **Carry on with it**, for a job that needs you, has Claude take it up again. After you submit, Claude also looks

@@ -91,7 +91,7 @@ export function jobDocumentPaths(job) {
   return Object.fromEntries(listJobDocuments(job.id).map(d => [d.kind, path.resolve(base, d.path)]));
 }
 
-async function documentText(file: string): Promise<string | null> {
+export async function documentText(file: string): Promise<string | null> {
   try {
     return /\.pdf$/i.test(file) ? await pdfText(readFileSync(file).toString('base64')) : await fileText(file);
   } catch {
