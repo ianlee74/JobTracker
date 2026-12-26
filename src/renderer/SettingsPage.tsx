@@ -324,8 +324,8 @@ export default function SettingsPage({ personId, personName, section: requested,
             Applications you fill in yourself are never limited.
           </span>
         </div>
-      <PageCodeSetting />
       </div>
+      <PageCodeSetting />
     </section>
   );
 

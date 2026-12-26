@@ -1141,9 +1141,10 @@ export default function App() {
       </aside>
       )}
       {error && settingsOpen && <div className="error-banner">{error}</div>}
+      {/* The Assistant below is a sibling, so their keys must differ or React leaves copies behind. */}
       {settingsOpen && (
         <SettingsPage
-          key={personId ?? 'none'}
+          key={`settings-${personId ?? 'none'}`}
           personId={personId}
           personName={personName}
           section={settingsSection}
@@ -1391,7 +1392,7 @@ export default function App() {
       )}
 
       {showAssistant && <Assistant
-        key={personId}
+        key={`assistant-${personId}`}
         state={assistant}
         width={assistantWidth}
         onWidth={setAssistantWidth}
