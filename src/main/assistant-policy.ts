@@ -25,6 +25,8 @@ export interface PolicyContext {
   /** Whether Claude may run code it writes on pages: asked once for the whole app. undefined: not yet. */
   pageCode?: () => boolean | undefined;
   setPageCode?: (allow: boolean) => void;
+  /** The person's saved standard answer to exactly this question. */
+  savedAnswer?: (question: string) => string | null;
   /** Whether the person approved submitting the application in this tab. */
   maySubmit?: (tabId: unknown) => boolean;
 }
@@ -119,7 +121,7 @@ export function decide(request: any, ctx: PolicyContext): Decision {
     const name = tool.slice("mcp__jobtracker__".length);
     if (name === "finish_application") return decideFinish(input, ctx);
     if (QUEUE_TOOLS.includes(tool) || /^(list|get)_/.test(name)) return { act: "allow" };
-    if (name === "save_application_answers") return { act: "ask", title: "Save these to your standard answers?", detail: answersText(input), allowLabel: "Save" };
+    if (name === "save_application_answers") return { act: "ask", title: "Save these to your standard answers?", detail: answersText(input, ctx), allowLabel: "Save" };
     if (name === "update_job" && input.person === undefined && input.person_id === undefined && ctx.queued?.(Number(input.id))) return { act: "allow" };
     return { act: "ask", title: `Let Claude ${name.replace(/_/g, " ")} in JobTracker?`, detail: plain(input), allowLabel: "Allow" };
   }
@@ -186,9 +188,9 @@ const pretty = (v: unknown) => JSON.stringify(v, null, 2).slice(0, 2000);
 const plain = (input: any) =>
   Object.entries(input ?? {}).map(([k, v]) => `${k.replace(/_/g, " ")}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join("\n").slice(0, 2000);
 
-function answersText(input: any): string {
+function answersText(input: any, ctx: PolicyContext): string {
   const list = Array.isArray(input?.answers) ? input.answers : [];
-  const lines = list.map((a: any) => `${a.question ?? "?"}\n→ ${a.answer ?? ""}`);
+  const lines = list.map((a: any) => `${a.question ?? "?"}\n→ ${a.answer ?? ""}${a.replaces ? `\nReplaces: ${a.replaces} → ${ctx.savedAnswer?.(a.replaces) ?? "(not found)"}` : ""}`);
   return lines.length ? lines.join("\n\n") : pretty(input);
 }
 
