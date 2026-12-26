@@ -1,4 +1,4 @@
-import { decide, filledTabs, guardedLabels, learnLabels, outcomeLine, type PolicyContext } from "./assistant-policy.js";
+import { decide, filledTabs, guardedLabels, keptAnswers, learnLabels, outcomeLine, type AnswerChoice, type PolicyContext } from "./assistant-policy.js";
 import type { InterviewSoFar, InterviewTurn } from "../core/answer-interview.js";
 import { rangeIn, salaryAmounts, salaryProblems, type PayRange } from "../shared/salary.js";
 
@@ -47,6 +47,8 @@ export interface Pending {
   detail?: string;
   allowLabel?: string;
   denyLabel?: string;
+  /** An approval to save standard answers: which ones to keep, with the person's changes to them. */
+  answers?: AnswerChoice[];
 }
 
 export interface AssistantState {
@@ -308,7 +310,7 @@ export class AssistantSession {
     if (exact && text.trim()) {
       const job = jobOf(q);
       const open = this.state.ready.includes(job) ? ` I have not submitted #${job}; its form is still open in its tab. Add this to it and record it as ready again.` : "";
-      return this.say(`My answer to your question "${q.question}" is the text between the lines. I approved it word for word: enter it exactly as it is. If it doesn't fit the field, ask me; don't shorten it.${open}\n---\n${text.trim()}\n---`, { shown });
+      return this.say(`My answer to your question "${q.question}" is the text between the lines. I approved it word for word: enter it exactly as it is. If it doesn't fit the field, ask me; don't shorten it. If you asked for a fact and not for the form's own text, take the fact from it instead.${open}\n---\n${text.trim()}\n---`, { shown });
     }
     let answer = text.trim() || "(The person skipped this question. Leave it blank and don't ask it again.)";
     // The panel showed these with its warning, so sending the answer is agreeing to it.
@@ -328,10 +330,24 @@ export class AssistantSession {
     this.state.pending = this.state.pending.filter((p) => !gone.includes(p));
   }
 
+  /** Keeps which standard answers the person ticked and how they changed them, so that hiding the panel doesn't lose it. */
+  chooseAnswers(id: string, choices: { keep: boolean; answer: string }[]) {
+    const pending = this.state.pending.find((p) => p.id === id);
+    if (!pending?.answers) return;
+    pending.answers = pending.answers.map((a, i) => (choices[i] ? { ...a, keep: choices[i].keep, answer: choices[i].answer } : a));
+    this.changed();
+  }
+
   approve(id: string, allow: boolean) {
     const ask = this.asks.get(id);
     if (!ask) return;
-    const title = this.state.pending.find((p) => p.id === id)?.title ?? "";
+    const { title = "", answers } = this.state.pending.find((p) => p.id === id) ?? {};
+    if (answers) {
+      // Claude's list becomes what the person kept of it. With nothing kept there is nothing to save.
+      const input = allow ? keptAnswers(ask.request.input, answers) : null;
+      this.add({ kind: "note", text: input ? `Saving ${input.answers.length} of ${answers.length} to your standard answers.` : "Nothing was saved to your standard answers." });
+      return this.settle(id, input ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: ask.refusal });
+    }
     this.add({ kind: "note", text: `${title} ${allow ? "Allowed." : "Not allowed."}`.trim() });
     if (ask.pageCode) {
       // Remembered for good; the action itself still goes through the other checks.
@@ -458,7 +474,7 @@ export class AssistantSession {
     if (d.act === "allow") return this.respond(id, { behavior: "allow", updatedInput: d.input ?? request.input });
     if (d.act === "deny") return this.respond(id, { behavior: "deny", message: d.message });
     this.asks.set(id, { request, sites: d.sites, refusal: d.refusal, input: d.input, salaryKeys: d.salaryKeys, pageCode: d.pageCode });
-    this.state.pending.push({ id, kind: "approval", title: d.title, detail: d.detail, allowLabel: d.allowLabel, denyLabel: d.denyLabel, warning: d.warning });
+    this.state.pending.push({ id, kind: "approval", title: d.title, detail: d.detail, allowLabel: d.allowLabel, denyLabel: d.denyLabel, warning: d.warning, answers: d.answers });
   }
 
   private recorded(input: any) {

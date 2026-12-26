@@ -88,7 +88,8 @@ const jobInput = {
   missing_skills: z.string().optional().describe('Comma-delimited skills the posting requires that the candidate lacks, e.g. "Kubernetes, Go". Only stored when rejection_reason is "Not Qualified".'),
   proposed_salary: z.number().int().nullable().optional().describe('The minimum annual salary (in dollars) the candidate asked for in their application, if the application asked. Usually recorded when the status becomes "Applied".'),
   application_notes: z.string().optional().describe('Notes about the application process worth remembering later in an interview (what was asked, what was claimed, who was contacted, etc.).'),
-  referred_by: z.string().optional().describe('Who referred the candidate to this job (a person\'s name), if anyone. The name is added automatically to the company\'s referrals list (see list_companies).')
+  referred_by: z.string().optional().describe('Who referred the candidate to this job (a person\'s name), if anyone. The name is added automatically to the company\'s referrals list (see list_companies).'),
+  via_recruiter: z.boolean().optional().describe('true when the candidate is working with a recruiter on this job and must not apply for it directly. JobTracker then refuses to queue it or fill in its application.')
 };
 
 function ok(data) {
@@ -160,7 +161,7 @@ server.registerTool('list_jobs', {
     limit: z.number().int().positive().optional().describe('Max rows to return'),
     offset: z.number().int().nonnegative().optional().describe('Skip this many rows first (newest first), to page through a long list with limit: offset 0, then limit, then 2 × limit… until fewer than limit rows come back'),
     include_not_interested_companies: z.boolean().optional().describe('Jobs from companies their owner marked "not interested" are hidden by default; pass true to include them'),
-    brief: z.boolean().optional().describe('Return only id, title, company, status, url, date_found and rejection_reason per job, for scanning a long history (duplicates, past rejections) without the full notes')
+    brief: z.boolean().optional().describe('Return only id, title, company, status, url, date_found, rejection_reason and via_recruiter (when set) per job, for scanning a long history (duplicates, past rejections) without the full notes')
   }
 }, async ({ person, include_not_interested_companies, brief, ...args }) => {
   const rows = listJobs({
@@ -169,7 +170,7 @@ server.registerTool('list_jobs', {
     excludeNotInterestedCompanies: !include_not_interested_companies
   });
   return ok(brief
-    ? rows.map((j: any) => ({ id: j.id, title: j.title, company: j.company, status: j.status, url: j.url, date_found: j.date_found, ...(j.rejection_reason ? { rejection_reason: j.rejection_reason } : {}), ...(person ? {} : { person_name: j.person_name }) }))
+    ? rows.map((j: any) => ({ id: j.id, title: j.title, company: j.company, status: j.status, url: j.url, date_found: j.date_found, ...(j.rejection_reason ? { rejection_reason: j.rejection_reason } : {}), ...(j.via_recruiter ? { via_recruiter: 1 } : {}), ...(person ? {} : { person_name: j.person_name }) }))
     : rows);
 });
 
@@ -227,6 +228,7 @@ server.registerTool('update_job', {
     proposed_salary: z.number().int().nullable().optional().describe('The minimum annual salary (in dollars) the candidate asked for in their application — offer to record it when setting the status to "Applied". null clears it. Kept when the status later moves on (Interviewing, Offer, …).'),
     application_notes: z.string().optional().describe('Notes about the application process worth remembering in an interview — offer to record them when setting the status to "Applied". Replaces the existing notes; kept across later status changes.'),
     referred_by: z.string().optional().describe('Who referred the candidate to this job (a person\'s name); empty string clears it. A new name is added automatically to the company\'s referrals list, which list_companies returns — prefer an existing name from that list when it is the same person.'),
+    via_recruiter: z.boolean().optional().describe('true when the candidate is working with a recruiter on this job and must not apply for it directly: JobTracker then refuses to queue it or fill in its application. Set it to false only when the candidate says so.'),
     note: z.string().optional().describe('Replaces the existing note'),
     append_note: z.string().optional().describe('Appended to the existing note on a new line instead of replacing it'),
     title: z.string().optional(),
@@ -410,7 +412,7 @@ server.registerTool('configure_document_generation', {
 
 server.registerTool('get_application_profile', {
   title: 'Get application profile',
-  description: 'Everything needed to fill out one job\'s online application form: the job (title, company, application URL), the person\'s name and email, their standard application answers (the Markdown answers file, created from a blank template if it doesn\'t exist yet), and the absolute paths of the files to attach (the job\'s tailored resume and cover letter, else the standard resume). Answer form questions only from these answers; leave anything they don\'t cover blank and ask the person, then save their new answers with save_application_answers.',
+  description: 'Everything needed to fill out one job\'s online application form: the job (title, company, application URL), the person\'s name and email, their standard application answers (the Markdown answers file, created from a blank template if it doesn\'t exist yet), and the absolute paths of the files to attach (the job\'s tailored resume and cover letter, else the standard resume). Answer form questions only from these answers, or from what follows from them and `today` ("daily since March 2025" settles "at least 6 months?"). Leave anything else blank and ask the person, for the fact behind the question rather than a yes or no ("When did you start using it daily?"), then save the facts with save_application_answers.',
   inputSchema: {
     job_id: z.number().int().describe('The job being applied for')
   }
@@ -445,13 +447,14 @@ server.registerTool('finish_application', {
 
 server.registerTool('save_application_answers', {
   title: 'Save application answers',
-  description: 'Add new question/answer pairs to one person\'s standard application answers file, after they answered questions it didn\'t cover while filling out an application. Each becomes a table row under its section heading (a new section is added if none matches). Existing answers are never changed; use update_application_answers for that. Save only questions other employers could ask too, worded so they fit any employer, and leave out what the person\'s resume already answers.',
+  description: 'Add new question/answer pairs to one person\'s standard application answers file, after they answered questions it didn\'t cover while filling out an application. Save the fact behind a question, so that it also answers the same thing asked with another number or wording: "When did you first start using AI coding agents daily?" with "March 2025", not "At least 6 months of daily use?" with "Yes". Each becomes a table row under its section heading (a new section is added if none matches). With `replaces`, it takes the place of a saved answer that it improves or corrects; no other saved answer is changed. Leave out questions only one employer would ask and what the person\'s resume already answers. To tidy up the whole file, use get_application_answers instead.',
   inputSchema: {
     person: personArg,
     answers: z.array(z.object({
-      question: z.string().describe('The question as the form asked it'),
-      answer: z.string().describe('The person\'s answer'),
-      section: z.string().optional().describe('The answers file\'s section heading it belongs under, e.g. "Screening Questions" or "Work Authorization". Default "Added while applying".')
+      question: z.string().describe('The question the fact answers, worded generally. The form\'s own wording only when nothing more general lies behind it, e.g. a consent'),
+      answer: z.string().describe('What the person said, as a fact: a start date rather than a length of time, an amount or limit rather than yes or no, with "(as of <month and year>)" if it changes'),
+      section: z.string().optional().describe('The answers file\'s section heading it belongs under, e.g. "Screening Questions" or "Work Authorization". Default "Added while applying".'),
+      replaces: z.string().optional().describe('The question of a saved answer, exactly as the file has it, that this one replaces, e.g. "Years of C# experience" by a start date. Only when the person agreed and the new answer says everything the old one did')
     })).min(1)
   }
 }, async ({ person, answers }) => ok(addAnswers(resolvePerson(person), answers)));

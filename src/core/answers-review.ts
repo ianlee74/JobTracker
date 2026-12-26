@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { cell, documentText, ensureAnswersFile, insertRow, readAnswers } from './application.js';
+import { cell, documentText, ensureAnswersFile, insertRow, readAnswers, today } from './application.js';
 import { loadSkill } from './generate.js';
 import { dataDir } from './paths.js';
 
@@ -132,6 +132,7 @@ export async function answersForReview(person) {
   const skill = await loadSkill(SKILL);
   const resume = person.resume_path ? path.resolve(person.resume_path) : null;
   return {
+    today: today(),
     person: person.name,
     instructions: skill.instructions,
     answers_path: answers.path,

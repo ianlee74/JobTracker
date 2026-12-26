@@ -29,6 +29,8 @@ export interface PolicyContext {
   answerChanges?: (changes: any) => string;
   /** The person this conversation is for. */
   person?: string;
+  /** The person's saved standard answer to exactly this question. */
+  savedAnswer?: (question: string) => string | null;
   /** Whether the person approved submitting the application in this tab. */
   maySubmit?: (tabId: unknown) => boolean;
 }
@@ -36,7 +38,17 @@ export interface PolicyContext {
 export type Decision =
   | { act: "allow"; input?: any }
   | { act: "deny"; message: string }
-  | { act: "ask"; title: string; detail: string; allowLabel: string; denyLabel?: string; sites?: string[]; refusal?: string; warning?: boolean; input?: any; salaryKeys?: string[]; pageCode?: boolean };
+  | { act: "ask"; title: string; detail: string; allowLabel: string; denyLabel?: string; sites?: string[]; refusal?: string; warning?: boolean; input?: any; salaryKeys?: string[]; pageCode?: boolean; answers?: AnswerChoice[] };
+
+/** One of the answers Claude wants to add to the standard answers: whether to keep it, and its text as the person wants it. */
+export interface AnswerChoice {
+  question: string;
+  answer: string;
+  section?: string;
+  /** The saved answer this one takes the place of; answer is null when the file has no such question. */
+  replaces?: { question: string; answer: string | null };
+  keep: boolean;
+}
 
 /** JobTracker tools that never need asking; also given to Claude Code as its allow list. */
 export const QUEUE_TOOLS = ["next_application", "finish_application", "get_application_profile", "get_job"].map((t) => `mcp__jobtracker__${t}`);
@@ -123,7 +135,12 @@ export function decide(request: any, ctx: PolicyContext): Decision {
     const name = tool.slice("mcp__jobtracker__".length);
     if (name === "finish_application") return decideFinish(input, ctx);
     if (QUEUE_TOOLS.includes(tool) || /^(list|get)_/.test(name)) return { act: "allow" };
-    if (name === "save_application_answers") return { act: "ask", title: "Save these to your standard answers?", detail: answersText(input), allowLabel: "Save" };
+    if (name === "save_application_answers") {
+      return {
+        act: "ask", title: "Save these to your standard answers?", detail: answersText(input, ctx), allowLabel: "Save", denyLabel: "Don't save", answers: answerChoices(input, ctx),
+        refusal: "The person doesn't want any of these saved. Carry on without it, and don't offer them again.",
+      };
+    }
     if (name === "update_application_answers" && ctx.answerChanges) {
       try {
         // Shown from the file itself, and always for this person's own file.
@@ -135,7 +152,8 @@ export function decide(request: any, ctx: PolicyContext): Decision {
         return { act: "deny", message: `Not possible, so the person wasn't asked: ${(err as Error).message}` };
       }
     }
-    if (name === "update_job" && input.person === undefined && input.person_id === undefined && ctx.queued?.(Number(input.id))) return { act: "allow" };
+    // The recruiter flag is what keeps a job from being applied to, so only the person changes it.
+    if (name === "update_job" && input.via_recruiter === undefined && input.person === undefined && input.person_id === undefined && ctx.queued?.(Number(input.id))) return { act: "allow" };
     return { act: "ask", title: `Let Claude ${name.replace(/_/g, " ")} in JobTracker?`, detail: plain(input), allowLabel: "Allow" };
   }
   if (tool === "ToolSearch") return { act: "allow" };
@@ -201,10 +219,27 @@ const pretty = (v: unknown) => JSON.stringify(v, null, 2).slice(0, 2000);
 const plain = (input: any) =>
   Object.entries(input ?? {}).map(([k, v]) => `${k.replace(/_/g, " ")}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join("\n").slice(0, 2000);
 
-function answersText(input: any): string {
+function answersText(input: any, ctx: PolicyContext): string {
   const list = Array.isArray(input?.answers) ? input.answers : [];
-  const lines = list.map((a: any) => `${a.question ?? "?"}\n→ ${a.answer ?? ""}`);
+  const lines = list.map((a: any) => `${a.question ?? "?"}\n→ ${a.answer ?? ""}${a.replaces ? `\nReplaces: ${a.replaces} → ${ctx.savedAnswer?.(a.replaces) ?? "(not found)"}` : ""}`);
   return lines.length ? lines.join("\n\n") : pretty(input);
+}
+
+/** The answers for the person to pick from and reword; undefined when they aren't what the tool takes, which leaves a plain yes or no. */
+function answerChoices(input: any, ctx: PolicyContext): AnswerChoice[] | undefined {
+  const list: any[] = Array.isArray(input?.answers) ? input.answers : [];
+  if (!list.length || list.some((a) => typeof a?.question !== "string" || typeof a.answer !== "string" || !["string", "undefined"].includes(typeof a.replaces))) return undefined;
+  return list.map((a) => ({
+    question: a.question, answer: a.answer, keep: true,
+    ...(typeof a.section === "string" ? { section: a.section } : {}),
+    ...(a.replaces?.trim() ? { replaces: { question: a.replaces, answer: ctx.savedAnswer?.(a.replaces) ?? null } } : {}),
+  }));
+}
+
+/** The tool's input with only the answers the person kept, as they reworded them; null when none are left. */
+export function keptAnswers(input: any, choices: AnswerChoice[]): any {
+  const answers = choices.flatMap((c, i) => (c.keep && c.answer.trim() ? [{ ...input.answers[i], answer: c.answer.trim() }] : []));
+  return answers.length ? { ...input, answers } : null;
 }
 
 /** Refuses to call a form ready with a salary outside the posted range, until the person agrees. */

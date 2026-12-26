@@ -219,7 +219,9 @@ database, not in the prompt, so a new session can resume. A job left `in_progres
 comes back with `resumed: true` because it may already have been submitted. A filled-in job
 is `ready` until the person submits it; `next_application` answers `wait: true` once
 `people.apply_max_open` (default 3) are ready. Claude still fills one form at a time, so there is one
-`in_progress` job. A job whose status is changed elsewhere leaves the queue. The person clicks Submit. Neither tool is available to
+`in_progress` job. A job whose status is changed elsewhere leaves the queue, and so
+does one flagged `via_recruiter`; `applyRefusal` ([application.ts](src/core/application.ts)) keeps such a job out of
+every way to apply. The person clicks Submit. Neither tool is available to
 automated search runs.
 
 **The assistant** ([assistant.ts](src/main/assistant.ts)) is a windowless `claude -p` process per person
@@ -236,7 +238,8 @@ queued jobs needs and turns the rest into questions for the person. That include
 outside the posted range ([salary.ts](src/shared/salary.ts)), which `finishApplication` also refuses for any
 other session unless the person confirmed it. Recognizing Submit there
 is a safeguard by name, not a guarantee. "Approve and submit" allows it for one job, and only in the tab whose
-form was filled in for that job. The process lives until it is closed or the app quits.
+form was filled in for that job. For `save_application_answers` the person picks and rewords the answers on the card,
+and the session replaces the call's input with what they kept. The process lives until it is closed or the app quits.
 
 The conversation outlives the process. What the panel shows, and which job's form each tab holds, is saved in
 `data/assistant/<person id>.json`, and Claude Code keeps its own transcript. The next process runs with
@@ -270,7 +273,11 @@ default next to the resume, created from a template on first use). The app can't
 extension's side panel itself (there is no link or API for it), so the tab tells the person to
 open it and paste. Over MCP,
 `get_application_profile` and `save_application_answers` serve the same skill, and new
-answers are appended to the file. The answers don't repeat the resume, so the prompt and the profile also carry the standard
+answers are appended to the file; one row is replaced only when `replaces` names its question, and the assistant's
+approval card then shows the old answer. The skill has Claude ask for and save the fact behind a question
+(a start date, a limit), not the form's yes or no, and work out each form's answer from it and the `today` that
+comes with the answers. When a fact and another row disagree, it asks which is right.
+The answers don't repeat the resume, so the prompt and the profile also carry the standard
 resume's text (a tailored one leaves things out).
 
 **Reviewing the answers** ([answers-review.ts](src/core/answers-review.ts)): `get_application_answers` returns the file, the

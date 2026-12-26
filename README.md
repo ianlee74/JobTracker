@@ -148,7 +148,7 @@ same configuration.
 | `get_application_profile` | Everything needed to fill one job's application form: the job and its URL, the person's standard application answers, and the files to attach |
 | `next_application` | The next job in a person's application queue, with everything needed to fill in its form and the instructions to follow |
 | `finish_application` | Record how a queued application stands: `ready` (filled in, waiting for you to submit), `applied` (sets the job to Applied), `closed` (sets it to No Longer Available), `needs_you` or `skipped` |
-| `save_application_answers` | Add new question/answer rows to a person's standard application answers file (existing answers are never changed) |
+| `save_application_answers` | Add new question/answer rows, worded as reusable facts, to a person's standard application answers file, or replace a saved answer with a better one |
 | `get_application_answers` | A person's whole standard answers file and resume text, with the `standard-answers-review` skill, for reviewing it |
 | `update_application_answers` | Change, merge, move or remove rows of that file after the person agreed; keeps a backup |
 
@@ -178,7 +178,9 @@ Each company's page (click its name on a job or on the companies page) has its *
 
 What the research looks for and how it reports it is the **`research-company` skill** (`skills/research-company/SKILL.md`): its body is the research prompt and its `model:` frontmatter picks the model, so edit that file to change what gets researched. The skill is also written to be followed directly — a Claude session that can search the web itself (Claude Code, Cowork) can research a company by that procedure and save the result with `update_company` (`ticker`, `gross_revenue`, `add_interview_questions`, `append_note`), which is what the job-search skill does for new companies.
 
-Any job can record who **referred** you to it (`referred_by` — a person's name). Each company keeps a **referrals** list (`referrals` on the company — everyone who has referred you to that company's jobs, comma-delimited), and the two stay in sync automatically: a new `referred_by` name is added to its company's list, and the list is offered as a drop-down for `Referred by` on the company's other jobs (in the job row, under the company name, and in the add/edit form). Clearing a job's `referred_by` leaves the company list alone. The list is editable on the company page and through `update_company` (`referrals` replaces it, `add_referrals` appends).
+Any job can record who **referred** you to it (`referred_by` — a person's name). Each company keeps a **referrals** list (`referrals` on the company — everyone who has referred you to that company's jobs, comma-delimited), and the two stay in sync automatically: a new `referred_by` name is added to its company's list, and the list is offered as a drop-down for `Referred by` on the company's other jobs (in the job row, under the company name, and in the add/edit form). A referred job says **↪ Referred by …** in the jobs list, in both views. Clearing a job's `referred_by` leaves the company list alone. The list is editable on the company page and through `update_company` (`referrals` replaces it, `add_referrals` appends).
+
+If a recruiter is handling a job for you, tick **Working with a recruiter** (`via_recruiter`) on its Overview tab, in the add/edit form, or with **+ Recruiter** in the table view. The job is tagged **Via recruiter**, its checkbox in the jobs list is disabled, its Apply tab offers no prompt, and it leaves the application queue if it was waiting there, so you can't have it applied to by accident. With no checkbox it is also left out of the bulk **Mark Interested** and **Generate docs**; do those from the job itself.
 
 ### Adding a job
 
@@ -256,6 +258,12 @@ may not reach JobTracker's local MCP server, so nothing is left for it to look u
 page at a time and stops for your OK, never types passwords and never clicks the final Submit.
 At the end it lists the new questions with your answers, for the answers file.
 
+Claude asks for the fact behind a question, not for the form's yes or no. For "At least 6 months of
+daily use of a coding agent?" it asks when you started using one daily, saves that date, and works out the
+answer to this form and to later ones ("at least 2 years?", "how long?") from it and today's date. It also
+offers to replace saved answers that go out of date or fit only one wording ("Years of C#: 14"), at most
+three each time it fills in applications. The assistant shows you the old and the new answer before it saves. For salary, legal statements and private matters it asks only what the form does.
+
 In Claude Code or Claude Desktop, the same skill uses `get_application_profile`, then
 `save_application_answers` and `update_job` instead.
 
@@ -317,6 +325,9 @@ panel's heading says whether it is working or waiting for you.
 - A question about salary shows the job's posted range. An amount outside it, from you or from your
   standard answers, is flagged and used only if you confirm it. The salary entered on the form is
   recorded as the job's proposed salary once you've submitted.
+- When the queue is finished, Claude offers to add the new answers to your standard answers. Tick the ones to
+  keep, and reword any of them first, such as to take out an employer's name. One that would replace a saved answer shows the
+  old one. Only the ticked ones are saved, as you left them; the forms already filled in don't change.
 - It asks before using a website that isn't a queued job's, attaching a file from outside your
   documents folder (other than your resume), saving to your standard answers, or pressing a button
   it recognizes as Submit on an application you haven't approved. It never types passwords. It can't recognize every site's final

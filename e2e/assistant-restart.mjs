@@ -50,9 +50,9 @@ async function until(what, check, ms = 75_000) {
 }
 // Anything else Claude asks permission for isn't needed here.
 async function refuse() {
-  const no = page.locator('.assistant-ask button', { hasText: "Don't allow" }).first();
+  const no = page.locator('.assistant-ask button', { hasText: /^Don't (allow|save)$/ }).first();
   if (await no.isVisible().catch(() => false)) {
-    log('refused:', await page.locator('.assistant-ask strong').first().innerText());
+    log('refused:', await page.locator('.assistant-ask strong, .assistant-ask legend').first().innerText());
     await no.click().catch(() => {});
   }
 }

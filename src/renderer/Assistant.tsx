@@ -54,6 +54,7 @@ export default function Assistant({ state, queue, onCall, onStart, onReview, can
     {pending.length > 0 && <div className="assistant-asks">
       {pending.map(p => p.kind === 'question'
         ? <Question key={p.id} ask={p} onAnswer={(text, exact) => onCall('answer', { id: p.id, text, exact })} onInterview={args => onCall('interview', { id: p.id, ...args })} />
+        : p.answers ? <SaveAnswers key={p.id} ask={p} onKeep={answers => onCall('answers', { id: p.id, answers })} onAnswer={(allow, answers) => onCall('answer', { id: p.id, allow, answers })} />
         : <Approval key={p.id} ask={p} onAnswer={allow => onCall('answer', { id: p.id, allow })} />)}
       <Waiting state={state} queue={queue.filter(q => !asksAbout(pending, q.job_id))} running={running} onCall={onCall} onStart={onStart} onSelect={onSelect} />
     </div>}
@@ -140,6 +141,37 @@ function Approval({ ask, onAnswer }: any) {
       <button type="button" className="clear-btn" onClick={() => onAnswer(false)}>{ask.denyLabel ?? "Don't allow"}</button>
     </div>
   </div>;
+}
+
+// The new answers Claude wants to add to the standard answers: the person ticks the ones to keep and
+// can reword each, such as to take one employer's name out. Kept in the main process on every tick
+// and on leaving a box, since hiding the panel removes this from the page.
+function SaveAnswers({ ask, onKeep, onAnswer }: any) {
+  const [rows, setRows] = useState<any[]>(ask.answers);
+  const change = (i, now) => rows.map((r, n) => (n === i ? { ...r, ...now } : r));
+  const tick = next => { setRows(next); onKeep(next); };
+  const count = rows.filter(r => r.keep && r.answer.trim()).length;
+  const all = rows.every(r => r.keep);
+  return <form className="assistant-ask assistant-answers" onSubmit={e => { e.preventDefault(); if (count) onAnswer(true, rows); }}>
+    <fieldset>
+      <legend>{ask.title}</legend>
+      <small>Tick the ones to keep. You can reword an answer so it fits any application; this doesn't change forms already filled in.</small>
+      {rows.length > 1 && <button type="button" className="link-btn" onClick={() => tick(rows.map(r => ({ ...r, keep: !all })))}>{all ? 'Untick all' : 'Tick all'}</button>}
+      {rows.map((r, i) => <div key={i} className="assistant-save">
+        <label>
+          <input type="checkbox" checked={r.keep} onChange={() => tick(change(i, { keep: !r.keep }))} />
+          <span><b>{r.question}</b>{r.section && <small>{r.section}</small>}
+            {r.replaces && <small>Replaces: {r.replaces.question} → {r.replaces.answer ?? '(not found)'}</small>}</span>
+        </label>
+        <textarea rows={1} aria-label={`Answer to save for: ${r.question}`} value={r.answer} disabled={!r.keep}
+          onChange={e => setRows(change(i, { answer: e.target.value }))} onBlur={() => onKeep(rows)} />
+      </div>)}
+    </fieldset>
+    <div className="bulk-actions">
+      <button type="submit" className="primary-btn" disabled={!count}>{rows.length > 1 ? `Save ${count} of ${rows.length}` : ask.allowLabel}</button>
+      <button type="button" className="clear-btn" onClick={() => onAnswer(false)}>{ask.denyLabel}</button>
+    </div>
+  </form>;
 }
 
 function Question({ ask, onAnswer, onInterview }: any) {
