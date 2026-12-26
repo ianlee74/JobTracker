@@ -1,6 +1,7 @@
 import { useEffect, useState, type MouseEvent } from 'react';
 import { apiUrl, desktop } from './desktop';
 import Icon from './Icon';
+import { updateButton } from './chrome';
 
 /** Title bar → Update: shown once a downloaded update is ready (see src/main/updater.ts). */
 function UpdateButton() {
@@ -12,12 +13,8 @@ function UpdateButton() {
   }, []);
   if (u?.status !== 'ready') return null;
   const install = () => fetch(apiUrl('/api/update/install'), { method: 'POST' }).then(r => r.json()).then(setU).catch(() => {});
-  return (
-    <button className="tb-update" onClick={install} disabled={u.waitingForSearch}
-      title={u.waitingForSearch ? 'Installs when the running search finishes' : `Restart into JobTracker ${u.version}`}>
-      {u.waitingForSearch ? 'Update after search…' : `Update to ${u.version}`}
-    </button>
-  );
+  const { label, title } = updateButton(u);
+  return <button className="tb-update" onClick={install} disabled={!!u.waitingFor} title={title}>{label}</button>;
 }
 
 /** Where App portals its controls: the hamburger and rail toggle, then the person and gear. */

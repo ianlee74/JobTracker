@@ -58,3 +58,10 @@ export function isValidEmail(value: string | null | undefined): boolean {
   const v = (value || '').trim();
   return v === '' || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 }
+
+/** The title bar's Update button, for an update that is ready (UpdateState in src/main/updater.ts). */
+export function updateButton(u: { version: string; waitingFor?: 'search' | 'assistant' }): { label: string; title: string } {
+  if (u.waitingFor === 'search') return { label: 'Update after search…', title: 'Installs when the running search finishes.' };
+  if (u.waitingFor === 'assistant') return { label: 'Update after Assistant…', title: 'Installs when the Assistant is done. If it is asking you something, answer it first.' };
+  return { label: `Update to ${u.version}`, title: `Restart into JobTracker ${u.version}` };
+}
