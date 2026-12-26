@@ -500,7 +500,7 @@ table .company-mark, .company-header .company-mark {
 .assistant-row-actions { flex-basis: 100%; display: flex; gap: 8px; }
 .assistant-row-actions button { font-size: 13px; padding: 4px 9px; }
 .assistant-asks { flex: none; max-height: 60%; overflow: auto; border-top: 1px solid var(--border); }
-.assistant-asks:has(.assistant-interview) { flex: 0 1 auto; min-height: 0; max-height: 80%; }
+.assistant-asks:has(.assistant-interview, .assistant-answers) { flex: 0 1 auto; min-height: 0; max-height: 80%; }
 .assistant-asks .assistant-waiting { max-height: none; }
 .assistant-ask { display: flex; flex-direction: column; gap: 10px; padding: 12px; background: var(--card); }
 .assistant-ask + .assistant-ask { border-top: 1px solid var(--border); }
@@ -514,6 +514,12 @@ table .company-mark, .company-header .company-mark {
 .assistant-ask legend { font-weight: 600; margin-bottom: 7px; padding: 0; }
 .assistant-ask label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
 .assistant-option .link-btn { margin: 2px 0 0 29px; font-size: 13px; }
+.assistant-answers fieldset > .link-btn { align-self: flex-start; font-size: 13px; }
+.assistant-save { display: grid; gap: 5px; overflow-wrap: anywhere; }
+.assistant-save + .assistant-save { padding-top: 9px; border-top: 1px solid var(--border); }
+/* As tall as its text, so a whole answer can be read before it is saved. */
+.assistant-save textarea { field-sizing: content; max-height: 200px; }
+.assistant-save textarea:disabled { opacity: .55; }
 .assistant-ask small { display: block; color: var(--text-muted); }
 .assistant-interview > * { margin: 0; overflow-wrap: anywhere; user-select: text; }
 .assistant-interview .assistant-asked { white-space: pre-wrap; }
