@@ -320,6 +320,7 @@ async function route(req: Request): Promise<Response> {
         if (!deletePerson(id)) return json(404, { error: "Not found" });
         // Their scheduled task goes with them.
         await import("./search-schedule.js").then((m) => m.personDeleted(id)).catch(() => {});
+        await import("./assistant.js").then((m) => m.forgetAssistant(id)).catch(() => {});
         return json(200, { deleted: true });
       } catch (err) {
         return json(400, { error: err.message });

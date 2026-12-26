@@ -273,7 +273,7 @@ carries on with the rest. A job whose posting has closed is set to No Longer Ava
 
 The queue shows above the jobs list and updates as Claude works. Each job Claude has started is also
 tagged in the list and its details: **Applying…**, **Ready to submit** or **Applying: needs you**. It is saved, so
-**Resume … unfinished** carries on with it after JobTracker was closed. Jobs you tick and start
+**Resume … unfinished** carries on with it after JobTracker was closed or updated, in the browser tabs where the forms are already open. Jobs you tick and start
 applying to always go ahead of ones left from before. **Copy prompt** is for a Claude Code
 session you started yourself.
 
@@ -302,7 +302,12 @@ panel's heading says whether it is working or waiting for you.
 - It may update the details of the jobs in your queue without asking.
 - The first time Claude wants to run code it wrote on an application page, JobTracker asks whether it
   may, and remembers the answer for good. Settings → Applying → **Code on application pages** changes it.
-- The conversation isn't saved. Quitting JobTracker ends it; the queue and the tabs in Chrome stay.
+- The conversation is saved. Quitting or updating JobTracker only pauses it: the messages, open questions
+  and filled-in forms are still in the panel afterwards. Resume, send a message, answer a question or approve a
+  form, and Claude carries on in the tabs it had open. An approval to submit that was cut off has to be
+  given again. If the browser was closed meanwhile, those tabs are gone and Claude asks
+  whether you submitted a form before it fills it in again. **End** starts the next conversation
+  fresh, unless forms from this one are still open.
 
 ## Interviews & contacts
 
