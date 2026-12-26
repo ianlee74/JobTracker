@@ -95,7 +95,7 @@ export function searchSystemPrompt(person: any, now = new Date()): string {
     `- add_jobs accepts at most ${person.search_max_jobs ?? 10} jobs this run; when it reports "limit reached", stop adding and write the report.`,
     `- You have about ${person.search_max_minutes ?? 30} minutes. Leave time for Step 3 (writing) and the report.`,
     "- There are no subagents here: do the work yourself.",
-    "- update_job in this run can only mark a `new` or `Interested` job \"No Longer Available\" (Step 4).",
+    "- update_job in this run can only mark a `new` or `Interested` job \"No Longer Available\" (Step 4). Record the ones you found still open with confirm_jobs_open.",
     "- The report is shown in JobTracker's Searches view: Markdown, short, no link to localhost.",
   ].join("\n");
 }

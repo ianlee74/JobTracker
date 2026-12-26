@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { getJob, getCompany, getPerson, getJobDocument, upsertJobDocument, listJobDocuments, deleteJobDocuments, DB_PATH } from './db.js';
 import { aiReady, generate as aiGenerate } from "../providers/index.js";
+import { ensureAvailable } from './availability.js';
 
 import { bundledSkillsDir, userSkillsDir } from './paths.js';
 import { adoptTemplateFrame, loadResumeTemplate, readDocxTemplate, referenceProblem, resumeWordBudget, visibleWordCount } from './docx-template.js';
@@ -555,6 +556,8 @@ export async function generateJobDocuments({ id, url, personId, instructions }: 
     loadSkill('tailored-cover-letter'),
     loadResumeTemplate(person.resume_path)
   ]);
+  // After the checks that cost nothing: no documents for a posting that has closed.
+  await ensureAvailable(job);
   const posting = await postingContext(job);
 
   // Shared prefix for both calls (and across jobs in a batch, minus the last

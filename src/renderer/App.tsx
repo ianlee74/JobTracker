@@ -381,6 +381,7 @@ export default function App() {
   // Every skill ever recorded as missing, for the "Not Qualified" suggestions.
   const [knownSkills, setKnownSkills] = useState<any[]>([]);
 
+  const refreshError = useRef<string | null>(null);
   const refresh = useCallback(async () => {
     try {
       const peopleData = await fetchPeople();
@@ -400,8 +401,12 @@ export default function App() {
       setCompanies(companiesData);
       setKnownSkills(skillsData);
       setContacts(contactsData);
-      setError(null);
+      // Only its own message: a refresh follows every write, also the failed one an error is about.
+      const own = refreshError.current;
+      refreshError.current = null;
+      if (own) setError(prev => (prev === own ? null : prev));
     } catch (err) {
+      refreshError.current = err.message;
       setError(err.message);
     }
   }, [personId]);
@@ -1222,7 +1227,7 @@ export default function App() {
         </nav>
       </aside>
       )}
-      {error && settingsOpen && <div className="error-banner">{error}</div>}
+      {error && settingsOpen && <div className="error-banner">{error} <button type="button" className="link-btn" onClick={() => setError(null)}>Dismiss</button></div>}
       {/* The Assistant below is a sibling, so their keys must differ or React leaves copies behind. */}
       {settingsOpen && (
         <SettingsPage
@@ -1245,7 +1250,7 @@ export default function App() {
       {!settingsOpen && (
       <main inert={menuOpen ? true : undefined} className={jobsView ? 'workspace' : 'secondary'}>
       <div role="status" className={savedFlash ? 'saved-flash visible' : 'saved-flash'}>{savedFlash && '✓ Saved'}</div>
-      {error && <div className="error-banner">{error}</div>}
+      {error && <div className="error-banner">{error} <button type="button" className="link-btn" onClick={() => setError(null)}>Dismiss</button></div>}
 
       {editJobPage && !activeCompany && (
         <div className="company-page add-job-page">

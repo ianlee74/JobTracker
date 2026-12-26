@@ -9,7 +9,7 @@ import {
   formatSalaryRange, formatShortDate, formatWhen, isRecentlyAdded, jobHref,
 } from './constants';
 import { GENERATE_HINT, GENERATE_LABEL, GENERATE_PLACEHOLDER, generateWhat } from './GenerateDialog';
-import { fetchApplicationPrompt, fetchJobInterviews } from './api';
+import { checkAvailability, fetchApplicationPrompt, fetchJobInterviews } from './api';
 import { desktop } from './desktop';
 import { ApplyTag } from './BulkApply';
 import { applyTag, canSelect } from './bulk';
@@ -101,6 +101,7 @@ function Apply({ job, opened, onOpened, onUpdate }: any) {
   const [error, setError] = useState('');
   const [done, setDone] = useState('');
   const [marking, setMarking] = useState(false);
+  const [checking, setChecking] = useState(false);
   const web = /^https?:\/\//i.test(jobHref(job.url) || '');
   const recruiter = Boolean(job.via_recruiter);
   useEffect(() => {
@@ -115,7 +116,13 @@ function Apply({ job, opened, onOpened, onUpdate }: any) {
   const start = async () => {
     setError('');
     setDone('');
+    setChecking(true);
     try {
+      const { status, note } = await checkAvailability(job.id);
+      if (status === 'closed') {
+        setError(`This job is no longer available: ${note} If it is still open, set its status back to Interested and try again.`);
+        return;
+      }
       // Fetched again so edits to the answers file since the tab opened are included.
       const fresh = await fetchApplicationPrompt(job.id);
       setInfo(fresh);
@@ -127,6 +134,8 @@ function Apply({ job, opened, onOpened, onUpdate }: any) {
       onOpened();
     } catch (err) {
       setError(err.message);
+    } finally {
+      setChecking(false);
     }
   };
   const asking = opened && !APPLIED_STATUSES.includes(job.status);
@@ -160,8 +169,8 @@ function Apply({ job, opened, onOpened, onUpdate }: any) {
     </div>}
     {error && <p role="alert" className="settings-warn">{error}</p>}
     <div className="document-actions">
-      <button type="button" className={asking ? 'clear-btn' : 'primary-btn'} onClick={start} disabled={!info}>
-        <Icon name="link" />{opened ? 'Copy prompt & open again' : 'Copy prompt & open application'}
+      <button type="button" className={asking ? 'clear-btn' : 'primary-btn'} onClick={start} disabled={!info || checking}>
+        <Icon name="link" />{checking ? 'Checking the job is still open…' : opened ? 'Copy prompt & open again' : 'Copy prompt & open application'}
       </button>
     </div>
     {done && <p role="status">✓ {done}</p>}
@@ -215,6 +224,9 @@ function Overview({ job, actions }: any) {
         </p>}
         <AppliedDetails job={job} prompt={askingDetails} onUpdate={onUpdate} onDone={onPromptDone} />
       </div>
+    </div>}
+    {job.availability_note && <div className="overview-line"><Icon name="link" />
+      <div><h3>{job.status === 'No Longer Available' ? 'No longer available' : "Couldn't confirm it's still open"}</h3><p>{job.availability_note}</p></div>
     </div>}
     {job.fit && <div className="overview-line"><Icon name="star" /><div><h3>Fit</h3><p>{job.fit}</p></div></div>}
     {['note', 'user_note'].map(field => {

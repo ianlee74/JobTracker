@@ -60,6 +60,12 @@ test("a search run's tools: withheld writes, job cap, person lock, limited updat
       expect(ok.isError).toBe(false);
     }
     const added = db.listJobs({ personId: ann.id }).find((j: any) => j.company === "Initech");
+    db.db.prepare("UPDATE jobs SET availability_checked_at = '' WHERE id = ?").run(added.id);
+    expect(JSON.parse((await t.call("confirm_jobs_open", { job_ids: [added.id] })).text)).toEqual({ confirmed: [added.id] });
+    expect(db.getJob({ id: added.id }).availability_checked_at).not.toBe("");
+    const bob = db.listPeople().find((p: any) => p.name === "Bob Example");
+    const [other] = db.addJobs([job(6)], bob.id).jobs;
+    expect((await t.call("confirm_jobs_open", { job_ids: [other.id] })).isError).toBe(true);
     expect((await t.call("update_job", { id: added.id, status: "No Longer Available" })).isError).toBe(true);
 
     const cfg = JSON.parse((await t.call("get_search_config", { person: "Ann Example" })).text);

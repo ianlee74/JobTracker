@@ -126,6 +126,7 @@ same configuration.
 | `list_jobs` | List/filter by person, status (one or an array), company, text search, or date range (`since` / `until`), paged with `limit` / `offset`; `brief: true` returns just the key columns |
 | `get_job` | Fetch one job by id or URL |
 | `update_job` | Change status, rejection reason / missing skills, notes (replace or append), salary, etc. |
+| `confirm_jobs_open` | Record that these jobs' postings were just seen to be open, so JobTracker doesn't check them again for 12 hours |
 | `delete_job` | Remove an entry (prefer status "Not Interested" or "Not Moving Forward") |
 | `get_summary` | Counts by status + latest find date (optionally per person) |
 | `list_companies` | Every company with tracked jobs or saved info, incl. profile fields and the given person's favorite / not-interested flags; `names` picks companies, `brief: true` drops the long text fields |
@@ -296,6 +297,14 @@ Up to 3 wait for you at once; change that in Settings → Applying → **Automat
 open at once**. It never limits applications you fill in yourself. When you submit one, Claude marks the job Applied. A job that needs you
 (a sign-in, a CAPTCHA, a question your answers don't cover) is set aside with a note, and Claude
 carries on with the rest. A job whose posting has closed is set to No Longer Available.
+
+Before JobTracker writes documents for a New or Interested job, or starts an application, it makes sure the
+posting is still open if that was last known more than 12 hours ago (when the job was added, or
+a search or an earlier check saw it). A closed one is set to No Longer Available with
+the reason on its Overview tab, and nothing is written or filled in. If that is wrong, set the job back to
+Interested and try again. When the check can't tell, such as on a site that blocks automated
+reading, the work goes on and the Overview tab says so. How it judges is the **Checking that a job
+is still open** skill in Settings → Skills; without an AI provider, only the page itself is looked at.
 
 The queue shows above the jobs list and updates as Claude works. Each job Claude has started is also
 tagged in the list and its details: **Applying…**, **Ready to submit** or **Applying: needs you**. It is saved, so

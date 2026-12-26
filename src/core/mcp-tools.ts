@@ -1,12 +1,13 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { listJobs, getJob, addJobs, updateJob, deleteJob, getStats, listCompanies, getCompany, addCompany, upsertCompany, addCompanyReferrals, addCompanyInterviewQuestions, addCompanyJobBoards, listPeople, getPerson, findPersonByName, onlyPerson, addPerson, updatePerson, listContacts, getContact, findContact, addContact, updateContact, listInterviews, getInterview, addInterview, updateInterview, deleteInterview, linkInterviewJob, unlinkInterviewJob, addInterviewAttendee, removeInterviewAttendee, addInterviewQuestions, updateInterviewQuestion, deleteInterviewQuestion, STATUSES, LEVELS, REJECTION_REASONS, COMPANY_TYPES, EMPLOYEE_COUNTS, INTERVIEW_TYPES } from './db.js';
+import { listJobs, getJob, addJobs, updateJob, recordAvailability, deleteJob, getStats, listCompanies, getCompany, addCompany, upsertCompany, addCompanyReferrals, addCompanyInterviewQuestions, addCompanyJobBoards, listPeople, getPerson, findPersonByName, onlyPerson, addPerson, updatePerson, listContacts, getContact, findContact, addContact, updateContact, listInterviews, getInterview, addInterview, updateInterview, deleteInterview, linkInterviewJob, unlinkInterviewJob, addInterviewAttendee, removeInterviewAttendee, addInterviewQuestions, updateInterviewQuestion, deleteInterviewQuestion, STATUSES, LEVELS, REJECTION_REASONS, COMPANY_TYPES, EMPLOYEE_COUNTS, INTERVIEW_TYPES } from './db.js';
 import { generateJobDocuments, documentsDir, hasApiCredentials } from './generate.js';
 import { composeInterestedEmail } from './email.js';
 import { researchCompany, findNewCompanyLogo } from './research.js';
 import { generateInterviewQuestions } from './interview.js';
 import { getRun, runAllowance, countRunJobs, searchConfig, SEARCH_FIELDS } from './search.js';
 import { answersPath, addAnswers, applicationProfile } from './application.js';
+import { ensureAvailable, RECHECK_HOURS } from './availability.js';
 import { answersForReview, changeAnswers } from './answers-review.js';
 import { nextApplication, finishApplication } from './queue.js';
 
@@ -16,7 +17,7 @@ import { nextApplication, finishApplication } from './queue.js';
 // Available" (see below).
 const SEARCH_RUN_TOOLS = new Set([
   'list_people', 'list_jobs', 'get_job', 'list_companies', 'get_summary', 'get_search_config',
-  'add_jobs', 'add_company', 'update_company', 'research_company', 'list_contacts', 'update_job'
+  'add_jobs', 'add_company', 'update_company', 'research_company', 'list_contacts', 'update_job', 'confirm_jobs_open'
 ]);
 
 // Registers every JobTracker tool on a fresh McpServer: for `JobTracker.exe --mcp` (any MCP
@@ -266,6 +267,21 @@ server.registerTool('update_job', {
   return ok(job);
 });
 
+server.registerTool('confirm_jobs_open', {
+  title: 'Confirm jobs are still open',
+  description: `Record that you just looked at these jobs' postings and each one still takes applications. JobTracker checks a posting itself before it writes documents or starts an application if that was last known more than ${RECHECK_HOURS} hours ago; this saves it doing so. Only for postings you opened yourself in this session. For one that has closed, set the status "No Longer Available" with update_job instead.`,
+  inputSchema: { job_ids: z.array(z.number().int()).min(1) }
+}, async ({ job_ids }) => {
+  const jobs = job_ids.map(id => {
+    const job = getJob({ id });
+    if (!job) throw new Error(`No job with id ${id}`);
+    runPerson(job.person_id);
+    return job;
+  }).filter(job => ['new', 'Interested'].includes(job.status));
+  for (const job of jobs) recordAvailability(job.id, { status: 'open' });
+  return ok({ confirmed: jobs.map(job => job.id) });
+});
+
 server.registerTool('delete_job', {
   title: 'Delete a job',
   description: 'Permanently remove a job from the tracker. Prefer setting status to "Not Moving Forward" — or "Duplicate" for a second copy of a tracked job, which keeps its URL so add_jobs keeps skipping it. Delete only entries that are plain mistakes.',
@@ -361,7 +377,7 @@ server.registerTool('research_company', {
 
 server.registerTool('generate_documents', {
   title: 'Generate tailored resume & cover letter',
-  description: 'Generate a resume and cover letter tailored to a specific job (by id or URL), using the Anthropic API and the owning person\'s standard resume. Files are written to a per-job folder under that person\'s documents directory. Slow: allow a few minutes per job. BEFORE calling this tool, ask the user whether they have any special instructions for this application (what to emphasize or leave out, tone, a particular experience to foreground, anything the recruiter said) and pass their answer as `instructions`; call without instructions only once they have said they have none.',
+  description: 'Generate a resume and cover letter tailored to a specific job (by id or URL), using the Anthropic API and the owning person\'s standard resume. Files are written to a per-job folder under that person\'s documents directory. Slow: allow a few minutes per job. If the posting was last checked more than 12 hours ago, it is checked first; one that has closed is set to No Longer Available and nothing is written. BEFORE calling this tool, ask the user whether they have any special instructions for this application (what to emphasize or leave out, tone, a particular experience to foreground, anything the recruiter said) and pass their answer as `instructions`; call without instructions only once they have said they have none.',
   inputSchema: {
     id: z.number().int().optional().describe('Job id'),
     url: z.string().optional().describe('Job posting URL (alternative to id)'),
@@ -419,12 +435,13 @@ server.registerTool('get_application_profile', {
 }, async ({ job_id }) => {
   const job = getJob({ id: job_id });
   if (!job) throw new Error('Job not found');
+  await ensureAvailable(job);
   return ok(await applicationProfile(job));
 });
 
 server.registerTool('next_application', {
   title: 'Next application in the queue',
-  description: 'Take the next job from the person\'s application queue (jobs they picked in JobTracker with "Start applying") and return everything needed to fill in its form in the browser: what get_application_profile returns, plus `instructions` to follow and the queue\'s counts. `resumed: true` means an earlier session had started this job: find out whether it was already submitted before filling anything. `ready` lists the jobs already filled in and waiting for the person to submit. `wait: true` means no other job can start until one of those is submitted (`max_open` is the person\'s limit). `done: true` means nothing is left; `queue` then lists how each job ended. Record every job with finish_application ("ready" once it is filled in) before taking the next.',
+  description: 'Take the next job from the person\'s application queue (jobs they picked in JobTracker with "Start applying") and return everything needed to fill in its form in the browser: what get_application_profile returns, plus `instructions` to follow and the queue\'s counts. `resumed: true` means an earlier session had started this job: find out whether it was already submitted before filling anything. `ready` lists the jobs already filled in and waiting for the person to submit. `wait: true` means no other job can start until one of those is submitted (`max_open` is the person\'s limit). `done: true` means nothing is left; `queue` then lists how each job ended. `closed` lists jobs that were next but whose postings turned out to have closed: JobTracker has set them to No Longer Available, so just tell the person. Record every job with finish_application ("ready" once it is filled in) before taking the next.',
   inputSchema: {
     person: personArg,
     job_id: z.number().int().optional().describe('Take this queued job instead of the next one, e.g. one that was waiting for the person and is now unblocked')
