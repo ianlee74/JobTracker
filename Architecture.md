@@ -236,15 +236,22 @@ queued jobs needs and turns the rest into questions for the person. That include
 outside the posted range ([salary.ts](src/shared/salary.ts)), which `finishApplication` also refuses for any
 other session unless the person confirmed it. Recognizing Submit there
 is a safeguard by name, not a guarantee. "Approve and submit" allows it for one job, and only in the tab whose
-form was filled in for that job. The process lives until it is closed or the app quits: a new
-one can't see the browser tabs an earlier one opened.
+form was filled in for that job. The process lives until it is closed or the app quits.
+
+The conversation outlives the process. What the panel shows, and which job's form each tab holds, is saved in
+`data/assistant/<person id>.json`, and Claude Code keeps its own transcript. The next process runs with
+`--resume <session id>`: Claude in Chrome ties its tab group to that id, so this is also what gives Claude its tabs
+back; a new conversation can't see them. The first message after a restart tells Claude to look at its tabs and
+carry on in them (in the message, because Claude Code reuses the system prompt it recorded). Nothing
+is resumed until the person does something. Approvals to submit are never saved. When the transcript is gone a new conversation takes over,
+and when a tab is gone (the browser was closed) its form no longer counts as ready to submit by Claude.
 
 **Interviews** ([answer-interview.ts](src/core/answer-interview.ts)): instead of answering a question, the
 person can have Claude interview them about it. This doesn't go through the assistant's own process, which may be
 busy with other forms for minutes. Each turn is one generation through the provider list with the whole
 interview in it, and returns the next question or a draft. The interview is kept with its question in
-`AssistantSession`, with what the person is typing, so hiding the panel, a failed turn or Claude repeating the
-question loses nothing. If the question goes away first, what they said is left in the panel's log. Only the approved
+`AssistantSession`, with what the person is typing, so hiding the panel, a failed turn, a restart or Claude repeating the
+question loses nothing. It also goes on while the assistant is paused. If the question goes away first, what they said is left in the panel's log. Only the approved
 text reaches the assistant, to be entered word for word.
 
 The session must see the real database. The Claude desktop app is a packaged Windows app, so a new

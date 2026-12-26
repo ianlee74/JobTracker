@@ -70,6 +70,7 @@ export const clampAssistant = (width: number, windowWidth: number) =>
 export function assistantStatus(state: any): string {
   if (!state) return 'Not started';
   if (state.pending.length) return 'Waiting for you';
+  if (state.paused) return 'Paused';
   return { starting: 'Starting…', working: 'Working…', idle: 'Ready', stopped: 'Stopped' }[state.status] ?? '';
 }
 

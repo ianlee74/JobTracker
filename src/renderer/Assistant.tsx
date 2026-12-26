@@ -12,6 +12,7 @@ export default function Assistant({ state, queue, onCall, onStart, onHide, onSel
   const log = useRef<any>(null);
   const atEnd = useRef(true);
   const running = Boolean(state && state.status !== 'stopped');
+  const paused = Boolean(state?.paused); // JobTracker was closed: the next message or answer carries on
   const pending = state?.pending ?? [];
   // Follow the conversation, unless the person has scrolled up to read.
   useEffect(() => {
@@ -33,8 +34,8 @@ export default function Assistant({ state, queue, onCall, onStart, onHide, onSel
     <header>
       <Icon name="assistant" size={18} /><strong>Assistant</strong>
       <span className="assistant-status" role="status">{assistantStatus(state)}</span>
-      {running && <button type="button" className="link-btn" title="End this conversation. The queue stays; the forms stay open in Chrome." onClick={() => {
-        if ((state.status === 'idle' && !pending.length) || window.confirm('End this conversation? Claude stops where it is. The queue and the forms open in Chrome stay.')) onCall('close');
+      {(running || paused) && <button type="button" className="link-btn" title="End this conversation. The queue stays; the forms stay open in Chrome." onClick={() => {
+        if ((state.status !== 'working' && state.status !== 'starting' && !pending.length) || window.confirm('End this conversation? Claude stops where it is. The queue and the forms open in Chrome stay.')) onCall('close');
       }}>End</button>}
       <button type="button" className="icon-btn" aria-label="Hide assistant" title="Hide (it keeps working)" onClick={onHide}><Icon name="close" size={16} /></button>
     </header>
@@ -59,7 +60,7 @@ export default function Assistant({ state, queue, onCall, onStart, onHide, onSel
 
     <form onSubmit={e => { e.preventDefault(); send(); }}>
       {!running && left.length > 0 && <button type="button" className="clear-btn" onClick={() => onStart()}>{resumeLabel(left)}</button>}
-      <textarea rows={2} value={text} aria-label="Message to the assistant" placeholder={pending.length ? 'Or tell Claude something else' : 'Message Claude'}
+      <textarea rows={2} value={text} aria-label="Message to the assistant" placeholder={pending.length ? 'Or tell Claude something else' : paused ? 'Message Claude to carry on' : 'Message Claude'}
         onChange={e => setText(e.target.value)}
         onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
       <div className="assistant-send">
@@ -98,6 +99,8 @@ function Message({ item }: any) {
 function Waiting({ state, queue, running, onCall, onStart, onSelect }: any) {
   const rows = queue.filter(q => q.status === 'ready' || q.status === 'needs_you');
   if (!rows.length) return null;
+  // Whether Claude has this job's filled-in form in a tab it can still see, also after a restart.
+  const hasForm = q => (running || state?.paused) && state.ready.includes(q.job_id);
   const retry = q => {
     const message = `Carry on with #${q.job_id} (${q.company}): take it with next_application and its job_id. I have not submitted it. If its form is still open in your tabs, finish it there. Ask me for what is missing.`;
     onStart(message);
@@ -109,11 +112,11 @@ function Waiting({ state, queue, running, onCall, onStart, onSelect }: any) {
       {q.proposed_salary != null && <SalaryEntered row={q} />}
       {q.note && <details><summary>{q.note}</summary></details>}
       <span className="assistant-row-actions">
-        {running && q.status === 'ready' && state.ready.includes(q.job_id) && <button type="button" className="primary-btn" disabled={state.submitting.includes(q.job_id)}
+        {q.status === 'ready' && hasForm(q) && <button type="button" className="primary-btn" disabled={state.submitting.includes(q.job_id)}
           title="Claude presses Submit on this form, checks that the site received it, and records it as Applied" onClick={() => onCall('submit', { jobId: q.job_id })}>
           {state.submitting.includes(q.job_id) ? 'Submitting…' : 'Approve and submit'}</button>}
         <button type="button" className="clear-btn" title="Record it as Applied" onClick={() => onCall('submitted', { jobId: q.job_id })}>I submitted it</button>
-        {(q.status === 'needs_you' || !running) && <button type="button" className="clear-btn" title="Claude takes this job up again and asks for what is missing" onClick={() => retry(q)}>Carry on with it</button>}
+        {(q.status === 'needs_you' || !running || !hasForm(q)) && <button type="button" className="clear-btn" title="Claude takes this job up again and asks for what is missing" onClick={() => retry(q)}>Carry on with it</button>}
       </span>
     </li>)}
   </ul>;

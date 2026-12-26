@@ -1,4 +1,4 @@
-import { decide, filledTabs, learnLabels, outcomeLine, type PolicyContext } from "./assistant-policy.js";
+import { decide, filledTabs, guardedLabels, learnLabels, outcomeLine, type PolicyContext } from "./assistant-policy.js";
 import type { InterviewSoFar, InterviewTurn } from "../core/answer-interview.js";
 import { rangeIn, salaryAmounts, salaryProblems, type PayRange } from "../shared/salary.js";
 
@@ -55,19 +55,46 @@ export interface AssistantState {
   ready: number[];
   /** Of those, the ones the person approved and Claude is submitting. */
   submitting: number[];
+  /** Stopped by a restart or a problem, not by the person: the next message carries this conversation on. */
+  paused?: boolean;
+}
+
+/**
+ * What is kept on disk, so that a conversation outlives the app. An approval to submit isn't in it:
+ * nobody can tell whether Claude had pressed Submit, so the person decides again.
+ */
+export interface SavedSession {
+  /** Claude Code's id for the conversation. Resuming it also gives Claude its browser tabs back. */
+  sessionId: string;
+  items: Item[];
+  questions: Pending[];
+  ready: number[];
+  paused: boolean;
+  unasked: number[];
+  current: number;
+  tabJobs: [string, number][];
+  sites: string[];
+  salaryOk: string[];
+  /** Submit buttons and password fields Claude has seen, by "tab:ref". */
+  labels: [string, string][];
 }
 
 const MAX_ITEMS = 400;
 const ASKED = "(JobTracker is showing this question to the person. The answer will come as a message. Don't guess it or ask again. Go on with the next job, or end your turn if there is none.)";
 const askNow = (jobs: number[]) => `Automatic message from JobTracker: you recorded ${jobs.map((j) => `#${j}`).join(", ")} as needs_you without asking the person anything. Ask now with AskUserQuestion, so they can answer in JobTracker instead of on the form. Leave out what they have already answered or skipped. If there is nothing to ask, say only Done.`;
-const mentions = (question: any, jobId: number) => new RegExp(`#${jobId}(?!\\d)`).test(`${question?.header} ${question?.question}`);
+export const mentions = (question: any, jobId: number) => new RegExp(`#${jobId}(?!\\d)`).test(`${question?.header} ${question?.question}`);
 /** What Claude is told to say when there is nothing to tell the person. */
 const NOTHING = /^\W*(no change|done)\W*$/i;
 
 const jobOf = (question: any) => Number(/#(\d+)/.exec(`${question?.header} ${question?.question}`)?.[1] ?? 0);
 
+const NO_CHROME = "Claude can't reach Chrome. Install the Claude in Chrome extension, sign in to it with the same Claude account, and start again.";
+
 export class AssistantSession {
   state: AssistantState = { status: "starting", items: [], pending: [], ready: [], submitting: [] };
+  /** Claude Code's id for this conversation, once it has one. */
+  sessionId = "";
+  private toldNoChrome = false;
   private nextId = 1;
   /** What Claude said since its last action: shown only if no other action follows. */
   private held: string[] = [];
@@ -77,6 +104,7 @@ export class AssistantSession {
   /** Jobs recorded as needing the person with no question on screen: Claude is told to ask. */
   private unasked = new Set<number>();
   private reads = new Map<string, unknown>();
+  private tabLists = new Set<string>();
   /** Results being recorded, by tool call: the panel tells of one once it is recorded. */
   private outcomes = new Map<string, any>();
   /** The job last taken from the queue, and which job's form each tab holds: what is filled in belongs to it. */
@@ -93,12 +121,67 @@ export class AssistantSession {
     private send: (message: unknown) => void,
     private changed: () => void,
     private explain: (error: string) => string = (e) => e,
+    saved?: SavedSession | null,
     /** Gives the interview's next question or its draft. It doesn't go through this conversation, so filling in forms and interviewing don't hold each other up. */
     private interviewer: (jobId: number, question: any, so: InterviewSoFar) => Promise<InterviewTurn> = async () => {
       throw new Error("Interviews aren't available");
     },
   ) {
     ctx.maySubmit = (tabId) => this.approved.has(this.tabJobs.get(String(tabId)) ?? 0);
+    if (!saved) return;
+    this.sessionId = saved.sessionId;
+    this.state = { ...this.state, items: saved.items, pending: structuredClone(saved.questions), ready: saved.ready };
+    // Nobody waits for a reply that was on its way.
+    for (const { interview: iv } of this.state.pending) if (iv?.busy) Object.assign(iv, { busy: false, error: "Claude was stopped before it could reply." });
+    this.nextId = Math.max(0, ...saved.items.map((i) => i.id)) + 1;
+    this.unasked = new Set(saved.unasked);
+    this.current = saved.current;
+    this.tabJobs = new Map(saved.tabJobs);
+    for (const s of saved.sites) ctx.sites.add(s);
+    for (const k of saved.salaryOk) ctx.salaryOk.add(k);
+    for (const [ref, name] of saved.labels) ctx.labels.set(ref, name);
+  }
+
+  /** null until Claude Code has given the conversation an id: there is nothing to resume before that. */
+  saved(): SavedSession | null {
+    if (!this.sessionId) return null;
+    const { items, pending, ready, status, paused } = this.state;
+    return {
+      sessionId: this.sessionId, items, questions: pending.filter((p) => p.kind === "question"), ready,
+      paused: status !== "stopped" || Boolean(paused),
+      unasked: [...this.unasked], current: this.current, tabJobs: [...this.tabJobs],
+      sites: [...this.ctx.sites], salaryOk: [...this.ctx.salaryOk], labels: guardedLabels(this.ctx.labels),
+    };
+  }
+
+  /** Drops the questions and filled-in forms of jobs that were finished or taken off the queue meanwhile. */
+  keepJobs(left: Set<number>) {
+    const jobs = [...this.state.ready, ...this.unasked, ...this.state.pending.map((p) => jobOf(p.question))];
+    for (const job of jobs) if (job && !left.has(job)) this.jobDone(job);
+  }
+
+  /** Claude Code no longer has the conversation: a new one takes over, which can't see the old tabs. */
+  lost() {
+    this.sessionId = "";
+    this.current = 0;
+    this.tabJobs.clear();
+    this.state.ready = [];
+    this.unapprove([...this.approved.keys()]);
+    this.add({ kind: "note", text: "Claude couldn't reopen the earlier conversation, so it starts a new one. It can't see the tabs it had open." });
+    this.changed();
+  }
+
+  /** The browser's own list of Claude's tabs: a form whose tab is gone can't be submitted or carried on with. */
+  private sawTabs(text: string) {
+    const none = /no tab group of its own|tab group no longer exists|No MCP tab groups? /i.test(text);
+    if (!none && !text.includes('"availableTabs"')) return;
+    const open = new Set(none ? [] : [...text.matchAll(/"tabId":\s*(\d+)/g)].map((m) => m[1]!));
+    const had = new Set(this.tabJobs.values());
+    for (const tab of [...this.tabJobs.keys()]) if (!open.has(tab)) this.tabJobs.delete(tab);
+    const have = new Set(this.tabJobs.values());
+    const gone = this.state.ready.filter((job) => !open.size || (had.has(job) && !have.has(job)));
+    this.state.ready = this.state.ready.filter((job) => !gone.includes(job));
+    this.unapprove(gone);
   }
 
   /** The person approved submitting one filled-in application. Only its own tab may be submitted. */
@@ -120,7 +203,7 @@ export class AssistantSession {
     if (o.typed) this.talking = this.state.status === "working" ? 2 : 1;
     else if (o.check) this.talking = 0;
     if (!o.check) this.add({ kind: "user", text: o.shown ?? text });
-    this.state.status = "working";
+    if (this.state.status !== "starting") this.state.status = "working";
     this.stopping = false;
     this.send({ type: "user", message: { role: "user", content: text } });
     this.changed();
@@ -248,13 +331,16 @@ export class AssistantSession {
     this.changed();
   }
 
-  ended(problem = "") {
-    if (this.state.status === "stopped") return;
+  /** Claude has stopped. byPerson: they ended the conversation, so its questions go too; otherwise it is paused. */
+  ended(problem = "", byPerson = false) {
+    if (this.state.status === "stopped" && !(byPerson && this.state.paused)) return;
     this.asks.clear();
+    this.unapprove([...this.approved.keys()]);
     this.showHeld();
-    this.keepWords(this.state.pending);
-    this.state.pending = [];
+    if (byPerson) this.keepWords(this.state.pending);
+    this.state.pending = byPerson ? [] : this.state.pending.filter((p) => p.kind === "question");
     this.state.status = "stopped";
+    this.state.paused = !byPerson && Boolean(this.sessionId);
     if (problem) this.add({ kind: "error", text: this.explain(problem) });
     this.changed();
   }
@@ -263,8 +349,10 @@ export class AssistantSession {
     if (this.state.status === "stopped") return;
     if (ev?.type === "system" && ev.subtype === "init") {
       this.state.status = "working";
+      if (ev.session_id) this.sessionId = ev.session_id;
       const chrome = (ev.tools ?? []).some((t: string) => t.startsWith("mcp__claude-in-chrome__"));
-      if (!chrome && !this.state.items.some((i) => i.kind === "error")) this.add({ kind: "error", text: "Claude can't reach Chrome. Install the Claude in Chrome extension, sign in to it with the same Claude account, and start again." });
+      if (!chrome && !this.toldNoChrome) this.add({ kind: "error", text: NO_CHROME });
+      this.toldNoChrome ||= !chrome;
     } else if (ev?.type === "control_request" && ev.request?.subtype === "can_use_tool") {
       this.asked(ev.request_id, ev.request);
     } else if (ev?.type === "control_request") {
@@ -281,6 +369,7 @@ export class AssistantSession {
         } else if (b.type === "tool_use") {
           this.held = [];
           if (/read_page|find$/.test(b.name)) this.reads.set(b.id, b.input?.tabId);
+          if (/tabs_context_mcp$/.test(b.name)) this.tabLists.add(b.id);
           if (/finish_application$/.test(b.name)) this.outcomes.set(b.id, b.input);
           if (/next_application$/.test(b.name)) this.taking.set(b.id, b.input?.job_id);
           if (this.current) for (const tab of filledTabs(b.name, b.input)) if (!this.tabJobs.has(String(tab))) this.tabJobs.set(String(tab), this.current);
@@ -292,8 +381,13 @@ export class AssistantSession {
         const outcome = this.outcomes.get(b.tool_use_id);
         this.outcomes.delete(b.tool_use_id);
         if (outcome && !b.is_error) this.recorded(outcome);
-        if (!this.reads.has(b.tool_use_id) && !this.taking.has(b.tool_use_id)) continue;
+        const listed = this.tabLists.delete(b.tool_use_id);
+        if (!listed && !this.reads.has(b.tool_use_id) && !this.taking.has(b.tool_use_id)) continue;
         const text = typeof b.content === "string" ? b.content : (b.content ?? []).map((c: any) => c.text ?? "").join("\n");
+        if (listed) {
+          if (!b.is_error) this.sawTabs(text);
+          continue;
+        }
         if (this.taking.has(b.tool_use_id)) {
           // No job in it (done, wait): what is filled in next belongs to none.
           if (!b.is_error) this.current = Number(this.taking.get(b.tool_use_id) ?? /"job":\s*\{\s*"id":\s*(\d+)/.exec(text)?.[1] ?? 0);

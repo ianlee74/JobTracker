@@ -14,14 +14,16 @@ import { neutralDir, subscriptionEnv } from "../providers/cli.js";
 import { findClaude, resolveEnv, userPath } from "../providers/programs.js";
 import { changedHere, context } from "./app-events.js";
 import { QUEUE_TOOLS, hostOf } from "./assistant-policy.js";
-import { AssistantSession, type AssistantState } from "./assistant-session.js";
+import { AssistantSession, mentions, type AssistantState, type Pending, type SavedSession } from "./assistant-session.js";
 
 /**
  * The assistant that fills in a person's queued applications, inside the app: a Claude Code
  * process with no window, on their Claude subscription, that uses their own Chrome through the
  * Claude in Chrome extension. The panel (renderer/Assistant.tsx) shows its state and answers it.
- * One process per person lives until it is closed or the app quits, because a new one can't see
- * the tabs an earlier one opened.
+ * One process per person lives until it is closed or the app quits. The conversation outlives it:
+ * it is saved in the data folder, and the next process resumes it by Claude Code's session id.
+ * Claude in Chrome ties its tab group to that id, so only a resumed conversation sees the tabs
+ * opened before; a new one can't.
  */
 
 /**
@@ -34,7 +36,7 @@ export function chromeEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 /** No shell, no file writing, none of the person's own Claude settings, plugins or servers. */
-export function assistantArgs(mcpFile: string, systemFile: string, model: string): string[] {
+export function assistantArgs(mcpFile: string, systemFile: string, model: string, resume = ""): string[] {
   return [
     "-p",
     "--input-format", "stream-json",
@@ -46,7 +48,7 @@ export function assistantArgs(mcpFile: string, systemFile: string, model: string
     // Not finish_application: JobTracker checks the salary in it first (assistant-policy.ts).
     "--allowedTools", QUEUE_TOOLS.filter((t) => !t.endsWith("finish_application")).join(","),
     "--setting-sources", "",
-    "--no-session-persistence",
+    ...(resume ? ["--resume", resume] : []),
     "--model", model,
     "--chrome",
   ];
@@ -76,6 +78,12 @@ const FOCUS_CHECK_MS = 45_000;
 interface Running {
   session: AssistantSession;
   child: ChildProcess | null;
+  /** Said before Claude's first message of this process: what the queue is, or what a restart changed. */
+  intro: string;
+  /** What Claude was told before it had started: sent once it runs, and again if it has to start anew. */
+  unheard: string[];
+  heard: boolean;
+  saveTimer: NodeJS.Timeout | null;
   checks: number;
   lastCheck: number;
   timer: NodeJS.Timeout | null;
@@ -90,22 +98,97 @@ const live = (personId: number) => {
   return r && r.session.state.status !== "stopped" ? r : null;
 };
 
+const savedFile = (personId: number) => path.join(dataDir(), "assistant", `${personId}.json`);
+
+/** The conversation saved for this person, or null when there is none that can be read. */
+export function readSaved(personId: number): SavedSession | null {
+  try {
+    const s = JSON.parse(fs.readFileSync(savedFile(personId), "utf8"));
+    const lists = [s.items, s.questions, s.ready, s.unasked, s.tabJobs, s.sites, s.salaryOk, s.labels];
+    return /^[\w-]+$/.test(s.sessionId) && lists.every(Array.isArray) ? s : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeSaved(personId: number, saved: SavedSession) {
+  const file = savedFile(personId);
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify(saved));
+    fs.renameSync(`${file}.tmp`, file);
+  } catch (err) {
+    console.error("The assistant's conversation couldn't be saved:", err);
+  }
+}
+
+function save(personId: number, r: Running) {
+  if (r.saveTimer) clearTimeout(r.saveTimer);
+  r.saveTimer = null;
+  // A conversation that another has replaced must not overwrite it.
+  const saved = running.get(personId) === r ? r.session.saved() : null;
+  if (saved) writeSaved(personId, saved);
+}
+
+/** This person's conversation: the running one, the one that stopped, or the one saved before a restart. */
+function latest(personId: number): Running | null {
+  const r = running.get(personId);
+  if (r) return r;
+  const saved = readSaved(personId);
+  const person = saved && getPerson(personId);
+  if (!person) return null;
+  const restored = open(personId, person, saved);
+  restored.session.ended("", !saved.paused);
+  running.set(personId, restored);
+  return restored;
+}
+
 export function assistantState(personId: number): AssistantState | null {
-  return running.get(personId)?.session.state ?? null;
+  return latest(personId)?.session.state ?? null;
+}
+
+/** A person was deleted: their conversation goes with them. */
+export function forgetAssistant(personId: number) {
+  closeAssistant(personId);
+  const r = running.get(personId);
+  if (r?.saveTimer) clearTimeout(r.saveTimer);
+  running.delete(personId);
+  fs.rmSync(savedFile(personId), { force: true });
 }
 
 /** Whether Claude is working or waiting for an answer, so the app shouldn't close or update. */
 export function assistantBusy(): boolean {
-  return [...running.values()].some(({ session: { state } }) => ["starting", "working"].includes(state.status) || state.pending.length > 0);
+  return [...running.values()].some(({ session: { state } }) => ["starting", "working"].includes(state.status) || (state.status === "idle" && state.pending.length > 0));
 }
 
-/** What the person asked for by picking jobs, or by resuming what an earlier session left. */
-export function startRequest(jobIds: number[], queue: { job_id: number; status: string; note?: string }[]): { text: string; shown: string } {
+const onScreen = (questions: Pending[]) => (questions.length ? ` Still on the person's screen from before, so don't ask these again; each answer comes as a message: ${questions.map((p) => `"${p.question.question}"`).join("; ")}.` : "");
+
+/** Told to Claude when its conversation carries on in a new process. */
+export function resumedIntro(questions: Pending[]): string {
+  return `Automatic message from JobTracker: you were stopped because JobTracker was closed or restarted, and this is the same conversation again. The tabs you opened should still be in the browser. Before anything else call tabs_context_mcp and match its tabs to the jobs you had started.
+- A job whose form is in one of those tabs: carry on in that tab, from where the form is now. Read the page first, because your last action may or may not have gone through. Never open that job in another tab, and don't reload or leave a page that is partly filled in. next_application returns the job with resumed: true; with its form in your tab there is no need to ask whether it was submitted, unless the page is gone or shows that something was sent.
+- A job you had started whose tab is gone (the browser was closed): follow the queue's instructions for resumed: true.
+- If you were submitting one, look whether the site received it. An approval to submit from before the restart no longer counts: press Submit only if the person approves it from here on.${onScreen(questions)}
+What the person says now:`;
+}
+
+/** Told to Claude when a new conversation starts. lost: an earlier one existed but couldn't be reopened. */
+export function newIntro(command: string, lost = false, questions: Pending[] = []): string {
+  return command + (lost ? `\n\nAn earlier session worked on this queue. You can't see its conversation or its tabs, which may still be open in the browser.${onScreen(questions)}` : "");
+}
+
+/**
+ * What the person asked for by picking jobs, or by resuming what is left. questions: the ones still
+ * on screen when Claude's own conversation carries on; undefined for a new conversation.
+ */
+export function startRequest(jobIds: number[], queue: { job_id: number; status: string; note?: string }[], questions?: Pending[]): { text: string; shown: string } {
   const list = (ids: number[]) => ids.map((id) => `#${id}`).join(", ");
   if (jobIds.length) return { text: `I just picked these jobs to apply to: ${list(jobIds)}. They are next in the queue. Take them with next_application first, before anything left from earlier.`, shown: `Apply to ${list(jobIds)}` };
   const left = queue.filter((q) => ["queued", "in_progress", "ready", "needs_you"].includes(q.status)).map((q) => q.job_id);
-  const stuck = queue.filter((q) => q.status === "needs_you").map((q) => `#${q.job_id} (${q.note || "no note"})`);
-  const ask = stuck.length ? ` These need something from me, by the notes of an earlier session whose tabs you can't see: ${stuck.join("; ")}. Ask me about them first, in the question box; once I answer, open and fill in the form again.` : "";
+  const stuck = queue.filter((q) => q.status === "needs_you" && !questions?.some((p) => mentions(p.question, q.job_id))).map((q) => `#${q.job_id} (${q.note || "no note"})`);
+  const ask = !stuck.length ? "" : questions
+    ? ` These need something from me: ${stuck.join("; ")}. Ask me about them first, in the question box; once I answer, finish the form in the tab it is in.`
+    : ` These need something from me, by the notes of an earlier session whose tabs you can't see: ${stuck.join("; ")}. Ask me about them first, in the question box; once I answer, open and fill in the form again.`;
   return { text: `Carry on with my application queue with next_application.${ask}`, shown: left.length ? `Resume ${list(left)}` : "Work through my application queue" };
 }
 
@@ -114,28 +197,78 @@ export function startRequest(jobIds: number[], queue: { job_id: number; status: 
  * just picked; message is something the person wrote instead.
  */
 export async function startAssistant(personId: number, message = "", jobIds: number[] = []): Promise<AssistantState> {
-  const request = message ? { text: message, shown: message } : startRequest(jobIds, listQueue(personId));
+  const say = (r: Running) => {
+    const request = message ? { text: message, shown: message } : startRequest(jobIds, listQueue(personId), r.session.sessionId ? r.session.state.pending.filter((p) => p.question) : undefined);
+    tell(r, request.text, { shown: request.shown, typed: Boolean(message) });
+  };
   const r = live(personId);
   if (r) {
     allowQueueSites(personId, r.sites);
-    if (r.session.state.status === "idle" || message || jobIds.length) tell(r, request.text, { shown: request.shown, typed: Boolean(message) });
+    if (r.session.state.status === "idle" || message || jobIds.length) say(r);
     return r.session.state;
   }
+  return begin(personId, say);
+}
+
+const FORM_OPEN = ["in_progress", "ready", "needs_you"];
+
+/**
+ * Whether to carry on the conversation that stopped. One the person ended is over, unless forms it
+ * filled in are still open: no other conversation can see their tabs.
+ */
+export const carriesOn = (saved: SavedSession | null, queue: { status: string }[]) =>
+  saved !== null && (saved.paused || queue.some((q) => FORM_OPEN.includes(q.status)));
+
+/** Starts Claude, in the conversation that stopped if there is one to carry on. say gives its first message. */
+async function begin(personId: number, say: (r: Running) => void): Promise<AssistantState> {
   const person = getPerson(personId);
   if (!person) throw new Error("No such person");
-  const next = open(personId, person);
+  const before = latest(personId);
+  const saved = before?.session.saved() ?? null;
+  const resume = carriesOn(saved, listQueue(personId)) ? saved : null;
+  if (before?.saveTimer) clearTimeout(before.saveTimer);
+  const next = open(personId, person, resume);
   running.set(personId, next);
+  // What an earlier try to resume never got across, such as an answer given while signed out.
+  if (resume) next.unheard = [...before!.unheard];
+  say(next);
+  next.intro = resume ? resumedIntro(next.session.state.pending) : newIntro(queueCommand(personId));
   try {
+    await stopped(before?.child);
     await launch(next, personId, person);
   } catch (err) {
     next.session.ended(String((err as Error)?.message ?? err));
-    return next.session.state;
   }
-  if (next.session.state.status !== "stopped") tell(next, `${queueCommand(personId)}\n\n${request.text}`, { shown: request.shown, typed: Boolean(message) });
   return next.session.state;
 }
 
-function open(personId: number, person: any): Running {
+/** Waits for a process that was just told to stop: two must not write to one conversation. */
+async function stopped(child: ChildProcess | null | undefined) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, 5000);
+    child.once("close", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
+function deliver(r: Running, message: any) {
+  if (message.type === "user" && !r.heard) r.unheard.push(message.message.content);
+  if (r.child) write(r, message);
+}
+
+function write(r: Running, message: any) {
+  let m = message;
+  if (m.type === "user" && r.intro) {
+    m = { ...m, message: { ...m.message, content: `${r.intro}\n\n${m.message.content}` } };
+    r.intro = "";
+  }
+  r.child?.stdin?.write(`${JSON.stringify(m)}\n`);
+}
+
+function open(personId: number, person: any, saved: SavedSession | null = null): Running {
   const files = [path.resolve(documentsDir(person)), ...(person.resume_path ? [path.resolve(person.resume_path)] : [])];
   const sites = new Set<string>();
   allowQueueSites(personId, sites);
@@ -144,22 +277,26 @@ function open(personId: number, person: any): Running {
   const publish = () => {
     queued ??= setTimeout(() => {
       queued = null;
-      context()?.broadcast("assistant.state", { personId, state: r.session.state });
+      // Not from a conversation that another has replaced, such as when an interview's reply comes late.
+      if (running.get(personId) === r) context()?.broadcast("assistant.state", { personId, state: r.session.state });
     }, 100);
   };
   const r: Running = {
-    child: null, checks: 0, lastCheck: 0, timer: null, ending: false, sites,
+    child: null, intro: "", unheard: [], heard: false, saveTimer: null, checks: 0, lastCheck: 0, timer: null, ending: false, sites,
     session: new AssistantSession(
       { sites, files, labels: new Map(), salaryOk: new Set(), queued: (id) => listQueue(personId).some((q) => q.job_id === id), salary: (id) => postedRange(personId, id), pageCode: pageCodeAllowed, setPageCode: (allow) => void writeConfig({ allowPageCode: allow }) },
-      (m) => void r.child?.stdin?.write(`${JSON.stringify(m)}\n`),
+      (m) => deliver(r, m),
       () => {
         publish();
+        r.saveTimer ??= setTimeout(() => save(personId, r), 1000);
         scheduleCheck(personId, r);
       },
       (text) => classify(text)?.message ?? text,
+      saved,
       (jobId, question, so) => interviewTurn(personId, jobId, question, so),
     ),
   };
+  if (saved) r.session.keepJobs(new Set(listQueue(personId).filter((q) => q.status === "queued" || FORM_OPEN.includes(q.status)).map((q) => q.job_id)));
   publish();
   return r;
 }
@@ -197,8 +334,14 @@ async function launch(r: Running, personId: number, person: any) {
   const cwd = path.resolve(documentsDir(person));
   fs.mkdirSync(cwd, { recursive: true });
   const model = readConfig().providers.find((p) => p.id === "claude-code")?.model || claudeCode.defaultModel;
+  run(r, file!, (resume) => assistantArgs(mcpFile, systemFile, model, resume), { cwd, env, command: queueCommand(personId) });
+}
 
-  const child = spawn(file!, assistantArgs(mcpFile, systemFile, model), { cwd, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
+/** Runs Claude Code. If it can't reopen the conversation to resume (it stops before saying it started), runs it again with a new one. */
+function run(r: Running, file: string, args: (resume: string) => string[], o: { cwd: string; env: NodeJS.ProcessEnv; command: string }) {
+  const { cwd, env } = o;
+  const resume = r.session.sessionId;
+  const child = spawn(file, args(resume), { cwd, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
   r.child = child;
   let stderr = "";
   child.stdin!.on("error", () => {});
@@ -211,10 +354,22 @@ async function launch(r: Running, personId: number, person: any) {
     } catch {
       return;
     }
+    if (ev?.type === "system" && ev.subtype === "init") {
+      r.heard = true;
+      r.unheard = [];
+    } else if (resume && !r.heard) return; // why it couldn't resume: see "close"
     r.session.receive(ev);
   });
   child.on("error", (err) => r.session.ended(`Claude couldn't start: ${err.message}`));
-  child.on("close", (code) => r.session.ended(r.ending ? "" : `Claude stopped unexpectedly (exit ${code}).${stderr.trim() ? ` ${stderr.trim().slice(-400)}` : ""}`));
+  child.on("close", (code) => {
+    if (resume && !r.heard && !r.ending && r.session.state.status !== "stopped") {
+      r.session.lost();
+      r.intro = newIntro(o.command, true, r.session.state.pending);
+      return run(r, file, args, o);
+    }
+    r.session.ended(r.ending ? "" : `Claude stopped unexpectedly (exit ${code}).${stderr.trim() ? ` ${stderr.trim().slice(-400)}` : ""}`);
+  });
+  for (const content of r.unheard) write(r, { type: "user", message: { role: "user", content } });
 }
 
 function tell(r: Running, text: string, o: { shown?: string; typed?: boolean } = {}) {
@@ -230,17 +385,21 @@ export function assistantReply(personId: number, text: string) {
   r.session.reply(text.trim());
 }
 
-export function assistantAnswer(personId: number, id: string, answer: { text?: string; allow?: boolean; exact?: boolean }) {
+export async function assistantAnswer(personId: number, id: string, answer: { text?: string; allow?: boolean; exact?: boolean }) {
   const r = live(personId);
-  if (!r) return;
-  r.checks = 0;
-  if (answer.text !== undefined) r.session.answer(id, answer.text, answer.exact);
-  else r.session.approve(id, answer.allow === true);
+  if (r) {
+    r.checks = 0;
+    if (answer.text !== undefined) r.session.answer(id, answer.text, answer.exact);
+    else r.session.approve(id, answer.allow === true);
+  } else if (answer.text !== undefined && latest(personId)?.session.state.pending.some((p) => p.id === id)) {
+    // A question from before a restart: its answer carries the conversation on.
+    await begin(personId, (next) => next.session.answer(id, answer.text!, answer.exact));
+  }
 }
 
-/** The interview about one question: opens it, sends what the person said, or keeps what they are typing. */
+/** The interview about one question: opens it, sends what the person said, or keeps what they are typing. It also works while the conversation is paused. */
 export function assistantInterview(personId: number, id: string, o: { text?: unknown; draft?: unknown; version?: unknown; write?: unknown; save?: unknown }) {
-  const r = live(personId);
+  const r = latest(personId);
   if (!r) throw new Error("The assistant isn't running");
   const text = o.text === undefined ? undefined : String(o.text);
   const draft = o.draft === undefined ? undefined : { text: String(o.draft), version: Number(o.version) };
@@ -257,17 +416,23 @@ export function assistantSubmitted(personId: number, jobId: number) {
   if (!listQueue(personId).some((q) => q.job_id === jobId)) throw new Error(`Job ${jobId} is not in this person's queue`);
   finishApplication(jobId, "applied");
   changedHere();
+  const last = latest(personId);
+  last?.session.jobDone(jobId);
   const r = live(personId);
-  r?.session.jobDone(jobId);
-  if (r) tell(r, `I submitted #${jobId}. JobTracker has recorded it as applied, so don't record it again; close its tab. Then carry on with next_application if jobs are waiting.`, { shown: `I submitted #${jobId}` });
+  if (!r) {
+    if (last) save(personId, last);
+    return;
+  }
+  tell(r, `I submitted #${jobId}. JobTracker has recorded it as applied, so don't record it again; close its tab. Then carry on with next_application if jobs are waiting.`, { shown: `I submitted #${jobId}` });
 }
 
 /** The person reviewed a filled-in application and lets Claude submit it. */
-export function assistantSubmit(personId: number, jobId: number) {
-  const r = live(personId);
+export async function assistantSubmit(personId: number, jobId: number) {
+  const r = latest(personId);
   if (!r?.session.state.ready.includes(jobId) || !listQueue(personId).some((q) => q.job_id === jobId && q.status === "ready")) {
     throw new Error(`Claude doesn't have #${jobId}'s form open. Submit it in Chrome, or have Claude fill it in again.`);
   }
+  if (!live(personId)) return void (await begin(personId, (next) => next.session.submit(jobId)));
   r.checks = 0;
   r.session.submit(jobId);
 }
@@ -275,22 +440,27 @@ export function assistantSubmit(personId: number, jobId: number) {
 export function closeAssistant(personId: number) {
   const r = running.get(personId);
   if (!r) return;
-  end(r);
+  end(r, { byPerson: true });
+  save(personId, r);
 }
 
-/** On quit: wait for the processes to be stopped, or they would outlive the app. */
+/** On quit: save the conversations, and wait for the processes to be stopped, or they would outlive the app. */
 export function closeAllAssistants() {
-  for (const r of running.values()) end(r, true);
+  for (const [personId, r] of running) {
+    end(r, { wait: true, stopped: () => save(personId, r) });
+  }
   running.clear();
 }
 
-function end(r: Running, wait = false) {
+function end(r: Running, o: { wait?: boolean; byPerson?: boolean; stopped?: () => void } = {}) {
   r.ending = true;
   if (r.timer) clearTimeout(r.timer);
+  r.session.ended("", o.byPerson);
+  o.stopped?.();
   const pid = r.child?.exitCode == null ? r.child?.pid : undefined;
   if (pid && process.platform === "win32") {
     const args = ["/pid", String(pid), "/T", "/F"];
-    if (wait) spawnSync("taskkill", args, { windowsHide: true, stdio: "ignore", timeout: 5000 });
+    if (o.wait) spawnSync("taskkill", args, { windowsHide: true, stdio: "ignore", timeout: 5000 });
     else spawn("taskkill", args, { windowsHide: true, stdio: "ignore" });
   } else if (pid) {
     try {
@@ -299,7 +469,6 @@ function end(r: Running, wait = false) {
       r.child?.kill("SIGTERM");
     }
   }
-  r.session.ended();
 }
 
 const hasReady = (personId: number) => listQueue(personId).some((q) => q.status === "ready");

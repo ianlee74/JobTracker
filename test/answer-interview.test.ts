@@ -2,7 +2,7 @@ import path from "node:path";
 import { expect, test } from "vitest";
 import { MAX_QUESTIONS, interviewInstruction, parseTurn, type InterviewSoFar, type InterviewTurn } from "../src/core/answer-interview.js";
 import { loadSkill } from "../src/core/generate.js";
-import { AssistantSession } from "../src/main/assistant-session.js";
+import { AssistantSession, type SavedSession } from "../src/main/assistant-session.js";
 import { canInterview, lengthText } from "../src/renderer/bulk.js";
 
 // The interview about one written question: what Claude is told and how its reply is read
@@ -14,18 +14,18 @@ const finish = (id: string, input: any) => [
   { type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: "x" }] } },
 ];
 
-function session() {
+function session(saved: SavedSession | null = null) {
   const sent: any[] = [];
   const asked: { jobId: number; so: InterviewSoFar }[] = [];
   let settle: { resolve: (t: InterviewTurn) => void; reject: (e: Error) => void };
   const s = new AssistantSession(
-    { sites: new Set(), files: [path.resolve("/docs")], labels: new Map(), salaryOk: new Set() }, (m) => sent.push(m), () => {}, undefined,
+    { sites: new Set(), files: [path.resolve("/docs")], labels: new Map(), salaryOk: new Set() }, (m) => sent.push(m), () => {}, undefined, saved,
     (jobId, _q, so) => {
       asked.push({ jobId, so: structuredClone(so) });
       return new Promise((resolve, reject) => (settle = { resolve, reject }));
     },
   );
-  s.receive(ask("a"));
+  if (!saved) s.receive(ask("a"));
   const tick = () => new Promise((r) => setTimeout(r));
   return {
     s, sent, asked, iv: () => s.state.pending[0]?.interview,
@@ -102,8 +102,27 @@ test("what the person told is left in the log when the question goes away", asyn
   const b = session();
   b.s.interview("a:0", { write: true });
   await b.says({ draft: "My draft", note: "" });
-  b.s.ended("exit 1");
+  b.s.ended("", true);
   expect(notes(b.s)).toEqual([expect.stringMatching(/The draft was:\n\nMy draft$/)]);
+});
+
+test("a restart keeps the interview, and a reply that was on its way can be asked for again", async () => {
+  const { s, says } = session();
+  s.receive({ type: "system", subtype: "init", session_id: "s-1", tools: ["mcp__claude-in-chrome__navigate"] });
+  s.interview("a:0");
+  await says({ ask: "What happened?" });
+  s.interview("a:0", { text: "My story" });
+  s.ended();
+  const next = session(s.saved());
+  await says({ ask: "Late reply to the old conversation" });
+  expect(next.iv()).toMatchObject({ busy: false, error: expect.stringContaining("stopped"), turns: [{}, { text: "My story" }] });
+  // While paused: the interview goes on without starting Claude in Chrome.
+  next.s.ended();
+  next.s.interview("a:0");
+  await next.says({ draft: "My draft", note: "" });
+  expect(next.iv()).toMatchObject({ error: "", draft: { text: "My draft" } });
+  expect(next.sent).toEqual([]);
+  expect(next.s.state.status).toBe("stopped");
 });
 
 test("Claude's reply is a question or a draft; a draft must come when one is due", () => {
