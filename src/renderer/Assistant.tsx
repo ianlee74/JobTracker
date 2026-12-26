@@ -159,7 +159,8 @@ function SaveAnswers({ ask, onKeep, onAnswer }: any) {
       {rows.map((r, i) => <div key={i} className="assistant-save">
         <label>
           <input type="checkbox" checked={r.keep} onChange={() => tick(change(i, { keep: !r.keep }))} />
-          <span><b>{r.question}</b>{r.section && <small>{r.section}</small>}</span>
+          <span><b>{r.question}</b>{r.section && <small>{r.section}</small>}
+            {r.replaces && <small>Replaces: {r.replaces.question} → {r.replaces.answer ?? '(not found)'}</small>}</span>
         </label>
         <textarea rows={1} aria-label={`Answer to save for: ${r.question}`} value={r.answer} disabled={!r.keep}
           onChange={e => setRows(change(i, { answer: e.target.value }))} onBlur={() => onKeep(rows)} />

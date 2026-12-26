@@ -25,6 +25,8 @@ export interface PolicyContext {
   /** Whether Claude may run code it writes on pages: asked once for the whole app. undefined: not yet. */
   pageCode?: () => boolean | undefined;
   setPageCode?: (allow: boolean) => void;
+  /** The person's saved standard answer to exactly this question. */
+  savedAnswer?: (question: string) => string | null;
   /** Whether the person approved submitting the application in this tab. */
   maySubmit?: (tabId: unknown) => boolean;
 }
@@ -39,6 +41,8 @@ export interface AnswerChoice {
   question: string;
   answer: string;
   section?: string;
+  /** The saved answer this one takes the place of; answer is null when the file has no such question. */
+  replaces?: { question: string; answer: string | null };
   keep: boolean;
 }
 
@@ -129,7 +133,7 @@ export function decide(request: any, ctx: PolicyContext): Decision {
     if (QUEUE_TOOLS.includes(tool) || /^(list|get)_/.test(name)) return { act: "allow" };
     if (name === "save_application_answers") {
       return {
-        act: "ask", title: "Save these to your standard answers?", detail: answersText(input), allowLabel: "Save", denyLabel: "Don't save", answers: answerChoices(input),
+        act: "ask", title: "Save these to your standard answers?", detail: answersText(input, ctx), allowLabel: "Save", denyLabel: "Don't save", answers: answerChoices(input, ctx),
         refusal: "The person doesn't want any of these saved. Carry on without it, and don't offer them again.",
       };
     }
@@ -199,17 +203,21 @@ const pretty = (v: unknown) => JSON.stringify(v, null, 2).slice(0, 2000);
 const plain = (input: any) =>
   Object.entries(input ?? {}).map(([k, v]) => `${k.replace(/_/g, " ")}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join("\n").slice(0, 2000);
 
-function answersText(input: any): string {
+function answersText(input: any, ctx: PolicyContext): string {
   const list = Array.isArray(input?.answers) ? input.answers : [];
-  const lines = list.map((a: any) => `${a.question ?? "?"}\n→ ${a.answer ?? ""}`);
+  const lines = list.map((a: any) => `${a.question ?? "?"}\n→ ${a.answer ?? ""}${a.replaces ? `\nReplaces: ${a.replaces} → ${ctx.savedAnswer?.(a.replaces) ?? "(not found)"}` : ""}`);
   return lines.length ? lines.join("\n\n") : pretty(input);
 }
 
 /** The answers for the person to pick from and reword; undefined when they aren't what the tool takes, which leaves a plain yes or no. */
-function answerChoices(input: any): AnswerChoice[] | undefined {
+function answerChoices(input: any, ctx: PolicyContext): AnswerChoice[] | undefined {
   const list: any[] = Array.isArray(input?.answers) ? input.answers : [];
-  if (!list.length || list.some((a) => typeof a?.question !== "string" || typeof a.answer !== "string")) return undefined;
-  return list.map((a) => ({ question: a.question, answer: a.answer, ...(typeof a.section === "string" ? { section: a.section } : {}), keep: true }));
+  if (!list.length || list.some((a) => typeof a?.question !== "string" || typeof a.answer !== "string" || !["string", "undefined"].includes(typeof a.replaces))) return undefined;
+  return list.map((a) => ({
+    question: a.question, answer: a.answer, keep: true,
+    ...(typeof a.section === "string" ? { section: a.section } : {}),
+    ...(a.replaces?.trim() ? { replaces: { question: a.replaces, answer: ctx.savedAnswer?.(a.replaces) ?? null } } : {}),
+  }));
 }
 
 /** The tool's input with only the answers the person kept, as they reworded them; null when none are left. */

@@ -310,7 +310,7 @@ export class AssistantSession {
     if (exact && text.trim()) {
       const job = jobOf(q);
       const open = this.state.ready.includes(job) ? ` I have not submitted #${job}; its form is still open in its tab. Add this to it and record it as ready again.` : "";
-      return this.say(`My answer to your question "${q.question}" is the text between the lines. I approved it word for word: enter it exactly as it is. If it doesn't fit the field, ask me; don't shorten it.${open}\n---\n${text.trim()}\n---`, { shown });
+      return this.say(`My answer to your question "${q.question}" is the text between the lines. I approved it word for word: enter it exactly as it is. If it doesn't fit the field, ask me; don't shorten it. If you asked for a fact and not for the form's own text, take the fact from it instead.${open}\n---\n${text.trim()}\n---`, { shown });
     }
     let answer = text.trim() || "(The person skipped this question. Leave it blank and don't ask it again.)";
     // The panel showed these with its warning, so sending the answer is agreeing to it.

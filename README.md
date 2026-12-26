@@ -148,7 +148,7 @@ same configuration.
 | `get_application_profile` | Everything needed to fill one job's application form: the job and its URL, the person's standard application answers, and the files to attach |
 | `next_application` | The next job in a person's application queue, with everything needed to fill in its form and the instructions to follow |
 | `finish_application` | Record how a queued application stands: `ready` (filled in, waiting for you to submit), `applied` (sets the job to Applied), `closed` (sets it to No Longer Available), `needs_you` or `skipped` |
-| `save_application_answers` | Add new question/answer rows to a person's standard application answers file (existing answers are never changed) |
+| `save_application_answers` | Add new question/answer rows, worded as reusable facts, to a person's standard application answers file, or replace a saved answer with a better one |
 
 
 Statuses: `new`, `Interested`, `Not Interested`, `Applied`, `No Response`, `Interviewing`, `Offer`, `Accepted`, `Declined Offer`, `Rejected`, `Withdrew`, `Not Moving Forward`, `No Longer Available`, `Duplicate`.
@@ -245,6 +245,12 @@ may not reach JobTracker's local MCP server, so nothing is left for it to look u
 page at a time and stops for your OK, never types passwords and never clicks the final Submit.
 At the end it lists the new questions with your answers, for the answers file.
 
+Claude asks for the fact behind a question, not for the form's yes or no. For "At least 6 months of
+daily use of a coding agent?" it asks when you started using one daily, saves that date, and works out the
+answer to this form and to later ones ("at least 2 years?", "how long?") from it and today's date. It also
+offers to replace saved answers that go out of date or fit only one wording ("Years of C#: 14"), at most
+three each time it fills in applications. The assistant shows you the old and the new answer before it saves. For salary, legal statements and private matters it asks only what the form does.
+
 In Claude Code or Claude Desktop, the same skill uses `get_application_profile`, then
 `save_application_answers` and `update_job` instead.
 
@@ -307,8 +313,8 @@ panel's heading says whether it is working or waiting for you.
   standard answers, is flagged and used only if you confirm it. The salary entered on the form is
   recorded as the job's proposed salary once you've submitted.
 - When the queue is finished, Claude offers to add the new answers to your standard answers. Tick the ones to
-  keep, and reword any of them first, such as to take out an employer's name. Only the ticked ones are saved, as you
-  left them; the forms already filled in don't change.
+  keep, and reword any of them first, such as to take out an employer's name. One that would replace a saved answer shows the
+  old one. Only the ticked ones are saved, as you left them; the forms already filled in don't change.
 - It asks before using a website that isn't a queued job's, attaching a file from outside your
   documents folder (other than your resume), saving to your standard answers, or pressing a button
   it recognizes as Submit on an application you haven't approved. It never types passwords. It can't recognize every site's final

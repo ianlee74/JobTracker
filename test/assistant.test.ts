@@ -1,7 +1,7 @@
 import path from "node:path";
 import { rangeIn, salaryAmounts, salaryProblems } from "../src/shared/salary.js";
 import { expect, test } from "vitest";
-import { decide, isSubmit, learnLabels, outcomeLine, siteAllowed, type PolicyContext } from "../src/main/assistant-policy.js";
+import { decide, isSubmit, keptAnswers, learnLabels, outcomeLine, siteAllowed, type PolicyContext } from "../src/main/assistant-policy.js";
 import { AssistantSession } from "../src/main/assistant-session.js";
 import { questionAnswer } from "../src/renderer/bulk.js";
 
@@ -23,6 +23,16 @@ test("filling in a queued job's form needs no asking; another site does", () => 
   expect(act(chrome("read_page", {}, "evil.example"))).toBe("ask");
   expect(act(chrome("browser_batch", { actions: [{ name: "find", input: {} }, { name: "navigate", input: { url: "evil.example" } }] }))).toBe("ask");
   expect(siteAllowed("b.co.uk", new Set(["a.co.uk"]))).toBe(false);
+});
+
+test("saving answers asks, and shows the saved answer that one would replace", () => {
+  const answers = [{ question: "Notice?", answer: "3 weeks" }, { question: "When did you start using C#?", answer: "2012", replaces: "Years of C#" }];
+  const d = decide({ tool_name: "mcp__jobtracker__save_application_answers", input: { answers } }, { ...ctx(), savedAnswer: (q) => (q === "Years of C#" ? "14" : null) });
+  expect(d).toMatchObject({ act: "ask", detail: "Notice?\n→ 3 weeks\n\nWhen did you start using C#?\n→ 2012\nReplaces: Years of C# → 14" });
+  // On the card to pick from too, and what is kept still replaces it.
+  const choices = (d as any).answers;
+  expect(choices).toEqual([{ ...answers[0], keep: true }, { ...answers[1], replaces: { question: "Years of C#", answer: "14" }, keep: true }]);
+  expect(keptAnswers({ person: "Ann", answers }, [{ ...choices[0], keep: false }, choices[1]])).toEqual({ person: "Ann", answers: [answers[1]] });
 });
 
 test("pressing Submit always asks, by the click's description or the button's own name", () => {

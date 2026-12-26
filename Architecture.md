@@ -271,7 +271,10 @@ default next to the resume, created from a template on first use). The app can't
 extension's side panel itself (there is no link or API for it), so the tab tells the person to
 open it and paste. Over MCP,
 `get_application_profile` and `save_application_answers` serve the same skill, and new
-answers are only ever appended to the file.
+answers are appended to the file; one row is replaced only when `replaces` names its question, and the assistant's
+approval card then shows the old answer. The skill has Claude ask for and save the fact behind a question
+(a start date, a limit), not the form's yes or no, and work out each form's answer from it and the `today` that
+comes with the answers. When a fact and another row disagree, it asks which is right.
 
 ## Files and postings
 

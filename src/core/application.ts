@@ -16,7 +16,7 @@ const SECTIONS = ['Personal / Contact', 'Current Employment', 'Preferences', 'Sc
 function template(name: string) {
   const table = '| Question | Answer |\n| -------- | ------ |\n';
   return `# Job Application Standard Answers — ${name}\n\n`
-    + 'Use these answers when filling out job application forms for me. If a question isn\'t covered here, or the wording changes the meaning, ask me before answering. Never enter passwords, and never click Submit for me.\n\n'
+    + 'Use these answers when filling out job application forms for me. If a question isn\'t covered here, or the wording changes the meaning, ask me before answering. Where an answer here is a date or an amount, work out what the form asks from it ("since March 2025" answers "at least 6 months?"). Never enter passwords, and never click Submit for me.\n\n'
     + SECTIONS.map(s => `## ${s}\n\n${table}`).join('\n');
 }
 
@@ -49,23 +49,51 @@ export function readAnswers(person) {
   return { path: file, created, text: readFileSync(file, 'utf8') };
 }
 
+/** The date on this PC, which answers such as "since March 2025" are worked out from. */
+export const today = (now = new Date()) => now.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+
 const cell = (s: string) => String(s ?? '').replace(/\r?\n/g, ' ').replace(/\|/g, '\\|').trim();
+
+/** Where the answers file has this question, and its answer as written there. Only plain two-column rows count. */
+function findRows(lines: string[], question: string) {
+  const key = (s: string) => s.replace(/\\\|/g, '|').replace(/\s+/g, ' ').trim().toLowerCase();
+  return lines.flatMap((l, line) => {
+    const cells = l.trim().match(/^\|((?:\\.|[^\\|])*)\|((?:\\.|[^\\|])*)\|$/);
+    return cells && key(cells[1]!) === key(question) ? [{ line, answer: cells[2]!.trim() }] : [];
+  });
+}
+
+/** The saved answer to exactly this question, or null. Never creates the file. */
+export function savedAnswer(person, question: string): string | null {
+  const file = answersPath(person);
+  return existsSync(file) ? findRows(readFileSync(file, 'utf8').split(/\r?\n/), question)[0]?.answer ?? null : null;
+}
 
 /**
  * Adds question/answer rows to the answers file. Each goes at the end of the table under its
  * `## section` heading (matched ignoring case), or under a new section at the end of the file.
- * Existing lines are never changed.
+ * One with `replaces`, the question of a saved row, takes that row's place instead. No other line
+ * is changed, and nothing is written if a row to replace isn't there exactly once.
  */
-export function addAnswers(person, entries: { question: string; answer: string; section?: string }[]) {
+export function addAnswers(person, entries: { question: string; answer: string; section?: string; replaces?: string }[]) {
   const { path: file } = ensureAnswersFile(person);
   const raw = readFileSync(file, 'utf8');
   const eol = raw.includes('\r\n') ? '\r\n' : '\n'; // keep the file's own line endings
   const lines = raw.replace(/\s+$/, '').split(/\r?\n/);
   const added: string[] = [];
+  const replaced: { question: string; answer: string }[] = [];
   for (const e of entries) {
     const question = cell(e.question);
     if (!question) continue;
     const row = `| ${question} | ${cell(e.answer)} |`;
+    if (e.replaces?.trim()) {
+      const rows = findRows(lines, e.replaces);
+      if (rows.length !== 1) throw new Error(`Nothing was saved: the answers file has ${rows.length || 'no'} rows with the question "${e.replaces}". Give \`replaces\` exactly as the file has it, or leave it out to add a row.`);
+      lines[rows[0]!.line] = row;
+      replaced.push({ question: e.replaces, answer: rows[0]!.answer });
+      added.push(question);
+      continue;
+    }
     const section = (e.section || 'Added while applying').trim();
     const head = lines.findIndex(l => /^##\s/.test(l) && l.replace(/^##\s+/, '').trim().toLowerCase() === section.toLowerCase());
     if (head < 0) {
@@ -82,7 +110,7 @@ export function addAnswers(person, entries: { question: string; answer: string; 
     added.push(question);
   }
   writeFileSync(file, lines.join(eol) + eol);
-  return { path: file, added };
+  return { path: file, added, replaced };
 }
 
 /** The generated documents for a job, as absolute paths (the person's documents folder holds them). */
@@ -106,6 +134,7 @@ export async function applicationProfile(job) {
   const documents: Record<string, string> = jobDocumentPaths(job);
   const resume = documents.resume || person.resume_path;
   return {
+    today: today(),
     job: { id: job.id, title: job.title, company: job.company, url: job.url, status: job.status, posted_salary: job.salary || null, salary_min: job.salary_min, salary_max: job.salary_max },
     person: { name: person.name, preferred_name: person.preferred_name, email: person.email },
     answers_path: answers.path,
@@ -147,6 +176,7 @@ export async function applicationPrompt(job) {
 
 Job: ${job.title} at ${job.company} (JobTracker job #${job.id}, person "${person.name}")
 Application page: ${applyUrl(job.url)}
+Today's date: ${today()}
 Posted salary: ${job.salary || 'not known; look for it on the posting'}
 ${files.length ? `Files to attach:\n${files.join('\n')}\n` : ''}My standard answers file: ${answers.path}
 
