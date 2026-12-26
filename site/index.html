@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>JobTracker: a job-search tracker for Windows and Mac</title>
-<meta name="description" content="A Windows and Mac desktop app that searches for jobs on a schedule, tracks every application and interview, and writes tailored resumes and cover letters. Your data stays in one database on your computer.">
+<title>JobTracker: AI that finds jobs and fills out the applications</title>
+<meta name="description" content="A Windows and Mac desktop app that searches for jobs on a schedule, writes tailored resumes and cover letters, and has AI fill out the applications for you to approve. Your data stays in one database on your computer.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="JobTracker">
-<meta property="og:description" content="Finds jobs on a schedule, tracks every application, and writes tailored resumes. A desktop app for Windows and Mac.">
+<meta property="og:description" content="Finds jobs on a schedule, writes tailored resumes, and has AI fill out the applications for you to approve. A desktop app for Windows and Mac.">
 <meta property="og:url" content="https://ianlee74.github.io/JobTracker/">
-<meta property="og:image" content="https://ianlee74.github.io/JobTracker/img/jobs-light.png">
+<meta property="og:image" content="https://ianlee74.github.io/JobTracker/img/assistant-light.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="img/hound.png">
 <style>
@@ -135,6 +135,7 @@ footer span { margin-right: auto; }
   <div class="wrap">
     <nav class="top" aria-label="Main">
       <strong>JobTracker</strong>
+      <a href="#apply">AI applications</a>
       <a href="#features">Features</a>
       <a href="#install">Install</a>
       <a href="https://github.com/ianlee74/JobTracker">GitHub</a>
@@ -142,7 +143,7 @@ footer span { margin-right: auto; }
     <div class="intro">
       <div>
         <h1>Put a hound on your job search</h1>
-        <p>JobTracker is a Windows and Mac app that looks for jobs on a schedule, tracks every application and interview, and writes a tailored resume and cover letter for the ones you want.</p>
+        <p>JobTracker is a Windows and Mac app that looks for jobs on a schedule, writes a tailored resume and cover letter for the ones you want, and <strong>has AI fill out the applications</strong>. You review and approve each one.</p>
         <div class="get">
           <a class="btn" data-download="win" href="https://github.com/ianlee74/JobTracker/releases/latest"><svg aria-hidden="true" focusable="false"><use href="#icon-win"/></svg><span>Download for Windows</span></a>
           <a class="btn" data-download="mac" href="https://github.com/ianlee74/JobTracker/releases"><svg aria-hidden="true" focusable="false"><use href="#icon-mac"/></svg><span>Download for Mac</span></a>
@@ -159,10 +160,10 @@ footer span { margin-right: auto; }
   <div class="lead">
     <figure>
       <div class="shot">
-        <a href="img/jobs-light.png" title="Open full size">
+        <a href="img/assistant-light.png" title="Open full size">
         <picture>
-          <source srcset="img/jobs-dark.png" media="(prefers-color-scheme: dark)">
-          <img src="img/jobs-light.png" width="2160" height="1350" alt="The Jobs page: stages down the left, a list of jobs with salary and status, and the selected job's details">
+          <source srcset="img/assistant-dark.png" media="(prefers-color-scheme: dark)">
+          <img src="img/assistant-light.png" width="2160" height="1350" alt="The Jobs page while Claude applies: jobs tagged Applying and Ready to submit, and the assistant's panel asking a salary question above an application with an Approve and submit button">
         </picture>
         </a>
       </div>
@@ -170,7 +171,20 @@ footer span { margin-right: auto; }
     </figure>
   </div>
 
-  <section class="band stack" id="features">
+  <section class="band" id="apply">
+    <div class="wrap">
+      <h2>AI fills out the applications. You approve them.</h2>
+      <p style="margin-top:18px">Tick the jobs you want and choose <strong>Start applying</strong>. Claude opens each application in your own Chrome, fills in the form from your standard answers and resume, and attaches your tailored resume and cover letter. Then it leaves the form open for you to check. Press <strong>Approve and submit</strong>, or submit it yourself, and the job is marked Applied.</p>
+      <div class="cols">
+        <div><h3>It works down your list</h3><p class="soft">While you review one application, Claude fills in the next. Up to 3 wait for you at once, and you can change that number.</p></div>
+        <div><h3>It asks what it can't answer</h3><p class="soft">When a form asks something new, the question appears in JobTracker. Claude carries on with other applications until you answer, and can save your answer for next time.</p></div>
+        <div><h3>The final say is yours</h3><p class="soft">Claude is told to submit only what you approve. It leaves passwords and sign-ins to you, and checks with you before asking for a salary outside the posted range.</p></div>
+      </div>
+      <p class="soft" style="margin-top:34px; max-width:none">Filling out applications needs a Claude subscription, <a href="https://claude.com/claude-code">Claude Code</a> and the <a href="https://claude.com/claude-in-chrome">Claude in Chrome</a> extension.</p>
+    </div>
+  </section>
+
+  <section class="band alt stack" id="features">
     <div class="wrap">
       <h2>It searches while you do something else</h2>
       <p style="margin-top:18px">Describe what you want: your background, hard requirements, companies to watch, roles to avoid. Pick the days and a time. Each search checks live postings on the employers' own pages, adds the best matches to your list, and leaves you a report.</p>
@@ -190,7 +204,7 @@ footer span { margin-right: auto; }
     </div>
   </section>
 
-  <section class="band alt">
+  <section class="band">
     <div class="wrap pair flip">
       <div class="shot">
         <a href="img/interviews-light.png" title="Open full size">
@@ -213,13 +227,21 @@ footer span { margin-right: auto; }
     </div>
   </section>
 
-  <section class="band">
+  <section class="band alt stack">
     <div class="wrap">
-      <h2>From posting to application</h2>
+      <h2>Every job in one place</h2>
+      <div class="shot crop">
+        <a href="img/jobs-light.png" title="Open full size">
+        <picture>
+          <source srcset="img/jobs-dark.png" media="(prefers-color-scheme: dark)">
+          <img src="img/jobs-light.png" width="2160" height="1350" loading="lazy" alt="The Jobs page: stages down the left, a list of jobs with salary and status, and the selected job's details">
+        </picture>
+        </a>
+      </div>
       <div class="cols">
         <div><h3>Add any job</h3><p class="soft">Paste a link or drop in a file. AI reads the posting and fills in the title, company, level and salary for you to check.</p></div>
         <div><h3>Tailor your documents</h3><p class="soft">Get a Word resume and cover letter written for one posting from your standard resume, or upload your own.</p></div>
-        <div><h3>Fill in the form</h3><p class="soft">Hand the application to Claude in Chrome with your standard answers. It stops for your OK on each page, and you click Submit.</p></div>
+        <div><h3>Keep your answers ready</h3><p class="soft">Contact details, work authorization, screening questions: write each answer once, in one file on your computer that Claude uses for every form.</p></div>
         <div><h3>Know the company</h3><p class="soft">Research a company's size, ownership, reputation and recent news, then choose whether to add the findings to its page.</p></div>
         <div><h3>Notice the silence</h3><p class="soft">When an application has had no change for 21 days, JobTracker offers to mark it No Response.</p></div>
         <div><h3>Share it at home</h3><p class="soft">Track several people in one app, each with their own jobs, resume, favorites and search.</p></div>
@@ -232,12 +254,12 @@ footer span { margin-right: auto; }
       <div>
         <h2>Your data lives on your computer</h2>
         <p>Jobs, notes and contacts are kept in one SQLite database in your own user folder. JobTracker has no server and no accounts. You can back up the database from Settings.</p>
-        <p>AI features send what they need, such as your resume and the posting, to the AI provider you choose. Tracking works without one.</p>
+        <p>AI features send what they need, such as your resume and the posting, to the AI provider you choose. Filling out applications also sends your standard answers and the application pages to Claude. Tracking works without AI.</p>
       </div>
       <div>
         <h2 style="margin-bottom:26px">Use the AI you already have</h2>
         <dl>
-          <div><dt>Claude subscription</dt><dd>through <a href="https://claude.com/claude-code">Claude Code</a></dd></div>
+          <div><dt>Claude subscription</dt><dd>through <a href="https://claude.com/claude-code">Claude Code</a>; the one that also fills out applications</dd></div>
           <div><dt>ChatGPT subscription</dt><dd>through the <a href="https://github.com/openai/codex">Codex CLI</a></dd></div>
           <div><dt>Anthropic or OpenAI API</dt><dd>with your own key, stored encrypted</dd></div>
           <div><dt>Claude over MCP</dt><dd>Claude Code and Claude Desktop can read and update your jobs directly</dd></div>
