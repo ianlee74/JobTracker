@@ -62,11 +62,34 @@ test("the prompt carries the job, the rules and the answers", async () => {
   expect(prompt).toContain("| Willing to travel 25%? | Yes |");
 });
 
+test("Claude gets today's date with the answers, to work out how long something has been", async () => {
+  expect(app.today(new Date(2026, 0, 5, 23, 30))).toBe("January 5, 2026");
+  const job = db.listJobs({ personId: person().id }).find((j: any) => j.company === "Acme");
+  expect((await app.applicationProfile(job)).today).toBe(app.today());
+  expect(await app.applicationPrompt(job)).toContain(`Today's date: ${app.today()}`);
+});
+
 test("a file with Windows line endings keeps them", () => {
   const file = app.answersPath(person());
   fs.writeFileSync(file, "# Answers\r\n\r\n## Preferences\r\n\r\n| Question | Answer |\r\n| -------- | ------ |\r\n| Remote? | Yes |\r\n");
   app.addAnswers(person(), [{ question: "Relocate?", answer: "No", section: "Preferences" }]);
   expect(fs.readFileSync(file, "utf8")).toBe("# Answers\r\n\r\n## Preferences\r\n\r\n| Question | Answer |\r\n| -------- | ------ |\r\n| Remote? | Yes |\r\n| Relocate? | No |\r\n");
+});
+
+test("a better answer takes the place of the saved one it names, and only of that one", () => {
+  const file = app.answersPath(person());
+  const rows = (years: string) => `# Answers\r\n\r\n| Question | Answer |\r\n| -------- | ------ |\r\n${years}\r\n| A \\| B? | Yes |\r\n| Remote? | Yes |\r\n| Remote? | No |\r\n`;
+  const before = rows("| Years of C# | 14 |");
+  fs.writeFileSync(file, before);
+  expect(app.savedAnswer(person(), "years of  c#")).toBe("14");
+  for (const q of ["A | B?", "A \\| B?"]) expect(app.savedAnswer(person(), q)).toBe("Yes");
+  expect(app.savedAnswer(person(), "Years")).toBeNull();
+  const fact = { question: "When did you start using C#?", answer: "2012" };
+  // Missing or not the only one: nothing at all is written.
+  for (const replaces of ["Years of Java", "Remote?"]) expect(() => app.addAnswers(person(), [{ question: "New?", answer: "Yes" }, { ...fact, replaces }])).toThrow(/Nothing was saved/);
+  expect(fs.readFileSync(file, "utf8")).toBe(before);
+  expect(app.addAnswers(person(), [{ ...fact, replaces: "Years of C#" }]).replaced).toEqual([{ question: "Years of C#", answer: "14" }]);
+  expect(fs.readFileSync(file, "utf8")).toBe(rows("| When did you start using C#? | 2012 |"));
 });
 
 test("a bare host is applied at over https; a local posting has no web address", () => {
