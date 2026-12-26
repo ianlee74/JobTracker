@@ -287,6 +287,14 @@ panel's heading says whether it is working or waiting for you.
   Claude goes on with other applications while questions wait. **Skip** leaves the field blank.
   Drag the panel's left edge to change its width.
   **Stop** interrupts what it is doing; **End** closes the conversation. Hiding the panel does neither.
+- For a question that wants a written answer ("Walk us through one project you owned"), press
+  **Interview me** instead of picking a draft. Claude asks you about it, one question at a time; tell
+  it the story in your own words. It asks for what a hiring manager would still want to know, then
+  drafts the answer from what you said and your resume. **Write it now** ends the questions early.
+  Edit the draft or say what should change, and press **Use this answer**: that exact text goes on
+  the form. Other applications carry on meanwhile; that one can be submitted once you've used the answer or
+  skipped the question. Interviews use the AI provider set in Settings → AI, as
+  documents do, which can be an API key. How it asks and writes is the **Interviewing you for an answer** skill in Settings → Skills.
 - Jobs that wait for you are listed. Review a filled-in form in Chrome, then either press **Approve and
   submit**, and Claude submits that one application, checks that the site received it and marks it
   Applied, or submit it yourself and press **I submitted it**. **Carry on with it**, for a job that needs you, has Claude take it up again. After you submit, Claude also looks
@@ -302,7 +310,7 @@ panel's heading says whether it is working or waiting for you.
 - It may update the details of the jobs in your queue without asking.
 - The first time Claude wants to run code it wrote on an application page, JobTracker asks whether it
   may, and remembers the answer for good. Settings → Applying → **Code on application pages** changes it.
-- The conversation is saved. Quitting or updating JobTracker only pauses it: the messages, open questions
+- The conversation is saved. Quitting or updating JobTracker only pauses it: the messages, open questions, interviews
   and filled-in forms are still in the panel afterwards. Resume, send a message, answer a question or approve a
   form, and Claude carries on in the tabs it had open. An approval to submit that was cut off has to be
   given again. If the browser was closed meanwhile, those tabs are gone and Claude asks

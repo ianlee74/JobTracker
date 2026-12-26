@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ASSISTANT_WIDTH, asksAbout, assistantMax, assistantStatus, clampAssistant, questionAnswer, resumeLabel, unfinished } from './bulk';
+import { ASSISTANT_WIDTH, asksAbout, assistantMax, assistantStatus, canInterview, clampAssistant, lengthText, questionAnswer, resumeLabel, unfinished } from './bulk';
 import Icon from './Icon';
 import { dollars, rangeText, salaryAmounts, salaryProblems } from '../shared/salary';
 import { renderMarkdown } from './markdown';
@@ -53,7 +53,7 @@ export default function Assistant({ state, queue, onCall, onStart, onHide, onSel
 
     {pending.length > 0 && <div className="assistant-asks">
       {pending.map(p => p.kind === 'question'
-        ? <Question key={p.id} ask={p} onAnswer={text => onCall('answer', { id: p.id, text })} />
+        ? <Question key={p.id} ask={p} onAnswer={(text, exact) => onCall('answer', { id: p.id, text, exact })} onInterview={args => onCall('interview', { id: p.id, ...args })} />
         : <Approval key={p.id} ask={p} onAnswer={allow => onCall('answer', { id: p.id, allow })} />)}
       <Waiting state={state} queue={queue.filter(q => !asksAbout(pending, q.job_id))} running={running} onCall={onCall} onStart={onStart} onSelect={onSelect} />
     </div>}
@@ -141,9 +141,10 @@ function Approval({ ask, onAnswer }: any) {
   </div>;
 }
 
-function Question({ ask, onAnswer }: any) {
+function Question({ ask, onAnswer, onInterview }: any) {
   const [picked, setPicked] = useState<string[]>([]);
   const [own, setOwn] = useState('');
+  const [interviewing, setInterviewing] = useState(Boolean(ask.interview));
   const q = ask.question;
   const pick = label => {
     if (q.multiSelect) return setPicked(now => (now.includes(label) ? now.filter(l => l !== label) : [...now, label]));
@@ -153,6 +154,7 @@ function Question({ ask, onAnswer }: any) {
   const answer = questionAnswer(picked, own);
   const range = ask.salary && rangeText(ask.salary);
   const problems = ask.salary ? salaryProblems(salaryAmounts(answer), [ask.salary]) : [];
+  if (interviewing) return <Interview ask={ask} onSend={onInterview} onUse={text => onAnswer(text, true)} onBack={() => setInterviewing(false)} />;
   return <form className="assistant-ask" onSubmit={e => { e.preventDefault(); if (answer) onAnswer(answer); }}>
     <fieldset>
       <legend>{q.question}</legend>
@@ -169,7 +171,56 @@ function Question({ ask, onAnswer }: any) {
     {problems.length > 0 && <div className="assistant-warn" role="alert"><strong>Outside the posted range</strong>{problems.map(p => <p key={p}>{p}</p>)}</div>}
     <div className="bulk-actions">
       <button type="submit" className="primary-btn" disabled={!answer}>{problems.length ? 'Use it anyway' : 'Answer'}</button>
+      {canInterview(ask) && <button type="button" className="clear-btn" title="Claude asks you about it, then drafts the answer from what you say"
+        onClick={() => { setInterviewing(true); onInterview({}); }}>{ask.interview ? 'Back to the interview' : 'Interview me'}</button>}
       <button type="button" className="link-btn" title="Leave this one blank" onClick={() => onAnswer('')}>Skip</button>
+    </div>
+  </form>;
+}
+
+// The interview about one question: Claude's questions and the person's replies, then a draft to
+// edit and approve. What is being typed is kept in the main process on leaving a box, since hiding
+// the panel removes this from the page.
+function Interview({ ask, onSend, onUse, onBack }: any) {
+  const iv = ask.interview ?? { turns: [], typed: '', busy: true, error: '' };
+  const version = iv.draft?.version;
+  const [typed, setTyped] = useState(iv.typed);
+  const [draft, setDraft] = useState(iv.draft?.text ?? '');
+  const end = useRef<any>(null);
+  // Only a new draft from Claude replaces the text in the box.
+  useEffect(() => { setDraft(iv.draft?.text ?? ''); }, [version]);
+  useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }); }, [iv.turns.length, version, iv.busy]);
+
+  const edited = version ? { draft, version } : {};
+  const send = (write = false) => {
+    onSend({ ...edited, text: typed, write });
+    setTyped('');
+  };
+  const canSend = !iv.busy && Boolean(typed.trim());
+  const said = iv.turns.some(t => t.who === 'person');
+
+  return <form className="assistant-ask assistant-interview" aria-label={`Interview about: ${ask.question.question}`} onSubmit={e => { e.preventDefault(); if (canSend) send(); }}>
+    <strong>{ask.question.question}</strong>
+    {iv.turns.map((t, i) => <p key={i} className={t.who === 'person' ? 'assistant-user' : 'assistant-asked'}>{t.text}</p>)}
+    {version && <label className="assistant-draft">
+      <span><b>Your answer</b> <small>Change anything you like. It goes on the form exactly as it is here.</small></span>
+      <textarea rows={9} value={draft} readOnly={iv.busy} onChange={e => setDraft(e.target.value)} onBlur={() => onSend({ save: true, ...edited })} />
+      <small>{lengthText(draft)}</small>
+    </label>}
+    {version && iv.draft.note && <p className="assistant-note">{iv.draft.note}</p>}
+    {iv.busy && <p className="assistant-note" role="status">{version ? 'Rewriting…' : iv.write ? 'Writing the answer…' : 'Thinking…'}</p>}
+    {iv.error && <div className="assistant-error" role="alert">{iv.error} <button type="button" className="link-btn" onClick={() => onSend({ ...edited })}>Try again</button></div>}
+    {version && <div className="bulk-actions">
+      <button type="button" className="primary-btn" disabled={iv.busy || !draft.trim()} onClick={() => onUse(draft)}>Use this answer</button>
+    </div>}
+    <textarea rows={version ? 2 : 5} value={typed} aria-label={version ? 'What should change' : 'Your reply'}
+      placeholder={version ? 'Or say what should change' : 'Tell it in your own words; rough is fine'}
+      onChange={e => setTyped(e.target.value)} onBlur={() => onSend({ save: true, text: typed })}
+      onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && canSend) { e.preventDefault(); send(); } }} />
+    <div className="bulk-actions" ref={end}>
+      <button type="submit" className={version ? 'clear-btn' : 'primary-btn'} disabled={!canSend} title="Ctrl+Enter">{version ? 'Ask for changes' : 'Reply'}</button>
+      {!version && (said || typed.trim()) && <button type="button" className="clear-btn" disabled={iv.busy} title="Stop asking and write the answer from what you've said" onClick={() => send(true)}>Write it now</button>}
+      <button type="button" className="link-btn" title="The interview is kept" onClick={onBack}>Back to the choices</button>
     </div>
   </form>;
 }

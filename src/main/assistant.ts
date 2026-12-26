@@ -2,6 +2,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
+import { interviewTurn } from "../core/answer-interview.js";
 import { applyUrl } from "../core/application.js";
 import { pageCodeAllowed, readConfig, writeConfig } from "../core/config.js";
 import { getCompany, getPerson } from "../core/db.js";
@@ -61,7 +62,7 @@ const SYSTEM = `You are the assistant built into JobTracker, a job-search app. Y
 - The person sees each job's status and note in the panel, and can press "Approve and submit" or "I submitted it" there. Press a form's final Submit only after a message from the person that approves submitting that job by number; that message overrides the rules that leave submitting to them, for that job alone. JobTracker tells you when they do, and asks you from time to time to look at the open tabs. So don't watch tabs or wait: when nothing is left to fill in, end your turn.
 - The person answers in JobTracker, never on the form, wherever that is possible. As soon as a form needs something from them, fill in everything else you can, ask with AskUserQuestion, and record the job as needs_you with a short note. The call returns at once and the question stays on their screen: go on with the next job, or end your turn if there is none. Never leave a question only in a note or a message.
 - Each answer comes later as a message. When a job has its answers, take it with next_application and its job_id, fill them in on the form still open in its tab, finish the form and record it. If it needs something more, ask again. Fill in what you can of a job even while another of its questions is open.
-- Each question asks one thing about one job, names its number and company, and stands on its own, with the job number (#123) in its header; put separate form questions in separate questions, up to four in a call. Say what you know that bears on the answer. Offer real choices: for a form's dropdown or radio buttons, its own options. For a written answer, offer a draft when the resume or answers support one, marked as a draft.
+- Each question asks one thing about one job, names its number and company, and stands on its own, with the job number (#123) in its header; put separate form questions in separate questions, up to four in a call. Say what you know that bears on the answer. Offer real choices: for a form's dropdown or radio buttons, its own options. For a written answer, quote the form's question in full, with its length limit if it states one, and offer a draft when the resume or answers support one, marked as a draft. The person may choose to be interviewed by JobTracker for such an answer, so it can take a while.
 - Salary: before entering one, compare it with the range on the job (posted_salary, salary_min, salary_max) and with what the posting or form itself says; look for it there when the job has none. An amount above the top or below the bottom, also one from the standard answers, goes on the form only after the person agreed to that exact amount knowing the range. Otherwise ask first: state the full posted range with both ends in the question, offer amounts within it, and say plainly in the option when one is outside. Never call an amount allowed without having seen the range's top. Give the entered amount as proposed_salary when you record ready, and the range as posted_salary if JobTracker had none or another one.
 - Only what you can't do for them happens in Chrome: signing in, creating an account, a CAPTCHA. Ask for those too, with choices such as "Done, carry on" and "Skip this job".
 - Read and change what JobTracker holds only with its own tools: update_job sets any detail of a queued job (salary, application notes, status and so on) and needs no asking. Load it with ToolSearch if it isn't loaded. Never use code or the browser for that.
@@ -276,7 +277,8 @@ function open(personId: number, person: any, saved: SavedSession | null = null):
   const publish = () => {
     queued ??= setTimeout(() => {
       queued = null;
-      context()?.broadcast("assistant.state", { personId, state: r.session.state });
+      // Not from a conversation that another has replaced, such as when an interview's reply comes late.
+      if (running.get(personId) === r) context()?.broadcast("assistant.state", { personId, state: r.session.state });
     }, 100);
   };
   const r: Running = {
@@ -291,6 +293,7 @@ function open(personId: number, person: any, saved: SavedSession | null = null):
       },
       (text) => classify(text)?.message ?? text,
       saved,
+      (jobId, question, so) => interviewTurn(personId, jobId, question, so),
     ),
   };
   if (saved) r.session.keepJobs(new Set(listQueue(personId).filter((q) => q.status === "queued" || FORM_OPEN.includes(q.status)).map((q) => q.job_id)));
@@ -382,16 +385,26 @@ export function assistantReply(personId: number, text: string) {
   r.session.reply(text.trim());
 }
 
-export async function assistantAnswer(personId: number, id: string, answer: { text?: string; allow?: boolean }) {
+export async function assistantAnswer(personId: number, id: string, answer: { text?: string; allow?: boolean; exact?: boolean }) {
   const r = live(personId);
   if (r) {
     r.checks = 0;
-    if (answer.text !== undefined) r.session.answer(id, answer.text);
+    if (answer.text !== undefined) r.session.answer(id, answer.text, answer.exact);
     else r.session.approve(id, answer.allow === true);
   } else if (answer.text !== undefined && latest(personId)?.session.state.pending.some((p) => p.id === id)) {
     // A question from before a restart: its answer carries the conversation on.
-    await begin(personId, (next) => next.session.answer(id, answer.text!));
+    await begin(personId, (next) => next.session.answer(id, answer.text!, answer.exact));
   }
+}
+
+/** The interview about one question: opens it, sends what the person said, or keeps what they are typing. It also works while the conversation is paused. */
+export function assistantInterview(personId: number, id: string, o: { text?: unknown; draft?: unknown; version?: unknown; write?: unknown; save?: unknown }) {
+  const r = latest(personId);
+  if (!r) throw new Error("The assistant isn't running");
+  const text = o.text === undefined ? undefined : String(o.text);
+  const draft = o.draft === undefined ? undefined : { text: String(o.draft), version: Number(o.version) };
+  if (o.save) r.session.saveInterview(id, text, draft);
+  else r.session.interview(id, { text, draft, write: o.write === true });
 }
 
 export function assistantInterrupt(personId: number) {

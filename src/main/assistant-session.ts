@@ -1,4 +1,5 @@
 import { decide, filledTabs, guardedLabels, learnLabels, outcomeLine, type PolicyContext } from "./assistant-policy.js";
+import type { InterviewSoFar, InterviewTurn } from "../core/answer-interview.js";
 import { rangeIn, salaryAmounts, salaryProblems, type PayRange } from "../shared/salary.js";
 
 /**
@@ -17,6 +18,19 @@ export interface Item {
   text: string;
 }
 
+/** The person being interviewed about one question, to end in an answer they approve. */
+export interface Interview {
+  turns: InterviewSoFar["turns"];
+  /** What Claude wrote, with the person's edits. The version changes only when Claude writes a new one. */
+  draft?: { version: number; text: string; note: string };
+  /** What the person is typing, kept so that hiding the panel doesn't lose it. */
+  typed: string;
+  /** The person asked for the draft now; stays until there is one. */
+  write: boolean;
+  busy: boolean;
+  error: string;
+}
+
 export interface Pending {
   id: string;
   kind: "question" | "approval";
@@ -24,6 +38,7 @@ export interface Pending {
   question?: any;
   /** For a question about a job's salary: the posted range, which the panel holds the answer against. */
   salary?: PayRange;
+  interview?: Interview;
   /** An approval that must not be missed. */
   warning?: boolean;
   title?: string;
@@ -107,11 +122,17 @@ export class AssistantSession {
     private changed: () => void,
     private explain: (error: string) => string = (e) => e,
     saved?: SavedSession | null,
+    /** Gives the interview's next question or its draft. It doesn't go through this conversation, so filling in forms and interviewing don't hold each other up. */
+    private interviewer: (jobId: number, question: any, so: InterviewSoFar) => Promise<InterviewTurn> = async () => {
+      throw new Error("Interviews aren't available");
+    },
   ) {
     ctx.maySubmit = (tabId) => this.approved.has(this.tabJobs.get(String(tabId)) ?? 0);
     if (!saved) return;
     this.sessionId = saved.sessionId;
-    this.state = { ...this.state, items: saved.items, pending: saved.questions, ready: saved.ready };
+    this.state = { ...this.state, items: saved.items, pending: structuredClone(saved.questions), ready: saved.ready };
+    // Nobody waits for a reply that was on its way.
+    for (const { interview: iv } of this.state.pending) if (iv?.busy) Object.assign(iv, { busy: false, error: "Claude was stopped before it could reply." });
     this.nextId = Math.max(0, ...saved.items.map((i) => i.id)) + 1;
     this.unasked = new Set(saved.unasked);
     this.current = saved.current;
@@ -197,26 +218,90 @@ export class AssistantSession {
     this.settle(waiting, { behavior: "deny", message: `The person answered in their own words: ${text}` });
   }
 
-  /** Answers one question; an empty answer skips it. */
-  answer(id: string, text: string) {
+  /**
+   * Opens the interview about a question, or carries it on. text: what the person said. draft: the
+   * draft with their edits. write: ask nothing more. With none of these it repeats a failed turn.
+   */
+  interview(id: string, o: { text?: string; draft?: { text: string; version: number }; write?: boolean } = {}) {
+    const pending = this.state.pending.find((p) => p.id === id);
+    if (!pending?.question) return;
+    const iv = (pending.interview ??= { turns: [], typed: "", write: false, busy: false, error: "" });
+    if (iv.busy) return;
+    this.saveInterview(id, undefined, o.draft);
+    const text = o.text?.trim();
+    if (text) {
+      iv.turns.push({ who: "person", text });
+      iv.typed = "";
+    }
+    // Opened again: Claude's last question or draft is still there.
+    if (!text && !o.write && !iv.error && iv.turns.length) return;
+    iv.write ||= o.write === true;
+    iv.busy = true;
+    iv.error = "";
+    this.changed();
+    void this.interviewer(jobOf(pending.question), pending.question, { turns: iv.turns, draft: iv.draft?.text, write: iv.write }).then(
+      (turn) => {
+        if ("ask" in turn) iv.turns.push({ who: "claude", text: turn.ask });
+        else {
+          iv.draft = { version: (iv.draft?.version ?? 0) + 1, text: turn.draft, note: turn.note };
+          iv.write = false;
+        }
+      },
+      (err) => {
+        iv.error = String(err?.message ?? err);
+      },
+    ).then(() => {
+      iv.busy = false;
+      this.changed();
+    });
+  }
+
+  /** Keeps what the person has typed or changed so far. */
+  saveInterview(id: string, typed?: string, draft?: { text: string; version: number }) {
+    const iv = this.state.pending.find((p) => p.id === id)?.interview;
+    if (!iv) return;
+    if (typed !== undefined) iv.typed = typed;
+    if (draft && draft.version === iv.draft?.version) iv.draft.text = draft.text;
+    this.changed();
+  }
+
+  /** Questions that go away with their interview unfinished: what the person told isn't lost. */
+  private keepWords(gone: Pending[]) {
+    for (const { question, interview: iv } of gone) {
+      if (!iv) continue;
+      const told = iv.draft?.text || [...iv.turns.filter((t) => t.who === "person").map((t) => t.text), iv.typed.trim()].filter(Boolean).join("\n\n");
+      if (told) this.add({ kind: "note", text: `The question "${question.question}" was closed before you used an answer. ${iv.draft ? "The draft was:" : "You had said:"}\n\n${told}` });
+    }
+  }
+
+  /** Answers one question; an empty answer skips it. exact: the person approved this very text. */
+  answer(id: string, text: string, exact = false) {
     const pending = this.state.pending.find((p) => p.id === id);
     const q = pending?.question;
     if (!q) return;
     this.drop(id);
+    const shown = `${q.header ? `${q.header}: ` : ""}${text.trim() || "skipped"}`;
+    if (exact && text.trim()) {
+      const job = jobOf(q);
+      const open = this.state.ready.includes(job) ? ` I have not submitted #${job}; its form is still open in its tab. Add this to it and record it as ready again.` : "";
+      return this.say(`My answer to your question "${q.question}" is the text between the lines. I approved it word for word: enter it exactly as it is. If it doesn't fit the field, ask me; don't shorten it.${open}\n---\n${text.trim()}\n---`, { shown });
+    }
     let answer = text.trim() || "(The person skipped this question. Leave it blank and don't ask it again.)";
     // The panel showed these with its warning, so sending the answer is agreeing to it.
     const problems = pending.salary ? salaryProblems(salaryAmounts(text), [pending.salary]) : [];
     if (problems.length) answer += ` (JobTracker warned the person, and they agreed: ${problems.join(" ")})`;
     for (const p of problems) this.ctx.salaryOk.add(`${jobOf(q)}:${p}`);
-    this.say(`My answer to your question "${q.question}": ${answer}`, { shown: `${q.header ? `${q.header}: ` : ""}${text.trim() || "skipped"}` });
+    this.say(`My answer to your question "${q.question}": ${answer}`, { shown });
   }
 
-  /** A job is filled in or finished: its questions are no longer needed. */
-  jobDone(jobId: number) {
+  /** A job is filled in or finished: its questions are no longer needed, except those `keep` picks. */
+  jobDone(jobId: number, keep: (p: Pending) => boolean = () => false) {
     this.unasked.delete(jobId);
     this.unapprove([jobId]);
     this.state.ready = this.state.ready.filter((id) => id !== jobId);
-    this.state.pending = this.state.pending.filter((p) => !p.question || !mentions(p.question, jobId));
+    const gone = this.state.pending.filter((p) => p.question && mentions(p.question, jobId) && !keep(p));
+    this.keepWords(gone);
+    this.state.pending = this.state.pending.filter((p) => !gone.includes(p));
   }
 
   approve(id: string, allow: boolean) {
@@ -251,8 +336,9 @@ export class AssistantSession {
     if (this.state.status === "stopped" && !(byPerson && this.state.paused)) return;
     this.asks.clear();
     this.unapprove([...this.approved.keys()]);
-    this.state.pending = byPerson ? [] : this.state.pending.filter((p) => p.kind === "question");
     this.showHeld();
+    if (byPerson) this.keepWords(this.state.pending);
+    this.state.pending = byPerson ? [] : this.state.pending.filter((p) => p.kind === "question");
     this.state.status = "stopped";
     this.state.paused = !byPerson && Boolean(this.sessionId);
     if (problem) this.add({ kind: "error", text: this.explain(problem) });
@@ -334,9 +420,12 @@ export class AssistantSession {
       // Claude isn't kept waiting: it goes on with other jobs, and each answer reaches it as a message.
       const questions: any[] = request.input?.questions ?? [];
       questions.forEach((question, i) => {
-        // Asked again: the new one replaces the one still on screen.
-        this.state.pending = this.state.pending.filter((p) => p.question?.question !== question.question);
-        this.state.pending.push({ id: `${id}:${i}`, kind: "question", question, salary: this.salaryFor(question) });
+        // Asked again: the new one replaces the one still on screen, unless the person is being interviewed about that.
+        const old = this.state.pending.find((p) => p.question?.question === question.question);
+        if (!old?.interview) {
+          this.state.pending = this.state.pending.filter((p) => p !== old);
+          this.state.pending.push({ id: `${id}:${i}`, kind: "question", question, salary: this.salaryFor(question) });
+        }
         for (const job of this.unasked) if (mentions(question, job)) this.unasked.delete(job);
       });
       return this.respond(id, { behavior: "allow", updatedInput: { ...request.input, answers: Object.fromEntries(questions.map((q) => [q.question, ASKED])) } });
@@ -350,10 +439,9 @@ export class AssistantSession {
 
   private recorded(input: any) {
     const job = Number(input.job_id);
-    const open = this.state.pending;
-    this.jobDone(job);
+    // Its questions still stand while it needs the person. A form recorded as ready can still take an answer the person is working on.
+    this.jobDone(job, (p) => input.result === "needs_you" || (input.result === "ready" && Boolean(p.interview)));
     if (input.result === "ready") this.state.ready = [...this.state.ready, job];
-    if (input.result === "needs_you") this.state.pending = open; // its questions still stand
     if (input.result === "needs_you" && !this.state.pending.some((p) => p.question && mentions(p.question, job))) this.unasked.add(job);
     const line = outcomeLine(input);
     if (line) this.add({ kind: "assistant", text: line });

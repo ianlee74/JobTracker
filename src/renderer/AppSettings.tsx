@@ -338,6 +338,7 @@ const SKILL_LABELS = {
   'interview-questions': 'Interview questions',
   'jobtracker-job-search': 'Job search',
   'job-application-filler': 'Filling in applications',
+  'application-answer-interview': 'Interviewing you for an answer',
 };
 
 export function SkillsSection() {
