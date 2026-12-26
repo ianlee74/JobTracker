@@ -16,7 +16,7 @@ const SECTIONS = ['Personal / Contact', 'Current Employment', 'Preferences', 'Sc
 function template(name: string) {
   const table = '| Question | Answer |\n| -------- | ------ |\n';
   return `# Job Application Standard Answers — ${name}\n\n`
-    + 'Use these answers when filling out job application forms for me. If a question isn\'t covered here, or the wording changes the meaning, ask me before answering. Where an answer here is a date or an amount, work out what the form asks from it ("since March 2025" answers "at least 6 months?"). Never enter passwords, and never click Submit for me.\n\n'
+    + 'Use these answers when filling out job application forms for me. If neither my resume nor this file covers a question, or the wording changes the meaning, ask me before answering. Where an answer here is a date or an amount, work out what the form asks from it ("since March 2025" answers "at least 6 months?"). Never enter passwords, and never click Submit for me.\n\n'
     + SECTIONS.map(s => `## ${s}\n\n${table}`).join('\n');
 }
 
@@ -49,10 +49,26 @@ export function readAnswers(person) {
   return { path: file, created, text: readFileSync(file, 'utf8') };
 }
 
+export const cell = (s: string) => String(s ?? '').replace(/\r?\n/g, ' ').replace(/\|/g, '\\|').trim();
+
+/** Puts a row at the end of the table under its `## section` heading (matched ignoring case), or under a new section at the end. */
+export function insertRow(lines: string[], section: string, row: string) {
+  const head = lines.findIndex(l => /^##\s/.test(l) && l.replace(/^##\s+/, '').trim().toLowerCase() === section.toLowerCase());
+  if (head < 0) {
+    lines.push('', `## ${section}`, '', '| Question | Answer |', '| -------- | ------ |', row);
+    return;
+  }
+  let end = head + 1;
+  while (end < lines.length && !/^#{1,2}\s/.test(lines[end])) end++;
+  // After the section's last table row; a section with no table gets one.
+  let last = -1;
+  for (let i = head + 1; i < end; i++) if (lines[i].trim().startsWith('|')) last = i;
+  if (last < 0) lines.splice(head + 1, 0, '', '| Question | Answer |', '| -------- | ------ |', row);
+  else lines.splice(last + 1, 0, row);
+}
+
 /** The date on this PC, which answers such as "since March 2025" are worked out from. */
 export const today = (now = new Date()) => now.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
-
-const cell = (s: string) => String(s ?? '').replace(/\r?\n/g, ' ').replace(/\|/g, '\\|').trim();
 
 /** Where the answers file has this question, and its answer as written there. Only plain two-column rows count. */
 function findRows(lines: string[], question: string) {
@@ -94,19 +110,7 @@ export function addAnswers(person, entries: { question: string; answer: string; 
       added.push(question);
       continue;
     }
-    const section = (e.section || 'Added while applying').trim();
-    const head = lines.findIndex(l => /^##\s/.test(l) && l.replace(/^##\s+/, '').trim().toLowerCase() === section.toLowerCase());
-    if (head < 0) {
-      lines.push('', `## ${section}`, '', '| Question | Answer |', '| -------- | ------ |', row);
-    } else {
-      let end = head + 1;
-      while (end < lines.length && !/^#{1,2}\s/.test(lines[end])) end++;
-      // After the section's last table row; a section with no table gets one.
-      let last = -1;
-      for (let i = head + 1; i < end; i++) if (lines[i].trim().startsWith('|')) last = i;
-      if (last < 0) lines.splice(head + 1, 0, '', '| Question | Answer |', '| -------- | ------ |', row);
-      else lines.splice(last + 1, 0, row);
-    }
+    insertRow(lines, (e.section || 'Added while applying').trim(), row);
     added.push(question);
   }
   writeFileSync(file, lines.join(eol) + eol);
@@ -142,6 +146,8 @@ export async function applicationProfile(job) {
   const answers = readAnswers(person);
   const documents: Record<string, string> = jobDocumentPaths(job);
   const resume = documents.resume || person.resume_path;
+  // A tailored resume leaves things out, and the standard answers don't repeat the resume.
+  const standard = documents.resume && person.resume_path ? await documentText(path.resolve(person.resume_path)) : null;
   return {
     today: today(),
     job: { id: job.id, title: job.title, company: job.company, url: job.url, status: job.status, posted_salary: job.salary || null, salary_min: job.salary_min, salary_max: job.salary_max },
@@ -153,6 +159,7 @@ export async function applicationProfile(job) {
     standard_resume: person.resume_path || null,
     // For text boxes on the form. Claude can attach a Word file but not read one.
     resume_text: resume ? await documentText(path.resolve(resume)) : null,
+    standard_resume_text: standard,
     cover_letter_text: documents.cover_letter ? await documentText(documents.cover_letter) : null
   };
 }
@@ -169,8 +176,8 @@ export function applyUrl(url: string) {
  * The self-contained prompt pasted into Claude in Chrome. The side panel (a Cowork session) has the
  * user's plugins and connectors but may not reach JobTracker's local stdio MCP server, so everything
  * it needs travels in the prompt: the job, the files
- * to attach, the job-application-filler skill (the filling rules; editable in Settings → Skills)
- * and the answers file.
+ * to attach, the job-application-filler skill (the filling rules; editable in Settings → Skills),
+ * the answers file and the standard resume's text, since the answers don't repeat the resume.
  */
 export async function applicationPrompt(job) {
   refuseApply(job);
@@ -178,6 +185,7 @@ export async function applicationPrompt(job) {
   const answers = readAnswers(person);
   const skill = await loadSkill('job-application-filler');
   const docs = jobDocumentPaths(job);
+  const resume = person.resume_path ? await documentText(path.resolve(person.resume_path)) : null;
   const files = [
     docs.resume ? `- Tailored resume: ${docs.resume}` : person.resume_path && `- Resume: ${path.resolve(person.resume_path)}`,
     docs.cover_letter && `- Cover letter: ${docs.cover_letter}`,
@@ -201,5 +209,11 @@ My standard answers:
 <answers>
 ${answers.text.trim()}
 </answers>
-`;
+${resume?.trim() ? `
+My standard resume, for what the answers don't cover (attach the file listed above, not this):
+
+<resume>
+${resume.trim()}
+</resume>
+` : ''}`;
 }

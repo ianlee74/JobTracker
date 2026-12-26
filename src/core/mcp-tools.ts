@@ -7,6 +7,7 @@ import { researchCompany, findNewCompanyLogo } from './research.js';
 import { generateInterviewQuestions } from './interview.js';
 import { getRun, runAllowance, countRunJobs, searchConfig, SEARCH_FIELDS } from './search.js';
 import { answersPath, addAnswers, applicationProfile } from './application.js';
+import { answersForReview, changeAnswers } from './answers-review.js';
 import { nextApplication, finishApplication } from './queue.js';
 
 // The tools an automated search run gets. The rest (person, interview and contact writes,
@@ -446,7 +447,7 @@ server.registerTool('finish_application', {
 
 server.registerTool('save_application_answers', {
   title: 'Save application answers',
-  description: 'Add new question/answer pairs to one person\'s standard application answers file, after they answered questions it didn\'t cover while filling out an application. Save the fact behind a question, so that it also answers the same thing asked with another number or wording: "When did you first start using AI coding agents daily?" with "March 2025", not "At least 6 months of daily use?" with "Yes". Each becomes a table row under its section heading (a new section is added if none matches). With `replaces`, it takes the place of a saved answer that it improves or corrects; no other saved answer is changed.',
+  description: 'Add new question/answer pairs to one person\'s standard application answers file, after they answered questions it didn\'t cover while filling out an application. Save the fact behind a question, so that it also answers the same thing asked with another number or wording: "When did you first start using AI coding agents daily?" with "March 2025", not "At least 6 months of daily use?" with "Yes". Each becomes a table row under its section heading (a new section is added if none matches). With `replaces`, it takes the place of a saved answer that it improves or corrects; no other saved answer is changed. Leave out questions only one employer would ask and what the person\'s resume already answers. To tidy up the whole file, use get_application_answers instead.',
   inputSchema: {
     person: personArg,
     answers: z.array(z.object({
@@ -457,6 +458,28 @@ server.registerTool('save_application_answers', {
     })).min(1)
   }
 }, async ({ person, answers }) => ok(addAnswers(resolvePerson(person), answers)));
+
+server.registerTool('get_application_answers', {
+  title: 'Get application answers to review',
+  description: 'One person\'s whole standard application answers file and the text of their standard resume, with `instructions` (the standard-answers-review skill) for reviewing it: merging redundant questions, rewording answers tied to one employer, dropping what the resume already answers. Use when asked to review, clean up or improve the standard answers, then propose the changes with update_application_answers. To fill in a form, use get_application_profile instead.',
+  inputSchema: { person: personArg }
+}, async ({ person }) => ok(await answersForReview(resolvePerson(person))));
+
+server.registerTool('update_application_answers', {
+  title: 'Update application answers',
+  description: 'Change, merge, move or remove rows of one person\'s standard application answers file. Only after the person agreed to these exact changes. Rows are named by their question, exactly as get_application_answers returned it; all other lines stay as they are. If one change is invalid, none is made. Returns the path of a backup of the file as it was.',
+  inputSchema: {
+    person: personArg,
+    changes: z.array(z.object({
+      replaces: z.array(z.string()).optional().describe('The questions of the rows to change, exactly as in the file. Several are merged into one row. Leave out to add a new row.'),
+      question: z.string().optional().describe('The question of the row that takes their place. Leave out to keep the question of a single replaced row.'),
+      answer: z.string().optional().describe('The answer of the row that takes their place. Leave out to keep the answer of a single replaced row.'),
+      section: z.string().optional().describe('The section heading to put the row under. Leave out to keep it where the first replaced row was.'),
+      remove: z.boolean().optional().describe('true: remove the rows in replaces and put nothing in their place'),
+      reason: z.string().describe('Why, in a few plain words the person can judge it by, e.g. "Same question as the one above"')
+    })).min(1)
+  }
+}, async ({ person, changes }) => ok(changeAnswers(resolvePerson(person), changes)));
 
 // ---- Contacts ----
 

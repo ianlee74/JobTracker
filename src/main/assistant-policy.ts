@@ -25,6 +25,10 @@ export interface PolicyContext {
   /** Whether Claude may run code it writes on pages: asked once for the whole app. undefined: not yet. */
   pageCode?: () => boolean | undefined;
   setPageCode?: (allow: boolean) => void;
+  /** What changes to the person's standard answers would do, row by row; throws when they can't be made. */
+  answerChanges?: (changes: any) => string;
+  /** The person this conversation is for. */
+  person?: string;
   /** The person's saved standard answer to exactly this question. */
   savedAnswer?: (question: string) => string | null;
   /** Whether the person approved submitting the application in this tab. */
@@ -136,6 +140,17 @@ export function decide(request: any, ctx: PolicyContext): Decision {
         act: "ask", title: "Save these to your standard answers?", detail: answersText(input, ctx), allowLabel: "Save", denyLabel: "Don't save", answers: answerChoices(input, ctx),
         refusal: "The person doesn't want any of these saved. Carry on without it, and don't offer them again.",
       };
+    }
+    if (name === "update_application_answers" && ctx.answerChanges) {
+      try {
+        // Shown from the file itself, and always for this person's own file.
+        return {
+          act: "ask", title: "Make these changes to your standard answers?", detail: ctx.answerChanges(input.changes), input: { ...input, person: ctx.person }, allowLabel: "Make these changes",
+          refusal: "The person turned these changes down. Leave those answers as they are, don't propose the same again unless they ask, and carry on with the rest of the review.",
+        };
+      } catch (err) {
+        return { act: "deny", message: `Not possible, so the person wasn't asked: ${(err as Error).message}` };
+      }
     }
     // The recruiter flag is what keeps a job from being applied to, so only the person changes it.
     if (name === "update_job" && input.via_recruiter === undefined && input.person === undefined && input.person_id === undefined && ctx.queued?.(Number(input.id))) return { act: "allow" };

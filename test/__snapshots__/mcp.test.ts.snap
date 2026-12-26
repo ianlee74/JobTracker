@@ -90,6 +90,9 @@ exports[`lists the same tools with the same arguments 1`] = `
   "generate_interview_questions": [
     "id",
   ],
+  "get_application_answers": [
+    "person",
+  ],
   "get_application_profile": [
     "job_id",
   ],
@@ -142,6 +145,10 @@ exports[`lists the same tools with the same arguments 1`] = `
   ],
   "save_application_answers": [
     "answers",
+    "person",
+  ],
+  "update_application_answers": [
+    "changes",
     "person",
   ],
   "update_company": [

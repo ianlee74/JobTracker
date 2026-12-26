@@ -149,6 +149,8 @@ same configuration.
 | `next_application` | The next job in a person's application queue, with everything needed to fill in its form and the instructions to follow |
 | `finish_application` | Record how a queued application stands: `ready` (filled in, waiting for you to submit), `applied` (sets the job to Applied), `closed` (sets it to No Longer Available), `needs_you` or `skipped` |
 | `save_application_answers` | Add new question/answer rows, worded as reusable facts, to a person's standard application answers file, or replace a saved answer with a better one |
+| `get_application_answers` | A person's whole standard answers file and resume text, with the `standard-answers-review` skill, for reviewing it |
+| `update_application_answers` | Change, merge, move or remove rows of that file after the person agreed; keeps a backup |
 
 
 Statuses: `new`, `Interested`, `Not Interested`, `Applied`, `No Response`, `Interviewing`, `Offer`, `Accepted`, `Declined Offer`, `Rejected`, `Withdrew`, `Not Moving Forward`, `No Longer Available`, `Duplicate`.
@@ -228,7 +230,9 @@ The writing instructions are `skills/tailored-resume/SKILL.md` and
   most).
 
 To change a skill without editing the installed copy, put your version at
-`%LOCALAPPDATA%\JobTracker\data\skills\<skill-name>\SKILL.md`. It takes precedence. The
+`%LOCALAPPDATA%\JobTracker\data\skills\<skill-name>\SKILL.md`. It takes precedence.
+Settings → Skills does this for you: **Customize…** makes the copy and opens it, **Reset to default** goes back to
+JobTracker's version of one skill, and **Reset all to defaults** does so for every skill. The
 template is built by `node scripts/build-resume-template.mjs`.
 
 ## Applying with Claude in Chrome
@@ -237,12 +241,19 @@ Each person has a **standard application answers** file: a Markdown file of the 
 give on application forms (contact details, work authorization, salary, screening questions).
 Settings → Applying points to it. Left blank, it is
 `Job_Application_Standard_Answers.md` next to the resume, created from a blank template the first
-time it is needed.
+time it is needed. Forms are filled in from your resume first, so the file only needs what the resume doesn't say.
+
+**Review with Claude** there, or **Review my standard answers** in the assistant, has Claude tidy the file: it
+merges redundant questions, rewords answers written for one employer so they fit any, drops what your
+resume already answers, and asks about contradictions and gaps. It shows every change, before and after, and
+changes nothing until you agree. The file as it was is kept in `data\backups`. What it looks for is the
+**Reviewing your standard answers** skill in Settings → Skills. It uses your Claude subscription, as the
+assistant does; in Claude Code or Claude Desktop, ask for a review of your standard answers.
 
 A job's **Apply** tab lists the steps and has one button, **Copy prompt & open application**. It
 copies a self-contained prompt to the clipboard and opens the posting in the default browser. You
 open Claude in Chrome's side panel in Google Chrome and paste the prompt. The prompt carries the
-job, the files to attach, the `job-application-filler` skill and the answers. The side panel
+job, the files to attach, the `job-application-filler` skill, the answers and your resume's text. The side panel
 may not reach JobTracker's local MCP server, so nothing is left for it to look up. Claude fills one
 page at a time and stops for your OK, never types passwords and never clicks the final Submit.
 At the end it lists the new questions with your answers, for the answers file.

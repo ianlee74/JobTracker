@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
 import { interviewTurn } from "../core/answer-interview.js";
+import { describeChanges } from "../core/answers-review.js";
 import { applyUrl, savedAnswer } from "../core/application.js";
 import { pageCodeAllowed, readConfig, writeConfig } from "../core/config.js";
 import { getCompany, getPerson } from "../core/db.js";
@@ -58,7 +59,8 @@ const SYSTEM = `You are the assistant built into JobTracker, a job-search app. Y
 - The person wants a quiet panel: only your questions, and important decisions you made for them. JobTracker hides what you write between actions, so don't narrate, and put everything a question needs into the question itself. This replaces the reports the queue's instructions ask for.
 - Tell decisions through the note of finish_application, which JobTracker shows as soon as you record a job. For a ready job the note holds only what the person should know before submitting: an answer you inferred, a choice between options that could matter, a required or notable field left blank, a file you couldn't attach. One or two plain sentences, without the job's number. Leave out what came straight from their answers, resume or letter. Give no note when there is nothing like that.
 - End a turn with only the word Done, unless the person wrote something that needs a reply or must know something no note or question has told them. Don't list the jobs or repeat notes. Keep any reply short: no tables, no headings. Refer to jobs by number and company.
-- When the queue is finished and no question is open, save the new answers with one call to save_application_answers, as facts, the way the queue's instructions say under "Saving answers", leaving out ones that fit only one employer. Don't ask first: JobTracker shows them to the person, who picks which to save and may reword them. What was left out or changed is their choice: don't save it again or ask about it.
+- When the queue is finished and no question is open, save the new answers with one call to save_application_answers, as facts, the way the queue's instructions say under "Saving answers", leaving out ones that fit only one employer or that the resume already answers. Don't ask first: JobTracker shows them to the person, who picks which to save and may reword them. What was left out or changed is their choice: don't save it again or ask about it.
+- When the person asks you to review or tidy their standard answers, call get_application_answers and follow the instructions it returns. Leave the application queue alone meanwhile. Propose changes only with update_application_answers, which shows them each one, and put questions into AskUserQuestion, without a job number.
 - The person sees each job's status and note in the panel, and can press "Approve and submit" or "I submitted it" there. Press a form's final Submit only after a message from the person that approves submitting that job by number; that message overrides the rules that leave submitting to them, for that job alone. JobTracker tells you when they do, and asks you from time to time to look at the open tabs. So don't watch tabs or wait: when nothing is left to fill in, end your turn.
 - The person answers in JobTracker, never on the form, wherever that is possible. As soon as a form needs something from them, fill in everything else you can, ask with AskUserQuestion, and record the job as needs_you with a short note. The call returns at once and the question stays on their screen: go on with the next job, or end your turn if there is none. Never leave a question only in a note or a message.
 - Each answer comes later as a message. When a job has its answers, take it with next_application and its job_id, fill them in on the form still open in its tab, finish the form and record it. If it needs something more, ask again. Fill in what you can of a job even while another of its questions is open.
@@ -193,6 +195,29 @@ export function startRequest(jobIds: number[], queue: { job_id: number; status: 
   return { text: `Carry on with my application queue with next_application.${ask}`, shown: left.length ? `Resume ${list(left)}` : "Work through my application queue" };
 }
 
+/** The person pressed a button to have their standard answers reviewed. In the message, since a resumed conversation keeps the system prompt it started with. */
+export function reviewRequest(person: string): { text: string; shown: string } {
+  return {
+    shown: "Review my standard answers",
+    text: `Review my standard application answers. Call JobTracker's get_application_answers tool for person "${person}" and follow the instructions it returns. Do this before anything else, and leave the application queue and any open forms alone while you do. I only see what you ask with AskUserQuestion, the changes you propose with update_application_answers, and your last message. JobTracker shows me every change and asks me, so don't list them first. These questions aren't about a job: use the header "Answers" and no job number. When you're finished, tell me in a sentence or two what changed and what is left for me to do.`,
+  };
+}
+
+/** What a new conversation that starts with the review is told: it has the queue's rules for later, but doesn't start on it. */
+export const reviewIntro = (command: string) =>
+  `Automatic message from JobTracker: this conversation starts with a review of the person's standard answers, so take no job from the application queue yet. Only when they later ask you to apply to jobs or carry on with the queue, this applies: "${command}"\n\nWhat the person says now:`;
+
+export async function reviewAnswers(personId: number): Promise<AssistantState> {
+  const person = getPerson(personId);
+  if (!person) throw new Error("No such person");
+  const request = reviewRequest(person.name);
+  const say = (r: Running) => tell(r, request.text, { shown: request.shown });
+  const r = live(personId);
+  if (!r) return begin(personId, say, reviewIntro(queueCommand(personId)));
+  say(r);
+  return r.session.state;
+}
+
 /**
  * Starts working through the queue, or tells a running session what was added. jobIds are the jobs
  * just picked; message is something the person wrote instead.
@@ -220,8 +245,8 @@ const FORM_OPEN = ["in_progress", "ready", "needs_you"];
 export const carriesOn = (saved: SavedSession | null, queue: { status: string }[]) =>
   saved !== null && (saved.paused || queue.some((q) => FORM_OPEN.includes(q.status)));
 
-/** Starts Claude, in the conversation that stopped if there is one to carry on. say gives its first message. */
-async function begin(personId: number, say: (r: Running) => void): Promise<AssistantState> {
+/** Starts Claude, in the conversation that stopped if there is one to carry on. say gives its first message, command what a new conversation is told before it. */
+async function begin(personId: number, say: (r: Running) => void, command = queueCommand(personId)): Promise<AssistantState> {
   const person = getPerson(personId);
   if (!person) throw new Error("No such person");
   const before = latest(personId);
@@ -233,10 +258,10 @@ async function begin(personId: number, say: (r: Running) => void): Promise<Assis
   // What an earlier try to resume never got across, such as an answer given while signed out.
   if (resume) next.unheard = [...before!.unheard];
   say(next);
-  next.intro = resume ? resumedIntro(next.session.state.pending) : newIntro(queueCommand(personId));
+  next.intro = resume ? resumedIntro(next.session.state.pending) : newIntro(command);
   try {
     await stopped(before?.child);
-    await launch(next, personId, person);
+    await launch(next, personId, person, command);
   } catch (err) {
     next.session.ended(String((err as Error)?.message ?? err));
   }
@@ -285,7 +310,7 @@ function open(personId: number, person: any, saved: SavedSession | null = null):
   const r: Running = {
     child: null, intro: "", unheard: [], heard: false, saveTimer: null, checks: 0, lastCheck: 0, timer: null, ending: false, sites,
     session: new AssistantSession(
-      { sites, files, labels: new Map(), salaryOk: new Set(), queued: (id) => listQueue(personId).some((q) => q.job_id === id), salary: (id) => postedRange(personId, id), savedAnswer: (question) => savedAnswer(getPerson(personId), question), pageCode: pageCodeAllowed, setPageCode: (allow) => void writeConfig({ allowPageCode: allow }) },
+      { sites, files, labels: new Map(), salaryOk: new Set(), queued: (id) => listQueue(personId).some((q) => q.job_id === id), salary: (id) => postedRange(personId, id), savedAnswer: (question) => savedAnswer(getPerson(personId), question), pageCode: pageCodeAllowed, setPageCode: (allow) => void writeConfig({ allowPageCode: allow }), person: person.name, answerChanges: (changes) => describeChanges(getPerson(personId), changes) },
       (m) => deliver(r, m),
       () => {
         publish();
@@ -317,7 +342,7 @@ function allowQueueSites(personId: number, sites: Set<string>) {
   }
 }
 
-async function launch(r: Running, personId: number, person: any) {
+async function launch(r: Running, personId: number, person: any, command: string) {
   await userPath();
   const env = chromeEnv(resolveEnv());
   const status = await claudeSignIn(env);
@@ -335,7 +360,7 @@ async function launch(r: Running, personId: number, person: any) {
   const cwd = path.resolve(documentsDir(person));
   fs.mkdirSync(cwd, { recursive: true });
   const model = readConfig().providers.find((p) => p.id === "claude-code")?.model || claudeCode.defaultModel;
-  run(r, file!, (resume) => assistantArgs(mcpFile, systemFile, model, resume), { cwd, env, command: queueCommand(personId) });
+  run(r, file!, (resume) => assistantArgs(mcpFile, systemFile, model, resume), { cwd, env, command });
 }
 
 /** Runs Claude Code. If it can't reopen the conversation to resume (it stops before saying it started), runs it again with a new one. */
