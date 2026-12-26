@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import {
   parseRailMode, parseRailHidden, SETTINGS_SECTIONS, settingsSectionsFor,
-  defaultSettingsSection, resolveSettingsSection, isValidEmail,
+  defaultSettingsSection, resolveSettingsSection, isValidEmail, updateButton,
 } from '../src/renderer/chrome.js';
 import { jobHref } from '../src/renderer/constants.js';
 import { apiUrl } from '../src/renderer/desktop.js';
@@ -10,6 +10,12 @@ import { isAppWindowUrl, isAllowedMainNavigation, isAllowedNavigation } from '..
 
 // The real app origin (src/main/protocol.ts), plus a dev renderer origin.
 const ORIGINS = ['jobtracker://app', 'http://localhost:5173'];
+
+test('updateButton says what the update waits for', () => {
+  assert.equal(updateButton({ version: '2.6.1' }).label, 'Update to 2.6.1');
+  assert.equal(updateButton({ version: '2.6.1', waitingFor: 'search' }).label, 'Update after search…');
+  assert.equal(updateButton({ version: '2.6.1', waitingFor: 'assistant' }).label, 'Update after Assistant…');
+});
 
 test('parseRailMode', () => {
   assert.equal(parseRailMode('full'), 'full');

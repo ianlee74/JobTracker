@@ -338,7 +338,7 @@ function runWindow(headless: boolean) {
     app.on("browser-window-focus", () => assistant.windowFocused());
     app.on("will-quit", () => assistant.closeAllAssistants());
     startUpdater({
-      busy: () => schedule.activeRuns().length > 0 || assistant.assistantBusy(),
+      waitingFor: () => (schedule.activeRuns().length > 0 ? "search" : assistant.assistantBusy() ? "assistant" : null),
       broadcast: (st) => appEvents.context()?.broadcast("update.state", st),
       backup: () => {
         try {

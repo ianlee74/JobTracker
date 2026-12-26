@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { fetchMcpStatus, fetchDesktopPreview, connectMcp, fetchProviders, saveProviders, saveProviderKey, fetchProviderModels, fetchAppSettings, saveAppSettings, fetchDataInfo, openDataFolder, backupData, importData, fillLogos, fetchSkills, customizeSkill, resetSkill, fetchUpdateState, checkForUpdates } from './api';
 import { desktop } from './desktop';
+import { updateButton } from './chrome';
 
 // Settings that apply to the whole app rather than the selected person. Each section is a page
 // of its own in Settings (SettingsPage.tsx), keeps the Settings look (settings-section /
@@ -392,7 +393,7 @@ function UpdateRow({ version, packaged }) {
     : u?.status === 'checking' ? 'Checking…'
     : u?.status === 'none' ? 'You have the latest version.'
     : u?.status === 'downloading' ? `Downloading ${u.version} (${u.percent}%)…`
-    : u?.status === 'ready' ? `${u.version} is ready: use Update in the title bar.`
+    : u?.status === 'ready' ? (u.waitingFor ? `${u.version} is ready. ${updateButton(u).title}` : `${u.version} is ready: use Update in the title bar.`)
     : u?.status === 'error' ? `Couldn't check: ${u.message}`
     : '';
   return (

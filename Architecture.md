@@ -315,7 +315,8 @@ the queue (`reviewIntro`).
   - electron-updater checks GitHub Releases at startup and hourly, and downloads in the
     background.
   - The title bar shows **Update** when an update is ready.
-  - Installing (now or on quit) waits for any running search and backs up the database first.
+  - Installing (now or on quit) waits for any running search and for the Assistant (while Claude
+    works or waits for an answer), and backs up the database first. The button says which.
   - The installer is per-user NSIS and **not code-signed**.
 - **Releases:** pushing a `vX.Y.Z` tag runs [release.yml](.github/workflows/release.yml) on a
   Windows runner and publishes the installer and `latest.yml`. [ci.yml](.github/workflows/ci.yml)
