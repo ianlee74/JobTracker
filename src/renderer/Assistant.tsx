@@ -109,7 +109,7 @@ function Waiting({ state, queue, running, onCall, onStart, onSelect }: any) {
   };
   return <ul className="assistant-waiting" aria-label="Applications waiting for you">
     {rows.map(q => <li key={q.job_id}>
-      <button type="button" className="link-btn" onClick={() => onSelect(q.job_id)}>#{q.job_id} · {q.company}</button>
+      <button type="button" className="link-btn" onClick={() => onSelect(q.job_id)}>#{q.job_id} · {q.title} at {q.company}</button>
       <span className="queue-status">{q.status === 'ready' ? 'Ready to submit in Chrome' : 'Needs you'}</span>
       {q.proposed_salary != null && <SalaryEntered row={q} />}
       {q.note && <details><summary>{q.note}</summary></details>}
