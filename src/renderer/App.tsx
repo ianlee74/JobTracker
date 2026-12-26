@@ -4,7 +4,7 @@ import { RAIL_HIDDEN_KEY, RAIL_MODE_KEY, parseRailHidden, parseRailMode, resolve
 import { TITLEBAR_SLOT_END, TITLEBAR_SLOT_START } from './TitleBar';
 import { clearApplicationQueue, fetchApplicationQueue, startApplications, fetchJobs, fetchStats, fetchCompanies, fetchMissingSkills, fetchPeople, fetchAiStatus, fetchSetup, fetchContacts, fetchJob, addPerson, addJob, updateJob, deleteJob, addCompany, updateCompany, addContact, updateContact, deleteContact, generateDocuments, uploadJobDocument, deleteJobDocuments } from './api';
 import Assistant from './Assistant';
-import { ASSISTANT_WIDTH } from './bulk';
+import { ASSISTANT_WIDTH, stillWantsDocs, wantsDocs } from './bulk';
 import { apiUrl, callError, desktop, onDbChanged } from './desktop';
 import SearchesPage from './SearchesPage';
 import { STATUSES, HIDDEN_STATUSES, STATUS_COLORS, LEVELS, REJECTION_REASONS, CUSTOM_REASONS_LIST_ID, parseSkills, parseNames } from './constants';
@@ -338,7 +338,10 @@ export default function App() {
   // Applying to several jobs: the ticked jobs, "Generate docs" progress, and the queue Claude works through.
   const [checkedIds, setCheckedIds] = useState(new Set<any>());
   const [bulkGeneration, setBulkGeneration] = useState<any>(null);
-  const stopGeneration = useRef(false);
+  const docsQueue = useRef<any[]>([]); // jobs whose documents come next, after the one being written
+  const docsRunning = useRef(false);
+  const latest = useRef<any>({});
+  latest.current = { jobs, generatingIds };
   const [applyQueue, setApplyQueue] = useState<any>({ queue: [], command: '' });
   // The assistant that works through the queue (main/assistant.ts), and whether its panel is open.
   const [assistant, setAssistant] = useState<any>(null);
@@ -490,6 +493,7 @@ export default function App() {
       throw new Error('That posting URL is already tracked.');
     }
     await refresh();
+    for (const added of result.jobs ?? []) autoDocs(null, added);
     flashSaved();
   };
 
@@ -523,6 +527,7 @@ export default function App() {
     } else if (fields.status) {
       unpinJob(id);
     }
+    const before = latest.current.jobs.find(j => j.id === id);
     try {
       const queued = (updateQueues.current.get(id) || Promise.resolve())
         .catch(() => {})
@@ -531,6 +536,7 @@ export default function App() {
       const updated = await queued;
       if (updateQueues.current.get(id) === queued) updateQueues.current.delete(id);
       setJobs(prev => prev.map(j => (j.id === id ? updated : j)));
+      if (fields.status) autoDocs(before, updated);
       setStats(await fetchStats(personId));
       // A new Referred-by name lands on the company's referrals list server-side.
       if ('referred_by' in fields) setCompanies(await fetchCompanies(personId));
@@ -568,6 +574,7 @@ export default function App() {
     if (!Object.keys(fields).length) return;
     const updated = await updateJob(editingJob.id, fields);
     setJobs(prev => prev.map(j => (j.id === editingJob.id ? updated : j)));
+    autoDocs(editingJob, updated);
     setStats(await fetchStats(personId));
     if ('referred_by' in fields || 'company' in fields) setCompanies(await fetchCompanies(personId));
     flashSaved();
@@ -668,26 +675,54 @@ export default function App() {
     for (const job of targets) if (!await handleUpdate(job.id, { status: 'Interested' })) return;
   };
 
-  // One job at a time: each takes minutes and several model calls. A failure is listed and the
-  // rest carry on; Stop lets the current job finish.
-  const handleBulkGenerate = async (targets) => {
-    const pending = targets.filter(job => !generatingIds.has(job.id));
-    if (!pending.length) return;
-    stopGeneration.current = false;
+  // Writes documents one job at a time: each takes minutes and several model calls. Jobs added
+  // meanwhile join the line. A failure is listed and the rest carry on; Stop empties the line and
+  // lets the current job finish. auto: started by marking a job Interested.
+  const queueDocs = async (targets, auto = false) => {
+    const added = targets.filter(job => !latest.current.generatingIds.has(job.id) && !docsQueue.current.some(q => q.job.id === job.id));
+    if (!added.length) return;
+    docsQueue.current.push(...added.map(job => ({ job, auto })));
+    const waiting = () => docsQueue.current.map(q => q.job.id);
+    if (docsRunning.current) {
+      setBulkGeneration(prev => ({ ...prev, stopping: false, total: prev.done + 1 + docsQueue.current.length, waiting: waiting() }));
+      return;
+    }
+    docsRunning.current = true;
     const failures: any[] = [];
     let done = 0;
-    for (const job of pending) {
-      if (stopGeneration.current) break;
-      const label = `${job.title} at ${job.company}`;
-      setBulkGeneration({ running: true, stopping: false, done, total: pending.length, current: label, failures: [...failures] });
+    let quiet = true; // only automatic ones: nothing to dismiss when all went well
+    while (docsQueue.current.length) {
+      const next = docsQueue.current.shift();
+      // It may have changed while it waited: set to another status, or its documents made by hand.
+      const shown = latest.current.jobs.find(j => j.id === next.job.id);
+      const now = shown?.updated_at >= next.job.updated_at ? shown : next.job;
+      if (!stillWantsDocs(now) || latest.current.generatingIds.has(next.job.id)) continue;
+      quiet = quiet && next.auto;
+      const label = `${next.job.title} at ${next.job.company}`;
+      setBulkGeneration({ running: true, stopping: false, done, total: done + 1 + docsQueue.current.length, current: label, failures: [...failures], waiting: waiting() });
       try {
-        await handleGenerate(job);
+        await handleGenerate(next.job);
       } catch (err) {
-        failures.push({ id: job.id, label, error: err.message });
+        failures.push({ id: next.job.id, label, error: err.message });
       }
       done++;
     }
-    setBulkGeneration({ running: false, done, total: pending.length, failures });
+    docsRunning.current = false;
+    setBulkGeneration(done && (failures.length || !quiet) ? { running: false, done, total: done, failures } : null);
+  };
+
+  const stopDocs = () => {
+    docsQueue.current = [];
+    setBulkGeneration(prev => ({ ...prev, stopping: true, total: prev.done + 1, waiting: [] }));
+  };
+
+  // A job marked Interested gets its resume and cover letter written without asking, if Claude (or
+  // another provider) is set up.
+  const autoDocs = (before, job) => {
+    if (!aiReady || !wantsDocs(before, job)) return;
+    // A window that closes after saving can't show progress; the app's own process does the work.
+    if (window.opener) generateDocuments(job.id).catch(() => {});
+    else queueDocs([job], true);
   };
 
   // What the panel and the queue ask of the assistant; each call answers with its new state.
@@ -1143,6 +1178,7 @@ export default function App() {
               if (!Object.keys(fields).length) return;
               const updated = await updateJob(editJobPage.id, fields);
               setEditJobPage(updated);
+              autoDocs(editJobPage, updated);
               setJobs(prev => prev.map(j => (j.id === updated.id ? updated : j)));
               flashSaved();
             }}
@@ -1237,15 +1273,14 @@ export default function App() {
               selected={checkedJobs}
               shownIds={new Set(visibleJobs.map(j => j.id))}
               canGenerate={aiReady}
-              generation={bulkGeneration}
               onMarkInterested={handleBulkInterested}
-              onGenerate={handleBulkGenerate}
+              onGenerate={queueDocs}
               onStartApplying={handleStartApplying}
               onClear={() => setCheckedIds(new Set())}
             />}
             {bulkGeneration && <BulkGeneration
               generation={bulkGeneration}
-              onStop={() => { stopGeneration.current = true; setBulkGeneration(prev => ({ ...prev, stopping: true })); }}
+              onStop={stopDocs}
               onDismiss={() => setBulkGeneration(null)}
             />}
             {applyQueue.queue.length > 0 && <ApplicationQueue
@@ -1339,6 +1374,7 @@ export default function App() {
           onOpenCompany={company => confirmLeaveApplied(() => setActiveCompany(company))}
           onOpenInterviews={(job) => confirmLeaveApplied(() => setInterviewJobId(job.id))}
           onGenerate={setGenerateFor}
+          docsWaiting={new Set(bulkGeneration?.waiting)}
           onGenerateNow={handleGenerateOne}
           onUploadDocument={handleUploadDocument}
           onDeleteDocuments={handleDeleteDocuments}

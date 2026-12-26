@@ -253,9 +253,11 @@ In Claude Code or Claude Desktop, the same skill uses `get_application_profile`,
 Tick the jobs you want to apply for in the jobs list, in either view. A bar above the list then offers, for the ticked jobs
 each one fits:
 
-1. **Mark Interested**, for new jobs.
-2. **Generate docs**, which writes the missing resumes and cover letters one job at a time. It
-   shows its progress, can be stopped, and carries on past a job that fails.
+1. **Mark Interested**, for new jobs. Marking a job Interested, here or anywhere else in the app, also
+   starts writing its tailored resume and cover letter, if an AI provider is set up. Jobs are done
+   one at a time, with progress above the list. It can be stopped, and carries on past a job that fails.
+2. **Generate docs**, for jobs whose documents are still missing, such as ones marked Interested
+   earlier or by an AI app through MCP.
 3. **Start applying**, for jobs with both documents and a web address. It puts them in the
    **application queue** and opens the **assistant**, a panel on the right, to work through them.
 

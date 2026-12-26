@@ -15,7 +15,7 @@ export function ApplyTag({ row }: any) {
 
 // What to do with the ticked jobs: the steps of applying to several at once, in order. Ticked
 // jobs stay ticked while filters hide them (marking new jobs Interested can do that).
-export function BulkBar({ selected, shownIds, canGenerate, generation, onMarkInterested, onGenerate, onStartApplying, onClear }: any) {
+export function BulkBar({ selected, shownIds, canGenerate, onMarkInterested, onGenerate, onStartApplying, onClear }: any) {
   const targets = bulkTargets(selected);
   const hidden = selected.filter(job => !shownIds.has(job.id)).length;
   const blockers = applyBlockers(selected);
@@ -23,10 +23,10 @@ export function BulkBar({ selected, shownIds, canGenerate, generation, onMarkInt
     <span className="bulk-count"><b>{selected.length} selected</b>{hidden > 0 && ` (${hidden} hidden by filters)`}
       <button type="button" className="link-btn" onClick={onClear}>Clear</button></span>
     <div className="bulk-actions">
-      <button type="button" className="clear-btn" disabled={!targets.interested.length} onClick={() => onMarkInterested(targets.interested)}>
+      <button type="button" className="clear-btn" disabled={!targets.interested.length} title={canGenerate ? 'Also writes their resumes and cover letters' : undefined} onClick={() => onMarkInterested(targets.interested)}>
         Mark Interested ({targets.interested.length})
       </button>
-      <button type="button" className="clear-btn" disabled={!canGenerate || !targets.generate.length || Boolean(generation?.running)}
+      <button type="button" className="clear-btn" disabled={!canGenerate || !targets.generate.length}
         title={canGenerate ? 'Write the missing resumes and cover letters, one job at a time' : 'Set up an AI provider in Settings → AI first'}
         onClick={() => onGenerate(targets.generate)}>
         Generate docs ({targets.generate.length})

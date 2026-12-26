@@ -48,6 +48,7 @@ function Documents({ job, actions }: any) {
     <h3>Application documents</h3>
     <DocLinks job={job} onUpload={actions.onUploadDocument} onDelete={actions.onDeleteDocuments} />
     <p>{kinds.length ? 'Select a document to download, replace or delete it.' : 'No resume or cover letter attached.'}</p>
+    {!busy && actions.docsWaiting?.has(job.id) && <p>These are next in line to be written. To add instructions, write them below and press the button before they start.</p>}
     {missing.length > 0 && <form className="generate-inline" id={formId} onSubmit={handleSubmit}>
       <h4>Generate {generateWhat(missing)}</h4>
       <label>
@@ -252,8 +253,8 @@ function Detail({ job, actions }: any) {
   const prompt = actions.promptIds.has(job.id);
   useEffect(() => { if (prompt) setTab('Overview'); }, [prompt, job.status]);
   const applyRow = actions.applyRows.get(job.id);
-  // New → Interested opens the Documents tab once the change saves, so the
-  // candidate can start generating straight away.
+  // New → Interested opens the Documents tab once the change saves: its
+  // documents are being written (App's autoDocs).
   const onStatusUpdate = (id, fields) => {
     const toDocuments = job.status === 'new' && fields.status === 'Interested';
     const saved = onUpdate(id, fields);

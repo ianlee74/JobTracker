@@ -14,6 +14,12 @@ export function bulkTargets(selected: any[]) {
   };
 }
 
+/** Whether a saved change made this a job to write documents for: it is newly Interested and lacks some. */
+export const wantsDocs = (before: any, job: any) => job?.status === 'Interested' && before?.status !== 'Interested' && !docsReady(job);
+
+/** Whether a job that waited for its documents still needs them. */
+export const stillWantsDocs = (job: any) => READY_BADGE_STATUSES.includes(job.status) && !docsReady(job);
+
 /** Why some ticked jobs can't be applied to yet, or '' when all can. */
 export function applyBlockers(selected: any[]) {
   const { apply, generate } = bulkTargets(selected);

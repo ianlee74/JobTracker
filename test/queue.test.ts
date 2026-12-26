@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { applyBlockers, applyTag, bulkTargets, queueSummary } from "../src/renderer/bulk.js";
+import { applyBlockers, applyTag, bulkTargets, queueSummary, stillWantsDocs, wantsDocs } from "../src/renderer/bulk.js";
 
 // The application queue (core/queue.ts) on a copy of the legacy fixture, and the bulk action rules.
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "jt-queue-"));
@@ -164,6 +164,16 @@ test("jobs picked now go ahead of ones left waiting, and take one that needed th
   expect(order([b, a])).toEqual([b, a, c, d]);
   expect(q.listQueue(ann.id).every((r: any) => r.status === "queued")).toBe(true);
   q.clearQueue(ann.id);
+});
+
+test("documents are written for a job that becomes Interested without them", () => {
+  const job = (status: string, doc_kinds = "") => ({ status, doc_kinds });
+  expect(wantsDocs(job("new"), job("Interested"))).toBe(true);
+  expect(wantsDocs(null, job("Interested", "resume"))).toBe(true);
+  expect(wantsDocs(job("Interested"), job("Interested"))).toBe(false);
+  expect(wantsDocs(job("new"), job("Interested", "resume,cover_letter"))).toBe(false);
+  expect(wantsDocs(job("new"), job("Not Interested"))).toBe(false);
+  expect([job("Interested"), job("Not Interested"), job("Interested", "resume,cover_letter")].map(stillWantsDocs)).toEqual([true, false, false]);
 });
 
 test("only jobs Claude has started and not finished are tagged", () => {
