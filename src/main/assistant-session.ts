@@ -1,4 +1,5 @@
-import { decide, learnLabels, outcomeLine, type PolicyContext } from "./assistant-policy.js";
+import { decide, filledTabs, learnLabels, outcomeLine, type PolicyContext } from "./assistant-policy.js";
+import { rangeIn, salaryAmounts, salaryProblems, type PayRange } from "../shared/salary.js";
 
 /**
  * One conversation with Claude Code, kept as the state the assistant's panel draws. It speaks
@@ -21,15 +22,24 @@ export interface Pending {
   kind: "question" | "approval";
   /** One question. It stays until it is answered or its job is finished; Claude works on meanwhile. */
   question?: any;
+  /** For a question about a job's salary: the posted range, which the panel holds the answer against. */
+  salary?: PayRange;
+  /** An approval that must not be missed. */
+  warning?: boolean;
   title?: string;
   detail?: string;
   allowLabel?: string;
+  denyLabel?: string;
 }
 
 export interface AssistantState {
   status: "starting" | "working" | "idle" | "stopped";
   items: Item[];
   pending: Pending[];
+  /** Jobs filled in during this conversation, so Claude has their tabs and can submit them. */
+  ready: number[];
+  /** Of those, the ones the person approved and Claude is submitting. */
+  submitting: number[];
 }
 
 const MAX_ITEMS = 400;
@@ -39,19 +49,27 @@ const mentions = (question: any, jobId: number) => new RegExp(`#${jobId}(?!\\d)`
 /** What Claude is told to say when there is nothing to tell the person. */
 const NOTHING = /^\W*(no change|done)\W*$/i;
 
+const jobOf = (question: any) => Number(/#(\d+)/.exec(`${question?.header} ${question?.question}`)?.[1] ?? 0);
+
 export class AssistantSession {
-  state: AssistantState = { status: "starting", items: [], pending: [] };
+  state: AssistantState = { status: "starting", items: [], pending: [], ready: [], submitting: [] };
   private nextId = 1;
   /** What Claude said since its last action: shown only if no other action follows. */
   private held: string[] = [];
   /** Turns in which everything Claude says is shown, because the person wrote to it. */
   private talking = 0;
-  private asks = new Map<string, { request: any; sites?: string[]; refusal?: string }>();
+  private asks = new Map<string, { request: any; sites?: string[]; refusal?: string; input?: any; salaryKeys?: string[]; pageCode?: boolean }>();
   /** Jobs recorded as needing the person with no question on screen: Claude is told to ask. */
   private unasked = new Set<number>();
   private reads = new Map<string, unknown>();
   /** Results being recorded, by tool call: the panel tells of one once it is recorded. */
   private outcomes = new Map<string, any>();
+  /** The job last taken from the queue, and which job's form each tab holds: what is filled in belongs to it. */
+  private taking = new Map<string, unknown>();
+  private current = 0;
+  private tabJobs = new Map<string, number>();
+  /** Approved submissions, with the turns left in which Claude may press Submit. */
+  private approved = new Map<number, number>();
   private interrupts = 0;
   private stopping = false;
 
@@ -60,7 +78,22 @@ export class AssistantSession {
     private send: (message: unknown) => void,
     private changed: () => void,
     private explain: (error: string) => string = (e) => e,
-  ) {}
+  ) {
+    ctx.maySubmit = (tabId) => this.approved.has(this.tabJobs.get(String(tabId)) ?? 0);
+  }
+
+  /** The person approved submitting one filled-in application. Only its own tab may be submitted. */
+  submit(jobId: number) {
+    if (!this.state.ready.includes(jobId) || this.approved.has(jobId)) return;
+    this.approved.set(jobId, this.state.status === "working" ? 2 : 1);
+    this.state.submitting = [...this.approved.keys()];
+    this.say(`I reviewed #${jobId} and approve submitting it. Press the final Submit in its tab, once. If an answer has to change first or the form asks for something new, don't submit: record needs_you and ask me. When the site confirms that it was received, record it as applied and close its tab. If you can't tell whether it went through, don't press again: tell me. Then carry on with next_application if jobs are waiting.`, { shown: `Submit #${jobId}` });
+  }
+
+  private unapprove(jobIds: number[]) {
+    for (const id of jobIds) this.approved.delete(id);
+    this.state.submitting = [...this.approved.keys()];
+  }
 
   /** Sends Claude a message. `shown` replaces it in the panel; a check shows nothing. typed: the person wrote it. */
   say(text: string, o: { shown?: string; check?: boolean; typed?: boolean } = {}) {
@@ -85,16 +118,23 @@ export class AssistantSession {
 
   /** Answers one question; an empty answer skips it. */
   answer(id: string, text: string) {
-    const q = this.state.pending.find((p) => p.id === id)?.question;
+    const pending = this.state.pending.find((p) => p.id === id);
+    const q = pending?.question;
     if (!q) return;
     this.drop(id);
-    const answer = text.trim() || "(The person skipped this question. Leave it blank and don't ask it again.)";
+    let answer = text.trim() || "(The person skipped this question. Leave it blank and don't ask it again.)";
+    // The panel showed these with its warning, so sending the answer is agreeing to it.
+    const problems = pending.salary ? salaryProblems(salaryAmounts(text), [pending.salary]) : [];
+    if (problems.length) answer += ` (JobTracker warned the person, and they agreed: ${problems.join(" ")})`;
+    for (const p of problems) this.ctx.salaryOk.add(`${jobOf(q)}:${p}`);
     this.say(`My answer to your question "${q.question}": ${answer}`, { shown: `${q.header ? `${q.header}: ` : ""}${text.trim() || "skipped"}` });
   }
 
   /** A job is filled in or finished: its questions are no longer needed. */
   jobDone(jobId: number) {
     this.unasked.delete(jobId);
+    this.unapprove([jobId]);
+    this.state.ready = this.state.ready.filter((id) => id !== jobId);
     this.state.pending = this.state.pending.filter((p) => !p.question || !mentions(p.question, jobId));
   }
 
@@ -103,14 +143,23 @@ export class AssistantSession {
     if (!ask) return;
     const title = this.state.pending.find((p) => p.id === id)?.title ?? "";
     this.add({ kind: "note", text: `${title} ${allow ? "Allowed." : "Not allowed."}`.trim() });
+    if (ask.pageCode) {
+      // Remembered for good; the action itself still goes through the other checks.
+      this.ctx.setPageCode?.(allow);
+      this.forget(id);
+      this.asked(id, ask.request);
+      return this.changed();
+    }
     if (allow) for (const s of ask.sites ?? []) this.ctx.sites.add(s);
-    this.settle(id, allow ? { behavior: "allow", updatedInput: ask.request.input } : { behavior: "deny", message: ask.refusal ?? "The person said no to this. Carry on without it, or ask them what to do." });
+    if (allow) for (const k of ask.salaryKeys ?? []) this.ctx.salaryOk.add(k);
+    this.settle(id, allow ? { behavior: "allow", updatedInput: ask.input ?? ask.request.input } : { behavior: "deny", message: ask.refusal ?? "The person said no to this. Carry on without it, or ask them what to do." });
   }
 
   /** Stops what Claude is doing now; the conversation carries on with the next message. */
   interrupt() {
     if (this.state.status !== "working") return;
     this.stopping = true;
+    this.unapprove([...this.approved.keys()]);
     this.clearAsks("The person pressed Stop.");
     this.send({ type: "control_request", request_id: `stop-${++this.interrupts}`, request: { subtype: "interrupt" } });
     this.changed();
@@ -149,6 +198,8 @@ export class AssistantSession {
           this.held = [];
           if (/read_page|find$/.test(b.name)) this.reads.set(b.id, b.input?.tabId);
           if (/finish_application$/.test(b.name)) this.outcomes.set(b.id, b.input);
+          if (/next_application$/.test(b.name)) this.taking.set(b.id, b.input?.job_id);
+          if (this.current) for (const tab of filledTabs(b.name, b.input)) if (!this.tabJobs.has(String(tab))) this.tabJobs.set(String(tab), this.current);
         }
       }
     } else if (ev?.type === "user") {
@@ -157,8 +208,14 @@ export class AssistantSession {
         const outcome = this.outcomes.get(b.tool_use_id);
         this.outcomes.delete(b.tool_use_id);
         if (outcome && !b.is_error) this.recorded(outcome);
-        if (!this.reads.has(b.tool_use_id)) continue;
+        if (!this.reads.has(b.tool_use_id) && !this.taking.has(b.tool_use_id)) continue;
         const text = typeof b.content === "string" ? b.content : (b.content ?? []).map((c: any) => c.text ?? "").join("\n");
+        if (this.taking.has(b.tool_use_id)) {
+          // No job in it (done, wait): what is filled in next belongs to none.
+          if (!b.is_error) this.current = Number(this.taking.get(b.tool_use_id) ?? /"job":\s*\{\s*"id":\s*(\d+)/.exec(text)?.[1] ?? 0);
+          this.taking.delete(b.tool_use_id);
+          continue;
+        }
         learnLabels(text, this.reads.get(b.tool_use_id), this.ctx.labels);
         this.reads.delete(b.tool_use_id);
       }
@@ -166,6 +223,8 @@ export class AssistantSession {
       this.showHeld();
       this.talking = Math.max(0, this.talking - 1);
       this.state.status = "idle";
+      for (const [job, turns] of this.approved) this.approved.set(job, turns - 1);
+      this.unapprove([...this.approved].filter(([, turns]) => turns < 1).map(([job]) => job));
       if (this.stopping) this.add({ kind: "note", text: "Stopped. Send a message to carry on." });
       else if (ev.is_error) this.add({ kind: "error", text: this.explain(String(ev.result || ev.errors?.join?.("\n") || ev.subtype || "Claude stopped with an error")) });
       else if (this.unasked.size) {
@@ -185,24 +244,34 @@ export class AssistantSession {
       questions.forEach((question, i) => {
         // Asked again: the new one replaces the one still on screen.
         this.state.pending = this.state.pending.filter((p) => p.question?.question !== question.question);
-        this.state.pending.push({ id: `${id}:${i}`, kind: "question", question });
+        this.state.pending.push({ id: `${id}:${i}`, kind: "question", question, salary: this.salaryFor(question) });
         for (const job of this.unasked) if (mentions(question, job)) this.unasked.delete(job);
       });
       return this.respond(id, { behavior: "allow", updatedInput: { ...request.input, answers: Object.fromEntries(questions.map((q) => [q.question, ASKED])) } });
     }
     const d = decide(request, this.ctx);
-    if (d.act === "allow") return this.respond(id, { behavior: "allow", updatedInput: request.input });
+    if (d.act === "allow") return this.respond(id, { behavior: "allow", updatedInput: d.input ?? request.input });
     if (d.act === "deny") return this.respond(id, { behavior: "deny", message: d.message });
-    this.asks.set(id, { request, sites: d.sites, refusal: d.refusal });
-    this.state.pending.push({ id, kind: "approval", title: d.title, detail: d.detail, allowLabel: d.allowLabel });
+    this.asks.set(id, { request, sites: d.sites, refusal: d.refusal, input: d.input, salaryKeys: d.salaryKeys, pageCode: d.pageCode });
+    this.state.pending.push({ id, kind: "approval", title: d.title, detail: d.detail, allowLabel: d.allowLabel, denyLabel: d.denyLabel, warning: d.warning });
   }
 
   private recorded(input: any) {
     const job = Number(input.job_id);
-    if (input.result !== "needs_you") this.jobDone(job);
-    else if (!this.state.pending.some((p) => p.question && mentions(p.question, job))) this.unasked.add(job);
+    const open = this.state.pending;
+    this.jobDone(job);
+    if (input.result === "ready") this.state.ready = [...this.state.ready, job];
+    if (input.result === "needs_you") this.state.pending = open; // its questions still stand
+    if (input.result === "needs_you" && !this.state.pending.some((p) => p.question && mentions(p.question, job))) this.unasked.add(job);
     const line = outcomeLine(input);
     if (line) this.add({ kind: "assistant", text: line });
+  }
+
+  private salaryFor(question: any): PayRange | undefined {
+    if (!/salary|compensation|\bpay\b|base pay|\bwage/i.test(`${question?.header} ${question?.question}`)) return undefined;
+    const known = this.ctx.salary?.(jobOf(question));
+    // With none in JobTracker, the range Claude quotes from the form is what there is.
+    return known && (known.min ?? known.max) != null ? known : rangeIn(question.question) ?? { min: null, max: null };
   }
 
   private forget(id: string) {

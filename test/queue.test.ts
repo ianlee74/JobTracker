@@ -64,10 +64,10 @@ test("filled-in jobs wait for the person while others start, up to the limit", a
   const [a, b, c] = [addJob(), addJob(), addJob()];
   q.enqueueApplications(ann.id, [a, b, c]);
   await q.nextApplication(ann.id);
-  q.finishApplication(a, "ready");
+  q.finishApplication(a, "ready", { proposed_salary: null });
   expect(db.getJob({ id: a }).status).toBe("new");
   expect(await q.nextApplication(ann.id)).toMatchObject({ resumed: false, job: { id: b }, ready: [{ job_id: a }], max_open: 2 });
-  q.finishApplication(b, "ready");
+  q.finishApplication(b, "ready", { proposed_salary: null });
   const full: any = await q.nextApplication(ann.id);
   expect(full).toMatchObject({ done: false, wait: true, ready: [{ job_id: a }, { job_id: b }] });
   expect(full.job).toBeUndefined();
@@ -78,7 +78,7 @@ test("filled-in jobs wait for the person while others start, up to the limit", a
   q.enqueueApplications(ann.id, [b]);
   expect(statuses()).toEqual({ [b]: "ready", [c]: "queued" });
   expect(await q.nextApplication(ann.id)).toMatchObject({ job: { id: c } });
-  q.finishApplication(c, "ready");
+  q.finishApplication(c, "ready", { proposed_salary: null });
   // Nothing is queued, but the run isn't done until the person has submitted.
   db.updatePerson(ann.id, { apply_max_open: 3 });
   expect(await q.nextApplication(ann.id)).toMatchObject({ done: false, wait: true });
@@ -89,6 +89,28 @@ test("filled-in jobs wait for the person while others start, up to the limit", a
   expect(await q.nextApplication(ann.id)).toMatchObject({ done: true, counts: { ready: 0, applied: 2 } });
   expect(db.updatePerson(ann.id, { apply_max_open: 0 }).apply_max_open).toBe(1);
   db.updatePerson(ann.id, { apply_max_open: 3 });
+});
+
+test("a salary outside the posted range needs the person's agreement, and is recorded on submitting", async () => {
+  q.clearQueue(ann.id);
+  const [a, b, c] = [addJob({ salary: "$112,700 - $193,200" }), addJob(), addJob()];
+  q.enqueueApplications(ann.id, [a, b, c]);
+  expect(await q.nextApplication(ann.id)).toMatchObject({ job: { posted_salary: "$112,700 - $193,200", salary_max: 193200 } });
+  expect(() => q.finishApplication(a, "ready")).toThrow(/proposed_salary/);
+  expect(() => q.finishApplication(a, "ready", { proposed_salary: 195000 })).toThrow(/\$1,800 above the posted range/);
+  expect(statuses()[a]).toBe("in_progress");
+  q.finishApplication(a, "ready", { proposed_salary: 195000, salary_outside_range_confirmed: true });
+  // "I submitted it" gives no salary: the one on the form is recorded.
+  q.finishApplication(a, "applied");
+  expect(db.getJob({ id: a }).proposed_salary).toBe(195000);
+
+  // The posting's own range counts, and fills in a job that had none.
+  expect(() => q.finishApplication(b, "ready", { proposed_salary: 80000, posted_salary: "$90,000 - $120,000" })).toThrow(/below/);
+  q.finishApplication(b, "ready", { proposed_salary: 110000, posted_salary: "$90,000 - $120,000" });
+  expect(db.getJob({ id: b })).toMatchObject({ salary_max: 120000, proposed_salary: null });
+  db.updateJob({ id: b }, { status: "Applied" }); // marked by hand
+  q.listQueue(ann.id);
+  expect(db.getJob({ id: b }).proposed_salary).toBe(110000);
 });
 
 test("a closed posting sets the job to No Longer Available", async () => {

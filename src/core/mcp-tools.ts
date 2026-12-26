@@ -435,7 +435,9 @@ server.registerTool('finish_application', {
     job_id: z.number().int(),
     result: z.enum(['ready', 'applied', 'needs_you', 'closed', 'skipped']),
     note: z.string().optional().describe('Why it is needs_you, closed or skipped, shown to the person in JobTracker. Required for those three.'),
-    proposed_salary: z.number().int().optional().describe('With "applied": the annual salary in dollars asked for in the application, if it asked'),
+    proposed_salary: z.number().int().nullable().optional().describe('The annual salary in dollars entered on the form (the lower end, if a range). Required with "ready": null if the form didn\'t ask. It is recorded on the job when the application is submitted; give it with "applied" only if it changed or "ready" was never recorded.'),
+    posted_salary: z.string().optional().describe('With "ready": the salary range as the posting or form states it, when the job has none in JobTracker or a different one, e.g. "$112,700 - $193,200"'),
+    salary_outside_range_confirmed: z.boolean().optional().describe('Only when the person explicitly agreed to this exact salary after being told it is outside the posted range. "ready" is refused without it.'),
     application_notes: z.string().optional().describe('With "applied": anything about the application worth remembering in an interview. Replaces the job\'s existing application notes.')
   }
 }, async ({ job_id, result, ...details }) => ok(finishApplication(job_id, result, details)));

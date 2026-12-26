@@ -17,6 +17,6 @@ test("it has no shell or file writing, and asks the app about everything else", 
   const value = (name: string) => args[args.indexOf(name) + 1];
   expect(value("--tools")).toBe("AskUserQuestion,Read,ToolSearch");
   expect(value("--permission-prompt-tool")).toBe("stdio");
-  expect(value("--allowedTools")).not.toMatch(/delete|update|save|chrome/);
+  expect(value("--allowedTools")).not.toMatch(/delete|update|save|chrome|finish/);
   expect(args).toContain("--strict-mcp-config");
 });

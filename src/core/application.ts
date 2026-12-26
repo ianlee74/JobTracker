@@ -106,7 +106,7 @@ export async function applicationProfile(job) {
   const documents: Record<string, string> = jobDocumentPaths(job);
   const resume = documents.resume || person.resume_path;
   return {
-    job: { id: job.id, title: job.title, company: job.company, url: job.url, status: job.status },
+    job: { id: job.id, title: job.title, company: job.company, url: job.url, status: job.status, posted_salary: job.salary || null, salary_min: job.salary_min, salary_max: job.salary_max },
     person: { name: person.name, preferred_name: person.preferred_name, email: person.email },
     answers_path: answers.path,
     answers_file_created: answers.created,
@@ -147,6 +147,7 @@ export async function applicationPrompt(job) {
 
 Job: ${job.title} at ${job.company} (JobTracker job #${job.id}, person "${person.name}")
 Application page: ${applyUrl(job.url)}
+Posted salary: ${job.salary || 'not known; look for it on the posting'}
 ${files.length ? `Files to attach:\n${files.join('\n')}\n` : ''}My standard answers file: ${answers.path}
 
 Follow these instructions:

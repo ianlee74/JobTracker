@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { fetchSettings, saveSettings } from './api';
 import { desktop } from './desktop';
-import { AiSection, McpSection, SkillsSection, DataSection, AppSection } from './AppSettings';
+import { AiSection, McpSection, SkillsSection, DataSection, AppSection, PageCodeSetting } from './AppSettings';
 import SearchSettings, { searchValuesFrom, searchPayload } from './SearchSettings';
 import { isValidEmail, resolveSettingsSection, settingsSectionsFor, type SettingsSectionId } from './chrome';
 import Icon from './Icon';
@@ -324,6 +324,7 @@ export default function SettingsPage({ personId, personName, section: requested,
             Applications you fill in yourself are never limited.
           </span>
         </div>
+      <PageCodeSetting />
       </div>
     </section>
   );

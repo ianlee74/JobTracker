@@ -67,3 +67,9 @@ export function writeConfig(patch: Partial<AppConfig>): AppConfig {
   fs.renameSync(`${file}.tmp`, file);
   return next;
 }
+
+/** Whether Claude may run code it writes on application pages; undefined until the person is asked. */
+export function pageCodeAllowed(): boolean | undefined {
+  const v = readConfig().allowPageCode;
+  return typeof v === "boolean" ? v : undefined;
+}

@@ -232,8 +232,11 @@ them; decisions reach the person through the note of `finish_application`. Quest
 "the answer will come as a message", and stays on screen until then. A job recorded as `needs_you` with no
 question makes the session tell Claude to ask one. Claude Code sends each browser action to the app as a
 `can_use_tool` request; [assistant-policy.ts](src/main/assistant-policy.ts) allows what filling in the
-queued jobs needs and turns the rest into questions for the person. Recognizing Submit there
-is a safeguard by name, not a guarantee. The process lives until it is closed or the app quits: a new
+queued jobs needs and turns the rest into questions for the person. That includes `finish_application` "ready" with a salary
+outside the posted range ([salary.ts](src/shared/salary.ts)), which `finishApplication` also refuses for any
+other session unless the person confirmed it. Recognizing Submit there
+is a safeguard by name, not a guarantee. "Approve and submit" allows it for one job, and only in the tab whose
+form was filled in for that job. The process lives until it is closed or the app quits: a new
 one can't see the browser tabs an earlier one opened.
 
 The session must see the real database. The Claude desktop app is a packaged Windows app, so a new

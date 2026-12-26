@@ -1,6 +1,7 @@
 import { db, getJob, getPerson, updateJob } from './db.js';
 import { applyUrl, applicationProfile } from './application.js';
 import { loadSkill } from './generate.js';
+import { parseSalary, salaryProblems } from '../shared/salary.js';
 
 // The application queue: the jobs a person chose to apply to in one go. The app fills it (the
 // jobs list's "Start applying"); a Claude session that has both JobTracker's MCP tools and Chrome
@@ -28,12 +29,15 @@ function setStatus(jobId: number, status: QueueStatus, note = '') {
 // waiting part, so it is never applied to twice.
 function settle(personId: number) {
   const rows = db.prepare(`
-    SELECT q.job_id, j.status FROM application_queue q JOIN jobs j ON j.id = q.job_id AND j.person_id = q.person_id
+    SELECT q.job_id, q.proposed_salary, j.status, j.proposed_salary AS job_salary FROM application_queue q JOIN jobs j ON j.id = q.job_id AND j.person_id = q.person_id
     WHERE q.person_id = ? AND q.status IN ('queued', 'in_progress', 'ready', 'needs_you')
   `).all(personId);
   for (const r of rows) {
     if (OPEN_STATUSES.includes(r.status)) continue;
-    if (APPLIED_STATUSES.includes(r.status)) setStatus(r.job_id, 'applied');
+    if (APPLIED_STATUSES.includes(r.status)) {
+      setStatus(r.job_id, 'applied');
+      if (r.proposed_salary != null && r.job_salary == null) updateJob({ id: r.job_id }, { proposed_salary: r.proposed_salary });
+    }
     else setStatus(r.job_id, 'skipped', `The job is marked ${r.status}`);
   }
 }
@@ -42,7 +46,7 @@ function settle(personId: number) {
 export function listQueue(personId: number) {
   settle(personId);
   return db.prepare(`
-    SELECT q.job_id, q.status, q.note, q.updated_at, j.title, j.company, j.url
+    SELECT q.job_id, q.status, q.note, q.updated_at, q.proposed_salary, j.title, j.company, j.url, j.salary_min, j.salary_max
     FROM application_queue q JOIN jobs j ON j.id = q.job_id AND j.person_id = q.person_id
     WHERE q.person_id = ? ORDER BY q.position
   `).all(personId);
@@ -76,7 +80,7 @@ export function enqueueApplications(personId: number, jobIds: number[]) {
       if (reason) { rejected.push({ job_id: id, reason }); continue; }
       db.prepare(`
         INSERT INTO application_queue (job_id, person_id, position, updated_at) VALUES (?, ?, ?, ?)
-        ON CONFLICT(job_id) DO UPDATE SET status = 'queued', note = '', position = excluded.position, updated_at = excluded.updated_at
+        ON CONFLICT(job_id) DO UPDATE SET status = 'queued', note = '', proposed_salary = NULL, position = excluded.position, updated_at = excluded.updated_at
         WHERE application_queue.status IN ('needs_you', 'queued')
       `).run(id, personId, first - ids.length + i, now());
     }
@@ -125,8 +129,20 @@ export async function nextApplication(personId: number, jobId?: number) {
  * Records how one queued application stands. `ready` means it is filled in and waiting for the
  * person to submit; the other results end it. `applied` also sets the job to Applied; `closed` (the
  * posting is gone) sets it to No Longer Available and shows as skipped in the queue.
+ *
+ * proposed_salary is the salary entered on the form. `ready` must say it (null: the form didn't ask),
+ * and it is recorded on the job once the application is submitted, whoever reports that. One
+ * outside the posted range is refused until the person has agreed to it.
  */
-export function finishApplication(jobId: number, result: 'ready' | 'applied' | 'skipped' | 'closed' | 'needs_you', { note = '', proposed_salary, application_notes }: { note?: string; proposed_salary?: number; application_notes?: string } = {}) {
+export interface FinishDetails {
+  note?: string;
+  proposed_salary?: number | null;
+  posted_salary?: string;
+  salary_outside_range_confirmed?: boolean;
+  application_notes?: string;
+}
+
+export function finishApplication(jobId: number, result: 'ready' | 'applied' | 'skipped' | 'closed' | 'needs_you', { note = '', proposed_salary, posted_salary = '', salary_outside_range_confirmed, application_notes }: FinishDetails = {}) {
   const row = db.prepare('SELECT * FROM application_queue WHERE job_id = ?').get(jobId);
   if (!row) throw new Error(`Job ${jobId} is not in the application queue; use update_job to change its status`);
   if (!['applied', 'ready'].includes(result) && !note.trim()) throw new Error(`Give a note saying why the application is ${result === 'needs_you' ? 'waiting for the person' : result}`);
@@ -134,10 +150,22 @@ export function finishApplication(jobId: number, result: 'ready' | 'applied' | '
   if (result !== 'applied' && (row.status === 'applied' || APPLIED_STATUSES.includes(job.status))) {
     throw new Error(`Job ${jobId} is already recorded as applied`);
   }
+  if (result === 'ready') {
+    if (proposed_salary === undefined) throw new Error('Give proposed_salary: the salary entered on the form (the lower end of a range), or null if the form didn\'t ask for one');
+    const problems = proposed_salary == null ? [] : salaryProblems([proposed_salary], [job, parseSalary(posted_salary)].map(r => ({ min: r.salary_min ?? r.min ?? null, max: r.salary_max ?? r.max ?? null })));
+    if (problems.length && !salary_outside_range_confirmed) {
+      throw new Error(`${problems.join(' ')} Not recorded. Tell the person exactly that and ask which salary to use; then correct the form, or set salary_outside_range_confirmed if they explicitly agree to this amount.`);
+    }
+  }
+  if (posted_salary.trim() && job.salary_min == null && job.salary_max == null) {
+    const { min, max } = parseSalary(posted_salary);
+    if (min != null || max != null) updateJob({ id: jobId }, { salary: posted_salary.trim(), salary_confidence: 'ok' });
+  }
+  if (proposed_salary !== undefined) db.prepare('UPDATE application_queue SET proposed_salary = ? WHERE job_id = ?').run(proposed_salary, jobId);
   if (result === 'applied') {
     // A job that has moved past Applied since (Interviewing, ...) keeps its status.
     const status = APPLIED_STATUSES.includes(job.status) ? undefined : 'Applied';
-    const fields = Object.entries({ status, proposed_salary, application_notes }).filter(([, v]) => v !== undefined);
+    const fields = Object.entries({ status, proposed_salary: proposed_salary ?? row.proposed_salary, application_notes }).filter(([, v]) => v != null);
     if (fields.length) updateJob({ id: jobId }, Object.fromEntries(fields));
   }
   if (result === 'closed') updateJob({ id: jobId }, { status: 'No Longer Available' });

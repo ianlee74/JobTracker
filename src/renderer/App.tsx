@@ -1256,6 +1256,7 @@ export default function App() {
               onClear={handleClearQueue}
               onSelect={id => confirmLeaveApplied(() => { setSelectedId(id); setDetailOpen(true); }, id)}
             />}
+            {!checkedJobs.length && visibleJobs.length > 0 && <p className="bulk-hint"><b>Select the jobs you want to apply for.</b> Claude can then write the documents and fill in the applications.</p>}
           </>}
           selectedId={selectedId}
           detailOpen={detailOpen}

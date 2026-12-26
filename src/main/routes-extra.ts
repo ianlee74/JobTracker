@@ -125,6 +125,8 @@ export async function extraRoutes(req: Request, url: URL, _parts: string[]): Pro
         }
         if (typeof b.keepInTray === "boolean") patch.keepInTray = b.keepInTray;
         if (typeof b.catchUp === "boolean") patch.catchUp = b.catchUp;
+        // null: ask again.
+        if (typeof b.allowPageCode === "boolean" || b.allowPageCode === null) patch.allowPageCode = b.allowPageCode;
         if (Object.keys(patch).length) writeConfig(patch);
         if (patch.theme) (await import("./theme.js")).applyTheme(patch.theme);
         if (typeof b.startAtLogin === "boolean") {
@@ -135,6 +137,7 @@ export async function extraRoutes(req: Request, url: URL, _parts: string[]): Pro
       return json(200, {
         keepInTray: (await import("./app-events.js")).keepsRunning(),
         catchUp: c.catchUp !== false,
+        allowPageCode: typeof c.allowPageCode === "boolean" ? c.allowPageCode : null,
         theme: normalizeTheme(c.theme),
         startAtLogin: app.getLoginItemSettings({ args: ["--hidden"] }).openAtLogin,
         version: app.getVersion(),

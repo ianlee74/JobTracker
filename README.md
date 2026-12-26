@@ -250,7 +250,7 @@ In Claude Code or Claude Desktop, the same skill uses `get_application_profile`,
 
 ### Applying to several jobs
 
-Tick jobs in the jobs list, in either view. A bar above the list then offers, for the ticked jobs
+Tick the jobs you want to apply for in the jobs list, in either view. A bar above the list then offers, for the ticked jobs
 each one fits:
 
 1. **Mark Interested**, for new jobs.
@@ -281,18 +281,25 @@ panel's heading says whether it is working or waiting for you.
 
 - Answer its questions by picking a choice or writing your own, or send it a message at any time.
   Whatever a form needs from you is asked here, and Claude fills in your answer; you only go to the
-  form to sign in, pass a CAPTCHA, review and submit. Each question has its own **Answer** button, and
+  form to sign in, pass a CAPTCHA and review. Each question has its own **Answer** button, and
   Claude goes on with other applications while questions wait. **Skip** leaves the field blank.
   Drag the panel's left edge to change its width.
   **Stop** interrupts what it is doing; **End** closes the conversation. Hiding the panel does neither.
-- Jobs that wait for you are listed with **I submitted it**, which marks the job Applied, and
-  **Carry on with it**, which has Claude take the job up again. After you submit, Claude also looks
+- Jobs that wait for you are listed. Review a filled-in form in Chrome, then either press **Approve and
+  submit**, and Claude submits that one application, checks that the site received it and marks it
+  Applied, or submit it yourself and press **I submitted it**. **Carry on with it**, for a job that needs you, has Claude take it up again. After you submit, Claude also looks
   for the site's confirmation itself: when you come back to JobTracker, and a few times over the
   next 40 minutes.
+- A question about salary shows the job's posted range. An amount outside it, from you or from your
+  standard answers, is flagged and used only if you confirm it. The salary entered on the form is
+  recorded as the job's proposed salary once you've submitted.
 - It asks before using a website that isn't a queued job's, attaching a file from outside your
   documents folder (other than your resume), saving to your standard answers, or pressing a button
-  it recognizes as Submit. It never types passwords. It can't recognize every site's final
-  button, so its instructions also tell it never to submit.
+  it recognizes as Submit on an application you haven't approved. It never types passwords. It can't recognize every site's final
+  button, so its instructions also tell it never to submit without your approval.
+- It may update the details of the jobs in your queue without asking.
+- The first time Claude wants to run code it wrote on an application page, JobTracker asks whether it
+  may, and remembers the answer for good. Settings → Applying → **Code on application pages** changes it.
 - The conversation isn't saved. Quitting JobTracker ends it; the queue and the tabs in Chrome stay.
 
 ## Interviews & contacts

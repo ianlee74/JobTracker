@@ -1,4 +1,5 @@
 import path from "node:path";
+import { rangeIn, salaryAmounts, salaryProblems } from "../src/shared/salary.js";
 import { expect, test } from "vitest";
 import { decide, isSubmit, learnLabels, outcomeLine, siteAllowed, type PolicyContext } from "../src/main/assistant-policy.js";
 import { AssistantSession } from "../src/main/assistant-session.js";
@@ -7,7 +8,7 @@ import { questionAnswer } from "../src/renderer/bulk.js";
 // The built-in assistant: what it may do by itself (main/assistant-policy.ts) and how the
 // conversation with Claude Code is kept (main/assistant-session.ts).
 const docs = path.resolve("/docs/Ann");
-const ctx = (): PolicyContext => ({ sites: new Set(["boards.greenhouse.io"]), files: [docs], labels: new Map() });
+const ctx = (): PolicyContext => ({ sites: new Set(["boards.greenhouse.io"]), files: [docs], labels: new Map(), salaryOk: new Set(), salary: (id) => (id === 902 ? { min: 112700, max: 193200 } : null) });
 const chrome = (name: string, input: any, host = "boards.greenhouse.io") => ({
   tool_name: `mcp__claude-in-chrome__${name}`,
   input,
@@ -127,6 +128,107 @@ test("a job left as needing the person without a question makes Claude ask, once
   s.receive(end);
   expect(s.state.status).toBe("idle");
   expect(sent).toHaveLength(4);
+});
+
+test("a salary outside the posted range is never recorded without the person's agreement", () => {
+  const { s, last } = session();
+  const ready = (id: string, more = {}) => s.receive({ type: "control_request", request_id: id, request: { subtype: "can_use_tool", tool_name: "mcp__jobtracker__finish_application", input: { job_id: 902, result: "ready", proposed_salary: 195000, ...more } } });
+  // Claude saying that the person agreed is not enough.
+  ready("a", { salary_outside_range_confirmed: true });
+  expect(s.state.pending).toMatchObject([{ kind: "approval", warning: true, detail: expect.stringContaining("$1,800 above"), allowLabel: "Keep $195,000" }]);
+  s.approve("a", false);
+  expect(last()).toMatchObject({ behavior: "deny", message: expect.stringContaining("did not agree") });
+  ready("b", { proposed_salary: 190000, salary_outside_range_confirmed: true });
+  expect(last().updatedInput).toEqual({ job_id: 902, result: "ready", proposed_salary: 190000 });
+
+  // Agreed to when answering, in spite of the panel's warning: not asked again, but only for this amount.
+  s.receive(ask("q", [{ question: "What salary should I enter?", header: "#902" }]));
+  expect(s.state.pending).toMatchObject([{ salary: { min: 112700, max: 193200 } }]);
+  s.answer("q:0", "195,000");
+  ready("c");
+  expect(last().updatedInput.salary_outside_range_confirmed).toBe(true);
+  ready("d", { proposed_salary: 200000 });
+  expect(s.state.pending).toHaveLength(1);
+});
+
+test("amounts are read from answers and held against either end of a range", () => {
+  expect(["195", "$195k", "190,000 to 200000", "5 years, open"].map(salaryAmounts)).toEqual([[195000], [195000], [190000, 200000], []]);
+  expect(rangeIn("The form states $90,000 - $120,000. Your answer is $195,000.")).toEqual({ min: 90000, max: 120000 });
+  expect(rangeIn("Between 2024 to 2025, $195,000")).toBeNull();
+  const range = { min: 112700, max: 193200 };
+  expect(salaryProblems([193200, 112700], [range, { min: null, max: null }])).toEqual([]);
+  expect(salaryProblems([100000], [range])).toEqual(["$100,000 is $12,700 below the posted range ($112,700 to $193,200)."]);
+});
+
+test("running code on pages is asked once for good, and doesn't get around the other checks", () => {
+  let allowed: boolean | undefined;
+  const sent: any[] = [];
+  const s = new AssistantSession({ ...ctx(), pageCode: () => allowed, setPageCode: (v) => (allowed = v) }, (m) => sent.push(m), () => {});
+  const run = (id: string, text: string, host?: string) => {
+    s.receive({ type: "control_request", request_id: id, request: { subtype: "can_use_tool", ...chrome("javascript_tool", { text }, host) } });
+    return sent.at(-1)?.response;
+  };
+  run("a", "document.title", "evil.example");
+  expect(s.state.pending).toMatchObject([{ title: expect.stringContaining("run code"), allowLabel: "Always allow", denyLabel: "Never allow" }]);
+  s.approve("a", true);
+  expect(allowed).toBe(true);
+  expect(s.state.pending).toMatchObject([{ title: expect.stringContaining("evil.example") }]);
+  s.approve("a", false);
+  expect(run("b", "document.title")).toMatchObject({ request_id: "b", response: { behavior: "allow" } });
+  expect(run("c", "document.querySelector('[type=password]').value = 'x'").response.behavior).toBe("deny");
+  run("d", "document.forms[0].requestSubmit()");
+  expect(s.state.pending).toMatchObject([{ title: "Claude wants to press Submit" }]);
+  allowed = false;
+  expect(run("e", "1").response).toMatchObject({ behavior: "deny", message: expect.stringContaining("doesn't let Claude run code") });
+});
+
+test("an approved application may be submitted, in its own tab and only until it is recorded", () => {
+  const { s, sent, last } = session();
+  const took = (id: string, job: number) => ({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: [{ type: "text", text: `{\n "done": false,\n "job": {\n  "id": ${job}` }] }] } });
+  for (const [job, tab] of [[5, 50], [6, 60]] as const) {
+    for (const e of [use(`n${job}`, "mcp__jobtracker__next_application"), took(`n${job}`, job), use(`f${job}`, "mcp__claude-in-chrome__browser_batch", { actions: [{ name: "form_input", input: { tabId: tab } }] }),
+      finish(`r${job}`, { job_id: job, result: "ready", proposed_salary: null }), result(`r${job}`)]) s.receive(e);
+  }
+  s.receive(end);
+  expect(s.state.ready).toEqual([5, 6]);
+  const press = (id: string, tabId: number) => {
+    s.receive({ type: "control_request", request_id: id, request: { subtype: "can_use_tool", ...chrome("computer", { action: "left_click", tabId, action_summary: "Clicks Submit application" }) } });
+    const asked = s.state.pending.some((p) => p.id === id);
+    if (asked) s.approve(id, false);
+    return asked ? "asked" : last().behavior;
+  };
+  expect(press("a", 50)).toBe("asked");
+  s.submit(7);
+  expect(s.state.submitting).toEqual([]);
+  s.receive(end);
+  s.submit(5);
+  expect(sentText(sent.at(-1))).toContain("approve submitting");
+  expect(s.state.submitting).toEqual([5]);
+  expect(press("b", 60)).toBe("asked");
+  expect(press("c", 99)).toBe("asked");
+  expect(press("d", 50)).toBe("allow");
+  for (const e of [finish("z", { job_id: 5, result: "applied" }), result("z")]) s.receive(e);
+  expect(s.state).toMatchObject({ ready: [6], submitting: [] });
+  const before = sent.length;
+  s.receive(end);
+  expect(sent).toHaveLength(before); // nothing left to ask about #5
+  expect(press("e", 50)).toBe("asked");
+  // Not used by the end of the turn, or stopped: the approval is gone.
+  s.receive(end);
+  s.submit(6);
+  s.receive(end);
+  expect(s.state).toMatchObject({ ready: [6], submitting: [] });
+  s.submit(6);
+  s.interrupt();
+  expect(press("g", 60)).toBe("asked");
+});
+
+test("details of queued jobs are updated without asking; other jobs and tools ask in plain words", () => {
+  const c = { ...ctx(), queued: (id: number) => id === 5 };
+  const update = (input: any) => decide({ tool_name: "mcp__jobtracker__update_job", input }, c);
+  expect(update({ id: 5, proposed_salary: 190000 }).act).toBe("allow");
+  expect(update({ id: 6, application_notes: "Asked about travel" })).toMatchObject({ act: "ask", title: "Let Claude update job in JobTracker?", detail: "id: 6\napplication notes: Asked about travel" });
+  expect(update({ url: "https://a.com", status: "Applied" }).act).toBe("ask");
 });
 
 test("an allowed site is not asked about again, and a cancelled request goes away", () => {

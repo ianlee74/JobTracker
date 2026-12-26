@@ -447,3 +447,32 @@ export function AppSection({ onRunSetup }: { onRunSetup?: () => void }) {
     </section>
   );
 }
+
+/** Settings → Applying: the answer to the assistant's one-time question, for the whole app. Saves itself. */
+export function PageCodeSetting() {
+  const [value, setValue] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const show = s => setValue(s.allowPageCode == null ? 'ask' : s.allowPageCode ? 'allow' : 'never');
+  useEffect(() => { fetchAppSettings().then(show).catch(err => setError(err.message)); }, []);
+  const save = v => {
+    setError('');
+    saveAppSettings({ allowPageCode: v === 'ask' ? null : v === 'allow' }).then(show).catch(err => setError(err.message));
+  };
+  return (
+    <div className="settings-row">
+      <label htmlFor="settings-page-code">Code on application pages</label>
+      <div className="settings-field">
+        <select id="settings-page-code" value={value ?? 'ask'} disabled={value == null} onChange={e => save(e.target.value)}>
+          <option value="ask">Ask the first time</option>
+          <option value="allow">Always allow</option>
+          <option value="never">Never allow</option>
+        </select>
+        <span className="settings-hint">
+          Whether Claude may run code it writes to read and fill in application forms. Some forms don't work well without it.
+          Applies to everyone in this app, and is saved right away.
+        </span>
+        {error && <span className="settings-warn">⚠ {error}</span>}
+      </div>
+    </div>
+  );
+}

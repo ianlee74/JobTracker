@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ASSISTANT_WIDTH, asksAbout, assistantMax, assistantStatus, clampAssistant, questionAnswer, resumeLabel, unfinished } from './bulk';
 import Icon from './Icon';
+import { dollars, rangeText, salaryAmounts, salaryProblems } from '../shared/salary';
 import { renderMarkdown } from './markdown';
 
 // The assistant's panel: the conversation with Claude, the questions and permissions it waits on,
@@ -47,13 +48,13 @@ export default function Assistant({ state, queue, onCall, onStart, onHide, onSel
       {state?.items?.map(item => <Message key={item.id} item={item} />)}
     </div>
 
-    {!pending.length && <Waiting queue={queue} running={running} onCall={onCall} onStart={onStart} onSelect={onSelect} />}
+    {!pending.length && <Waiting state={state} queue={queue} running={running} onCall={onCall} onStart={onStart} onSelect={onSelect} />}
 
     {pending.length > 0 && <div className="assistant-asks">
       {pending.map(p => p.kind === 'question'
         ? <Question key={p.id} ask={p} onAnswer={text => onCall('answer', { id: p.id, text })} />
         : <Approval key={p.id} ask={p} onAnswer={allow => onCall('answer', { id: p.id, allow })} />)}
-      <Waiting queue={queue.filter(q => !asksAbout(pending, q.job_id))} running={running} onCall={onCall} onStart={onStart} onSelect={onSelect} />
+      <Waiting state={state} queue={queue.filter(q => !asksAbout(pending, q.job_id))} running={running} onCall={onCall} onStart={onStart} onSelect={onSelect} />
     </div>}
 
     <form onSubmit={e => { e.preventDefault(); send(); }}>
@@ -94,7 +95,7 @@ function Message({ item }: any) {
 }
 
 // Applications that wait for the person: ones to submit, and ones Claude couldn't finish.
-function Waiting({ queue, running, onCall, onStart, onSelect }: any) {
+function Waiting({ state, queue, running, onCall, onStart, onSelect }: any) {
   const rows = queue.filter(q => q.status === 'ready' || q.status === 'needs_you');
   if (!rows.length) return null;
   const retry = q => {
@@ -105,8 +106,12 @@ function Waiting({ queue, running, onCall, onStart, onSelect }: any) {
     {rows.map(q => <li key={q.job_id}>
       <button type="button" className="link-btn" onClick={() => onSelect(q.job_id)}>#{q.job_id} · {q.company}</button>
       <span className="queue-status">{q.status === 'ready' ? 'Ready to submit in Chrome' : 'Needs you'}</span>
+      {q.proposed_salary != null && <SalaryEntered row={q} />}
       {q.note && <details><summary>{q.note}</summary></details>}
       <span className="assistant-row-actions">
+        {running && q.status === 'ready' && state.ready.includes(q.job_id) && <button type="button" className="primary-btn" disabled={state.submitting.includes(q.job_id)}
+          title="Claude presses Submit on this form, checks that the site received it, and records it as Applied" onClick={() => onCall('submit', { jobId: q.job_id })}>
+          {state.submitting.includes(q.job_id) ? 'Submitting…' : 'Approve and submit'}</button>}
         <button type="button" className="clear-btn" title="Record it as Applied" onClick={() => onCall('submitted', { jobId: q.job_id })}>I submitted it</button>
         {(q.status === 'needs_you' || !running) && <button type="button" className="clear-btn" title="Claude takes this job up again and asks for what is missing" onClick={() => retry(q)}>Carry on with it</button>}
       </span>
@@ -114,13 +119,21 @@ function Waiting({ queue, running, onCall, onStart, onSelect }: any) {
   </ul>;
 }
 
+function SalaryEntered({ row }: any) {
+  const range = { min: row.salary_min, max: row.salary_max };
+  const problems = salaryProblems([row.proposed_salary], [range]);
+  return <span className={'assistant-salary' + (problems.length ? ' outside' : '')}>
+    Salary entered: {dollars(row.proposed_salary)}{problems.length ? `. ${problems[0]}` : rangeText(range) && ` (posted: ${rangeText(range)})`}
+  </span>;
+}
+
 function Approval({ ask, onAnswer }: any) {
-  return <div className="assistant-ask" role="group" aria-label={ask.title}>
+  return <div className={'assistant-ask' + (ask.warning ? ' assistant-warn' : '')} role={ask.warning ? 'alertdialog' : 'group'} aria-label={ask.title}>
     <strong>{ask.title}</strong>
     {ask.detail && <pre>{ask.detail}</pre>}
     <div className="bulk-actions">
       <button type="button" className="primary-btn" onClick={() => onAnswer(true)}>{ask.allowLabel}</button>
-      <button type="button" className="clear-btn" onClick={() => onAnswer(false)}>Don't allow</button>
+      <button type="button" className="clear-btn" onClick={() => onAnswer(false)}>{ask.denyLabel ?? "Don't allow"}</button>
     </div>
   </div>;
 }
@@ -135,9 +148,12 @@ function Question({ ask, onAnswer }: any) {
     setOwn('');
   };
   const answer = questionAnswer(picked, own);
+  const range = ask.salary && rangeText(ask.salary);
+  const problems = ask.salary ? salaryProblems(salaryAmounts(answer), [ask.salary]) : [];
   return <form className="assistant-ask" onSubmit={e => { e.preventDefault(); if (answer) onAnswer(answer); }}>
     <fieldset>
       <legend>{q.question}</legend>
+      {ask.salary && <p className="assistant-range">{range ? <>Posted range: <b>{range}</b></> : "JobTracker knows no posted range for this job, so it can't check the amount."}</p>}
       {(q.options ?? []).map(o => <label key={o.label}>
         <input type={q.multiSelect ? 'checkbox' : 'radio'} name={ask.id} checked={picked.includes(o.label)} onChange={() => pick(o.label)} />
         <span><b>{o.label}</b>{o.description && <small>{o.description}</small>}{o.preview && <pre>{o.preview}</pre>}</span>
@@ -147,8 +163,9 @@ function Question({ ask, onAnswer }: any) {
         if (!q.multiSelect && e.target.value) setPicked([]);
       }} />
     </fieldset>
+    {problems.length > 0 && <div className="assistant-warn" role="alert"><strong>Outside the posted range</strong>{problems.map(p => <p key={p}>{p}</p>)}</div>}
     <div className="bulk-actions">
-      <button type="submit" className="primary-btn" disabled={!answer}>Answer</button>
+      <button type="submit" className="primary-btn" disabled={!answer}>{problems.length ? 'Use it anyway' : 'Answer'}</button>
       <button type="button" className="link-btn" title="Leave this one blank" onClick={() => onAnswer('')}>Skip</button>
     </div>
   </form>;
