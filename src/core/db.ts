@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { dataDir, files } from './paths.js';
 import { prepareHome } from './private-copy.js';
+import { parseSalary } from '../shared/salary.js';
 
 prepareHome();
 const DATA_DIR = dataDir();
@@ -191,38 +192,6 @@ const LEVEL_PATTERNS = [
   ['Lead', /\blead\b/i],
   ['Senior', /\b(senior|sr)\b\.?/i]
 ];
-
-// Best-effort parse of a salary string into annual min/max dollar amounts.
-// Returns { min, max } with nulls when nothing trustworthy can be extracted
-// (hourly rates, "Competitive", etc.) so callers fall back to the raw string.
-export function parseSalary(text) {
-  if (!text) return { min: null, max: null };
-  // "401(k)" would otherwise parse as $401,000; non-annual rates would be nonsense.
-  const s = String(text).replace(/401\s*\(?k\)?/gi, '');
-  if (/(per|\/)\s*(hour|hr|day|week|wk|month|mo)\b/i.test(s) || /\b(hourly|daily|weekly|monthly)\b/i.test(s)) {
-    return { min: null, max: null };
-  }
-  const tokens = [...s.matchAll(/(\$)?\s*(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*([kK]\b)?/g)].map(m => ({
-    flagged: Boolean(m[1] || m[3]), // had a "$" prefix or "k" suffix
-    value: parseFloat(m[2].replace(/,/g, '')) * (m[3] ? 1000 : 1)
-  }));
-  let values = tokens.filter(t => t.flagged).map(t => t.value);
-  // Once one credible annual figure exists, rescue shorthand like the "$120"
-  // in "$120 - $150K" (and bare numbers such as the "120" in "120-150K").
-  if (values.some(v => v >= 10_000)) {
-    values.push(...tokens.filter(t => !t.flagged).map(t => t.value));
-    values = values.map(v => (v >= 30 && v < 10_000 ? v * 1000 : v));
-  }
-  values = values.filter(v => v >= 10_000 && v <= 5_000_000);
-  if (!values.length) return { min: null, max: null };
-  let min: number | null = Math.min(...values);
-  let max: number | null = Math.max(...values);
-  if (min === max) {
-    if (/\bup\s+to\b|\bmax(imum)?\b/i.test(s)) min = null;
-    else if (/(\d|[kK])\s*\+/.test(s) || /\bfrom\b|\bmin(imum)?\b|\bat\s+least\b|\bstarting\b/i.test(s)) max = null;
-  }
-  return { min, max };
-}
 
 export function classifyLevel(text) {
   for (const [level, re] of LEVEL_PATTERNS) {
@@ -874,6 +843,11 @@ db.exec(`
     updated_at TEXT NOT NULL
   );
 `);
+
+// Migration: the salary entered on a filled-in form, kept until the application is submitted.
+if (!db.prepare('PRAGMA table_info(application_queue)').all().some(c => c.name === 'proposed_salary')) {
+  db.exec('ALTER TABLE application_queue ADD COLUMN proposed_salary INTEGER');
+}
 
 export function addPerson(name) {
   name = String(name ?? '').trim();

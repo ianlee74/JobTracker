@@ -1,7 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { getPerson, listJobDocuments, DB_PATH } from './db.js';
-import { documentsDir, loadSkill } from './generate.js';
+import { documentsDir, fileText, loadSkill } from './generate.js';
+import { pdfText } from '../providers/text.js';
 
 // Filling in online job applications. Each person has a standard answers file: a Markdown file
 // of the answers they give on application forms (contact details, work authorization, salary,
@@ -90,18 +91,31 @@ export function jobDocumentPaths(job) {
   return Object.fromEntries(listJobDocuments(job.id).map(d => [d.kind, path.resolve(base, d.path)]));
 }
 
+async function documentText(file: string): Promise<string | null> {
+  try {
+    return /\.pdf$/i.test(file) ? await pdfText(readFileSync(file).toString('base64')) : await fileText(file);
+  } catch {
+    return null;
+  }
+}
+
 /** Everything needed to fill in one job's application form, for the MCP tools. */
-export function applicationProfile(job) {
+export async function applicationProfile(job) {
   const person = getPerson(job.person_id);
   const answers = readAnswers(person);
+  const documents: Record<string, string> = jobDocumentPaths(job);
+  const resume = documents.resume || person.resume_path;
   return {
-    job: { id: job.id, title: job.title, company: job.company, url: job.url, status: job.status },
+    job: { id: job.id, title: job.title, company: job.company, url: job.url, status: job.status, posted_salary: job.salary || null, salary_min: job.salary_min, salary_max: job.salary_max },
     person: { name: person.name, preferred_name: person.preferred_name, email: person.email },
     answers_path: answers.path,
     answers_file_created: answers.created,
     answers: answers.text,
-    documents: jobDocumentPaths(job),
-    standard_resume: person.resume_path || null
+    documents,
+    standard_resume: person.resume_path || null,
+    // For text boxes on the form. Claude can attach a Word file but not read one.
+    resume_text: resume ? await documentText(path.resolve(resume)) : null,
+    cover_letter_text: documents.cover_letter ? await documentText(documents.cover_letter) : null
   };
 }
 
@@ -133,6 +147,7 @@ export async function applicationPrompt(job) {
 
 Job: ${job.title} at ${job.company} (JobTracker job #${job.id}, person "${person.name}")
 Application page: ${applyUrl(job.url)}
+Posted salary: ${job.salary || 'not known; look for it on the posting'}
 ${files.length ? `Files to attach:\n${files.join('\n')}\n` : ''}My standard answers file: ${answers.path}
 
 Follow these instructions:

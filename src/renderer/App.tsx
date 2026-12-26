@@ -3,7 +3,9 @@ import { createPortal } from 'react-dom';
 import { RAIL_HIDDEN_KEY, RAIL_MODE_KEY, parseRailHidden, parseRailMode, resolveSettingsSection, type RailMode } from './chrome';
 import { TITLEBAR_SLOT_END, TITLEBAR_SLOT_START } from './TitleBar';
 import { clearApplicationQueue, fetchApplicationQueue, startApplications, fetchJobs, fetchStats, fetchCompanies, fetchMissingSkills, fetchPeople, fetchAiStatus, fetchSetup, fetchContacts, fetchJob, addPerson, addJob, updateJob, deleteJob, addCompany, updateCompany, addContact, updateContact, deleteContact, generateDocuments, uploadJobDocument, deleteJobDocuments } from './api';
-import { apiUrl, desktop, onDbChanged } from './desktop';
+import Assistant from './Assistant';
+import { ASSISTANT_WIDTH, stillWantsDocs, wantsDocs } from './bulk';
+import { apiUrl, callError, desktop, onDbChanged } from './desktop';
 import SearchesPage from './SearchesPage';
 import { STATUSES, HIDDEN_STATUSES, STATUS_COLORS, LEVELS, REJECTION_REASONS, CUSTOM_REASONS_LIST_ID, parseSkills, parseNames } from './constants';
 import JobBrowser from './JobBrowser';
@@ -249,6 +251,21 @@ export default function App() {
   // The rail drawer on narrow windows (≤1130px), opened by ☰ in the title bar.
   const [menuOpen, setMenuOpen] = useState(false);
   // Wider than 1130px: the rail sits in the grid and can be collapsed to icons or hidden.
+  // The assistant panel's width, remembered on this computer; roomy: the page beside it still fits in full.
+  const [assistantWidth, setAssistantWidth] = useState(() => {
+    try { return Number(localStorage.getItem('jobtracker-assistant-width')) || ASSISTANT_WIDTH.standard; } catch { return ASSISTANT_WIDTH.standard; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('jobtracker-assistant-width', String(assistantWidth)); } catch { /* not remembered */ }
+  }, [assistantWidth]);
+  const [roomy, setRoomy] = useState(true);
+  useEffect(() => {
+    const query = window.matchMedia(`(min-width: ${1200 + assistantWidth}px)`);
+    const onChange = () => setRoomy(query.matches);
+    onChange();
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, [assistantWidth]);
   const [wide, setWide] = useState(() => window.matchMedia('(min-width: 1131px)').matches);
   const [railMode, setRailMode] = useState<RailMode>(() => {
     try { return parseRailMode(localStorage.getItem(RAIL_MODE_KEY)); } catch { return 'full'; }
@@ -321,10 +338,23 @@ export default function App() {
   // Applying to several jobs: the ticked jobs, "Generate docs" progress, and the queue Claude works through.
   const [checkedIds, setCheckedIds] = useState(new Set<any>());
   const [bulkGeneration, setBulkGeneration] = useState<any>(null);
-  const stopGeneration = useRef(false);
+  const docsQueue = useRef<any[]>([]); // jobs whose documents come next, after the one being written
+  const docsRunning = useRef(false);
+  const latest = useRef<any>({});
+  latest.current = { jobs, generatingIds };
   const [applyQueue, setApplyQueue] = useState<any>({ queue: [], command: '' });
-  // The Claude session for the queue: '' | 'starting' | 'started'.
-  const [applySession, setApplySession] = useState('');
+  // The assistant that works through the queue (main/assistant.ts), and whether its panel is open.
+  const [assistant, setAssistant] = useState<any>(null);
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const assistantRunning = Boolean(assistant && assistant.status !== 'stopped');
+  useEffect(() => {
+    setAssistant(null);
+    if (!desktop || personId == null) return;
+    let stale = false;
+    const off = desktop.on('assistant.state', (m: any) => { if (m.personId === personId) { stale = true; setAssistant(m.state); } });
+    desktop.call('assistant', { op: 'state', personId }).then(s => { if (!stale) setAssistant(s); }).catch(() => {});
+    return off;
+  }, [personId]);
   // Jobs whose status was just changed here and whose follow-up prompt is
   // still open: "Not Moving Forward" until a rejection reason has been chosen
   // (and the custom text entered when "Other" is picked); "Applied" until the
@@ -463,6 +493,7 @@ export default function App() {
       throw new Error('That posting URL is already tracked.');
     }
     await refresh();
+    for (const added of result.jobs ?? []) autoDocs(null, added);
     flashSaved();
   };
 
@@ -483,7 +514,6 @@ export default function App() {
         setSelectedId(null);
         setDetailOpen(false);
         setCheckedIds(new Set());
-        setApplySession('');
         setPersonId(Number(value));
       });
     }
@@ -497,6 +527,7 @@ export default function App() {
     } else if (fields.status) {
       unpinJob(id);
     }
+    const before = latest.current.jobs.find(j => j.id === id);
     try {
       const queued = (updateQueues.current.get(id) || Promise.resolve())
         .catch(() => {})
@@ -505,6 +536,7 @@ export default function App() {
       const updated = await queued;
       if (updateQueues.current.get(id) === queued) updateQueues.current.delete(id);
       setJobs(prev => prev.map(j => (j.id === id ? updated : j)));
+      if (fields.status) autoDocs(before, updated);
       setStats(await fetchStats(personId));
       // A new Referred-by name lands on the company's referrals list server-side.
       if ('referred_by' in fields) setCompanies(await fetchCompanies(personId));
@@ -542,6 +574,7 @@ export default function App() {
     if (!Object.keys(fields).length) return;
     const updated = await updateJob(editingJob.id, fields);
     setJobs(prev => prev.map(j => (j.id === editingJob.id ? updated : j)));
+    autoDocs(editingJob, updated);
     setStats(await fetchStats(personId));
     if ('referred_by' in fields || 'company' in fields) setCompanies(await fetchCompanies(personId));
     flashSaved();
@@ -642,51 +675,78 @@ export default function App() {
     for (const job of targets) if (!await handleUpdate(job.id, { status: 'Interested' })) return;
   };
 
-  // One job at a time: each takes minutes and several model calls. A failure is listed and the
-  // rest carry on; Stop lets the current job finish.
-  const handleBulkGenerate = async (targets) => {
-    const pending = targets.filter(job => !generatingIds.has(job.id));
-    if (!pending.length) return;
-    stopGeneration.current = false;
+  // Writes documents one job at a time: each takes minutes and several model calls. Jobs added
+  // meanwhile join the line. A failure is listed and the rest carry on; Stop empties the line and
+  // lets the current job finish. auto: started by marking a job Interested.
+  const queueDocs = async (targets, auto = false) => {
+    const added = targets.filter(job => !latest.current.generatingIds.has(job.id) && !docsQueue.current.some(q => q.job.id === job.id));
+    if (!added.length) return;
+    docsQueue.current.push(...added.map(job => ({ job, auto })));
+    const waiting = () => docsQueue.current.map(q => q.job.id);
+    if (docsRunning.current) {
+      setBulkGeneration(prev => ({ ...prev, stopping: false, total: prev.done + 1 + docsQueue.current.length, waiting: waiting() }));
+      return;
+    }
+    docsRunning.current = true;
     const failures: any[] = [];
     let done = 0;
-    for (const job of pending) {
-      if (stopGeneration.current) break;
-      const label = `${job.title} at ${job.company}`;
-      setBulkGeneration({ running: true, stopping: false, done, total: pending.length, current: label, failures: [...failures] });
+    let quiet = true; // only automatic ones: nothing to dismiss when all went well
+    while (docsQueue.current.length) {
+      const next = docsQueue.current.shift();
+      // It may have changed while it waited: set to another status, or its documents made by hand.
+      const shown = latest.current.jobs.find(j => j.id === next.job.id);
+      const now = shown?.updated_at >= next.job.updated_at ? shown : next.job;
+      if (!stillWantsDocs(now) || latest.current.generatingIds.has(next.job.id)) continue;
+      quiet = quiet && next.auto;
+      const label = `${next.job.title} at ${next.job.company}`;
+      setBulkGeneration({ running: true, stopping: false, done, total: done + 1 + docsQueue.current.length, current: label, failures: [...failures], waiting: waiting() });
       try {
-        await handleGenerate(job);
+        await handleGenerate(next.job);
       } catch (err) {
-        failures.push({ id: job.id, label, error: err.message });
+        failures.push({ id: next.job.id, label, error: err.message });
       }
       done++;
     }
-    setBulkGeneration({ running: false, done, total: pending.length, failures });
+    docsRunning.current = false;
+    setBulkGeneration(done && (failures.length || !quiet) ? { running: false, done, total: done, failures } : null);
   };
 
-  const startApplySession = async () => {
+  const stopDocs = () => {
+    docsQueue.current = [];
+    setBulkGeneration(prev => ({ ...prev, stopping: true, total: prev.done + 1, waiting: [] }));
+  };
+
+  // A job marked Interested gets its resume and cover letter written without asking, if Claude (or
+  // another provider) is set up.
+  const autoDocs = (before, job) => {
+    if (!aiReady || !wantsDocs(before, job)) return;
+    // A window that closes after saving can't show progress; the app's own process does the work.
+    if (window.opener) generateDocuments(job.id).catch(() => {});
+    else queueDocs([job], true);
+  };
+
+  // What the panel and the queue ask of the assistant; each call answers with its new state.
+  const assistantCall = async (op: string, args: any = {}) => {
     setError(null);
-    setApplySession('starting');
     try {
-      if (!desktop) throw new Error('Claude can only be started from the JobTracker app');
-      await desktop.call('startApplySession', { personId });
-      setApplySession('started');
+      if (!desktop) throw new Error('The assistant only runs in the JobTracker app');
+      setAssistant(await desktop.call('assistant', { op, personId, ...args }));
     } catch (err) {
-      setApplySession('');
-      setError(err.message.replace(/^Error invoking remote method '[^']*': (Error: )?/, ''));
+      setError(callError(err));
     }
   };
+  const startAssistant = (text = '', jobIds: number[] = []) => { setAssistantOpen(true); return assistantCall('start', { text, jobIds }); };
 
   const handleStartApplying = async (targets) => {
     setError(null);
-    // A session may still be working through these; it picks up jobs added to the queue.
-    const underWay = applyQueue.queue.some(q => ['queued', 'in_progress', 'ready'].includes(q.status));
     try {
       const started = await startApplications(personId, targets.map(job => job.id));
       setApplyQueue(started);
       setCheckedIds(new Set());
       if (started.rejected.length) setError(`Not queued: ${started.rejected.map(r => `#${r.job_id} (${r.reason})`).join(', ')}`);
-      if (started.queue.length && !underWay) await startApplySession();
+      const refused = new Set(started.rejected.map(r => r.job_id));
+      const picked = targets.map(job => job.id).filter(id => !refused.has(id));
+      if (picked.length) await startAssistant('', picked);
     } catch (err) {
       setError(err.message);
     }
@@ -696,7 +756,6 @@ export default function App() {
     try {
       await clearApplicationQueue(personId);
       setApplyQueue(prev => ({ ...prev, queue: [] }));
-      setApplySession('');
     } catch (err) {
       setError(err.message);
     }
@@ -945,7 +1004,9 @@ export default function App() {
   const allCount = STATUSES.reduce((count, stage) => count + (HIDDEN_STATUSES.includes(stage) ? 0 : tileCounts[stage]), 0);
   // Icons only (wide windows): each label shows as the button's tooltip, with
   // its count; the accessible name keeps both.
-  const iconsOnly = wide && railMode === 'icons';
+  // Beside the assistant's panel the rail always shrinks, unless the window has room for everything.
+  const squeezed = wide && !roomy && assistantOpen;
+  const iconsOnly = wide && (railMode === 'icons' || squeezed);
   const railTip = (label, count?) => (iconsOnly ? (count == null ? label : `${label} (${count})`) : undefined);
 
   const stageButton = stage => {
@@ -980,7 +1041,7 @@ export default function App() {
         title={navShown ? 'Hide navigation' : 'Show navigation'} aria-expanded={navShown} onClick={toggleNav}>
         <Icon name="menu" size={16} />
       </button>
-      {wide && !railHidden && (
+      {wide && !railHidden && !squeezed && (
         <button type="button" className="tb-icon" aria-pressed={railMode === 'icons'}
           aria-label={railMode === 'icons' ? 'Expand navigation' : 'Collapse navigation'}
           title={railMode === 'icons' ? 'Expand navigation' : 'Collapse navigation'}
@@ -1008,6 +1069,12 @@ export default function App() {
           </select>
         </div>
       )}
+      {desktop && (
+        <button type="button" className="tb-icon tb-assistant" aria-label={assistant?.pending?.length ? 'Assistant: waiting for you' : 'Assistant'}
+          title={assistant?.pending?.length ? 'The assistant is waiting for you' : 'Assistant'} aria-pressed={assistantOpen} onClick={() => setAssistantOpen(open => !open)}>
+          <Icon name="assistant" size={16} />{assistant?.pending?.length > 0 && <i className="tb-dot" />}
+        </button>
+      )}
       {isAdmin && (
         <button type="button" className="tb-icon" aria-label="Settings" title="Settings" aria-pressed={settingsOpen}
           onClick={() => navigate('settings')}>
@@ -1029,13 +1096,16 @@ export default function App() {
     );
   }
 
+  const showAssistant = assistantOpen && !isChildWindow;
   const shellClass = ['app', 'shell',
+    showAssistant && 'with-assistant',
+    squeezed && 'squeezed',
     settingsOpen && 'settings-mode',
     !settingsOpen && wide && railHidden && 'rail-hidden',
     !settingsOpen && iconsOnly && !railHidden && 'rail-icons'].filter(Boolean).join(' ');
 
   return (
-    <div className={shellClass}>
+    <div className={shellClass} style={{ '--assistant-set': assistantWidth + 'px' } as React.CSSProperties}>
       {!isChildWindow && slots.start && createPortal(startControls, slots.start)}
       {!isChildWindow && slots.end && createPortal(endControls, slots.end)}
       <datalist id={CUSTOM_REASONS_LIST_ID}>
@@ -1108,6 +1178,7 @@ export default function App() {
               if (!Object.keys(fields).length) return;
               const updated = await updateJob(editJobPage.id, fields);
               setEditJobPage(updated);
+              autoDocs(editJobPage, updated);
               setJobs(prev => prev.map(j => (j.id === updated.id ? updated : j)));
               flashSaved();
             }}
@@ -1202,25 +1273,25 @@ export default function App() {
               selected={checkedJobs}
               shownIds={new Set(visibleJobs.map(j => j.id))}
               canGenerate={aiReady}
-              generation={bulkGeneration}
               onMarkInterested={handleBulkInterested}
-              onGenerate={handleBulkGenerate}
+              onGenerate={queueDocs}
               onStartApplying={handleStartApplying}
               onClear={() => setCheckedIds(new Set())}
             />}
             {bulkGeneration && <BulkGeneration
               generation={bulkGeneration}
-              onStop={() => { stopGeneration.current = true; setBulkGeneration(prev => ({ ...prev, stopping: true })); }}
+              onStop={stopDocs}
               onDismiss={() => setBulkGeneration(null)}
             />}
             {applyQueue.queue.length > 0 && <ApplicationQueue
               queue={applyQueue.queue}
               command={applyQueue.command}
-              session={applySession}
-              onStart={startApplySession}
+              canResume={!assistantRunning && !checkedJobs.length}
+              onResume={() => startAssistant()}
               onClear={handleClearQueue}
               onSelect={id => confirmLeaveApplied(() => { setSelectedId(id); setDetailOpen(true); }, id)}
             />}
+            {!checkedJobs.length && visibleJobs.length > 0 && <p className="bulk-hint"><b>Select the jobs you want to apply for.</b> Claude can then write the documents and fill in the applications.</p>}
           </>}
           selectedId={selectedId}
           detailOpen={detailOpen}
@@ -1303,6 +1374,7 @@ export default function App() {
           onOpenCompany={company => confirmLeaveApplied(() => setActiveCompany(company))}
           onOpenInterviews={(job) => confirmLeaveApplied(() => setInterviewJobId(job.id))}
           onGenerate={setGenerateFor}
+          docsWaiting={new Set(bulkGeneration?.waiting)}
           onGenerateNow={handleGenerateOne}
           onUploadDocument={handleUploadDocument}
           onDeleteDocuments={handleDeleteDocuments}
@@ -1317,6 +1389,18 @@ export default function App() {
 
       </main>
       )}
+
+      {showAssistant && <Assistant
+        key={personId}
+        state={assistant}
+        width={assistantWidth}
+        onWidth={setAssistantWidth}
+        queue={applyQueue.queue}
+        onCall={assistantCall}
+        onStart={startAssistant}
+        onHide={() => setAssistantOpen(false)}
+        onSelect={id => { if (confirmLeaveSettings()) confirmLeaveApplied(() => { showView('jobs'); setSelectedId(id); setDetailOpen(true); }, id); }}
+      />}
 
       {generateFor && (
         <GenerateDialog

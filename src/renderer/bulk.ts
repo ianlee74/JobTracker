@@ -14,6 +14,12 @@ export function bulkTargets(selected: any[]) {
   };
 }
 
+/** Whether a saved change made this a job to write documents for: it is newly Interested and lacks some. */
+export const wantsDocs = (before: any, job: any) => job?.status === 'Interested' && before?.status !== 'Interested' && !docsReady(job);
+
+/** Whether a job that waited for its documents still needs them. */
+export const stillWantsDocs = (job: any) => READY_BADGE_STATUSES.includes(job.status) && !docsReady(job);
+
 /** Why some ticked jobs can't be applied to yet, or '' when all can. */
 export function applyBlockers(selected: any[]) {
   const { apply, generate } = bulkTargets(selected);
@@ -47,3 +53,29 @@ export function queueSummary(queue: any[]) {
     .map(status => [queue.filter(q => q.status === status).length, QUEUE_LABELS[status].toLowerCase()])
     .filter(([n]) => n).map(([n, label]) => `${n} ${label}`).join(' · ');
 }
+
+/** The queue's jobs that aren't finished, including those waiting for the person. */
+export const unfinished = (queue: any[]) => queue.filter(q => ['queued', 'in_progress', 'ready', 'needs_you'].includes(q.status));
+
+/** Says that it carries on with jobs from before, not with the ones ticked in the list. */
+export const resumeLabel = (left: any[]) => `Resume ${left.length} unfinished`;
+
+/** How wide the assistant's panel can be: the page beside it keeps 780px. jobs.css has the same limit. */
+export const ASSISTANT_WIDTH = { min: 320, standard: 400 };
+export const assistantMax = (windowWidth: number) => Math.max(ASSISTANT_WIDTH.standard, windowWidth - 780);
+export const clampAssistant = (width: number, windowWidth: number) =>
+  Math.round(Math.min(Math.max(width, ASSISTANT_WIDTH.min), assistantMax(windowWidth)));
+
+/** The assistant's state in a word or two, for its panel's header. */
+export function assistantStatus(state: any): string {
+  if (!state) return 'Not started';
+  if (state.pending.length) return 'Waiting for you';
+  return { starting: 'Starting…', working: 'Working…', idle: 'Ready', stopped: 'Stopped' }[state.status] ?? '';
+}
+
+/** Whether a question on screen is about this job (Claude puts the job's number in it). */
+export const asksAbout = (pending: any[], jobId: number) =>
+  pending.some(p => new RegExp(`#${jobId}(?!\\d)`).test(`${p.question?.header} ${p.question?.question}`));
+
+/** The answer to one of Claude's questions: what was chosen, and what the person wrote. */
+export const questionAnswer = (picked: string[], own: string) => [...picked, own.trim()].filter(Boolean).join(', ');

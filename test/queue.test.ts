@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { applyBlockers, applyTag, bulkTargets, queueSummary } from "../src/renderer/bulk.js";
+import { applyBlockers, applyTag, bulkTargets, queueSummary, stillWantsDocs, wantsDocs } from "../src/renderer/bulk.js";
 
 // The application queue (core/queue.ts) on a copy of the legacy fixture, and the bulk action rules.
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "jt-queue-"));
@@ -64,10 +64,10 @@ test("filled-in jobs wait for the person while others start, up to the limit", a
   const [a, b, c] = [addJob(), addJob(), addJob()];
   q.enqueueApplications(ann.id, [a, b, c]);
   await q.nextApplication(ann.id);
-  q.finishApplication(a, "ready");
+  q.finishApplication(a, "ready", { proposed_salary: null });
   expect(db.getJob({ id: a }).status).toBe("new");
   expect(await q.nextApplication(ann.id)).toMatchObject({ resumed: false, job: { id: b }, ready: [{ job_id: a }], max_open: 2 });
-  q.finishApplication(b, "ready");
+  q.finishApplication(b, "ready", { proposed_salary: null });
   const full: any = await q.nextApplication(ann.id);
   expect(full).toMatchObject({ done: false, wait: true, ready: [{ job_id: a }, { job_id: b }] });
   expect(full.job).toBeUndefined();
@@ -78,7 +78,7 @@ test("filled-in jobs wait for the person while others start, up to the limit", a
   q.enqueueApplications(ann.id, [b]);
   expect(statuses()).toEqual({ [b]: "ready", [c]: "queued" });
   expect(await q.nextApplication(ann.id)).toMatchObject({ job: { id: c } });
-  q.finishApplication(c, "ready");
+  q.finishApplication(c, "ready", { proposed_salary: null });
   // Nothing is queued, but the run isn't done until the person has submitted.
   db.updatePerson(ann.id, { apply_max_open: 3 });
   expect(await q.nextApplication(ann.id)).toMatchObject({ done: false, wait: true });
@@ -89,6 +89,28 @@ test("filled-in jobs wait for the person while others start, up to the limit", a
   expect(await q.nextApplication(ann.id)).toMatchObject({ done: true, counts: { ready: 0, applied: 2 } });
   expect(db.updatePerson(ann.id, { apply_max_open: 0 }).apply_max_open).toBe(1);
   db.updatePerson(ann.id, { apply_max_open: 3 });
+});
+
+test("a salary outside the posted range needs the person's agreement, and is recorded on submitting", async () => {
+  q.clearQueue(ann.id);
+  const [a, b, c] = [addJob({ salary: "$112,700 - $193,200" }), addJob(), addJob()];
+  q.enqueueApplications(ann.id, [a, b, c]);
+  expect(await q.nextApplication(ann.id)).toMatchObject({ job: { posted_salary: "$112,700 - $193,200", salary_max: 193200 } });
+  expect(() => q.finishApplication(a, "ready")).toThrow(/proposed_salary/);
+  expect(() => q.finishApplication(a, "ready", { proposed_salary: 195000 })).toThrow(/\$1,800 above the posted range/);
+  expect(statuses()[a]).toBe("in_progress");
+  q.finishApplication(a, "ready", { proposed_salary: 195000, salary_outside_range_confirmed: true });
+  // "I submitted it" gives no salary: the one on the form is recorded.
+  q.finishApplication(a, "applied");
+  expect(db.getJob({ id: a }).proposed_salary).toBe(195000);
+
+  // The posting's own range counts, and fills in a job that had none.
+  expect(() => q.finishApplication(b, "ready", { proposed_salary: 80000, posted_salary: "$90,000 - $120,000" })).toThrow(/below/);
+  q.finishApplication(b, "ready", { proposed_salary: 110000, posted_salary: "$90,000 - $120,000" });
+  expect(db.getJob({ id: b })).toMatchObject({ salary_max: 120000, proposed_salary: null });
+  db.updateJob({ id: b }, { status: "Applied" }); // marked by hand
+  q.listQueue(ann.id);
+  expect(db.getJob({ id: b }).proposed_salary).toBe(110000);
 });
 
 test("a closed posting sets the job to No Longer Available", async () => {
@@ -130,6 +152,28 @@ test("starting again clears finished jobs, keeps waiting ones and refuses what c
   db.deleteJob({ id: c });
   expect(statuses()).toEqual({ [b]: "queued" });
   expect(q.queueCommand(ann.id)).toContain('person "Ann Example"');
+});
+
+test("jobs picked now go ahead of ones left waiting, and take one that needed the person with them", () => {
+  const [a, b, c, d] = [addJob(), addJob(), addJob(), addJob()];
+  q.clearQueue(ann.id);
+  q.enqueueApplications(ann.id, [a, b]);
+  q.finishApplication(a, "needs_you", { note: "Sign in" });
+  const order = (ids: number[]) => q.enqueueApplications(ann.id, ids).queue.map((r: any) => r.job_id);
+  expect(order([c, d])).toEqual([c, d, a, b]);
+  expect(order([b, a])).toEqual([b, a, c, d]);
+  expect(q.listQueue(ann.id).every((r: any) => r.status === "queued")).toBe(true);
+  q.clearQueue(ann.id);
+});
+
+test("documents are written for a job that becomes Interested without them", () => {
+  const job = (status: string, doc_kinds = "") => ({ status, doc_kinds });
+  expect(wantsDocs(job("new"), job("Interested"))).toBe(true);
+  expect(wantsDocs(null, job("Interested", "resume"))).toBe(true);
+  expect(wantsDocs(job("Interested"), job("Interested"))).toBe(false);
+  expect(wantsDocs(job("new"), job("Interested", "resume,cover_letter"))).toBe(false);
+  expect(wantsDocs(job("new"), job("Not Interested"))).toBe(false);
+  expect([job("Interested"), job("Not Interested"), job("Interested", "resume,cover_letter")].map(stillWantsDocs)).toEqual([true, false, false]);
 });
 
 test("only jobs Claude has started and not finished are tagged", () => {

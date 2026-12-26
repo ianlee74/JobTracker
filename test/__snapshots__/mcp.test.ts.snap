@@ -72,8 +72,10 @@ exports[`lists the same tools with the same arguments 1`] = `
     "application_notes",
     "job_id",
     "note",
+    "posted_salary",
     "proposed_salary",
     "result",
+    "salary_outside_range_confirmed",
   ],
   "generate_documents": [
     "id",

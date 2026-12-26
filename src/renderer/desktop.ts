@@ -24,6 +24,11 @@ export function apiUrl(path: string): string {
   return API_BASE + path;
 }
 
+/** What went wrong in a desktop call, without Electron's wrapping. */
+export function callError(err: any): string {
+  return String(err?.message ?? err).replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
+}
+
 /** Runs fn whenever the database changes (an edit here, or another process such as MCP). */
 export function onDbChanged(fn: () => void): () => void {
   return desktop?.on('db.changed', fn) ?? (() => {});

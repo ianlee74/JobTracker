@@ -250,14 +250,16 @@ In Claude Code or Claude Desktop, the same skill uses `get_application_profile`,
 
 ### Applying to several jobs
 
-Tick jobs in the jobs list, in either view. A bar above the list then offers, for the ticked jobs
+Tick the jobs you want to apply for in the jobs list, in either view. A bar above the list then offers, for the ticked jobs
 each one fits:
 
-1. **Mark Interested**, for new jobs.
-2. **Generate docs**, which writes the missing resumes and cover letters one job at a time. It
-   shows its progress, can be stopped, and carries on past a job that fails.
+1. **Mark Interested**, for new jobs. Marking a job Interested, here or anywhere else in the app, also
+   starts writing its tailored resume and cover letter, if an AI provider is set up. Jobs are done
+   one at a time, with progress above the list. It can be stopped, and carries on past a job that fails.
+2. **Generate docs**, for jobs whose documents are still missing, such as ones marked Interested
+   earlier or by an AI app through MCP.
 3. **Start applying**, for jobs with both documents and a web address. It puts them in the
-   **application queue** and opens Claude Code in its own window to work through them.
+   **application queue** and opens the **assistant**, a panel on the right, to work through them.
 
 Claude runs on your Claude subscription, never an API key, as JobTracker's searches do. It needs
 Claude Code signed in to your Claude account and the Claude in Chrome extension; JobTracker's own
@@ -270,9 +272,37 @@ open at once**. It never limits applications you fill in yourself. When you subm
 carries on with the rest. A job whose posting has closed is set to No Longer Available.
 
 The queue shows above the jobs list and updates as Claude works. Each job Claude has started is also
-tagged in the list and its details: **Applying…**, **Ready to submit** or **Applying: needs you**. It is saved, so if Claude's
-window is closed, **Start Claude** carries on. **Copy prompt** is for a Claude Code session you
-started yourself.
+tagged in the list and its details: **Applying…**, **Ready to submit** or **Applying: needs you**. It is saved, so
+**Resume … unfinished** carries on with it after JobTracker was closed. Jobs you tick and start
+applying to always go ahead of ones left from before. **Copy prompt** is for a Claude Code
+session you started yourself.
+
+The **assistant** (the speech bubble in the title bar) is where Claude asks its questions and tells
+you about decisions it made for you, such as an answer it inferred. It doesn't report each step; the
+panel's heading says whether it is working or waiting for you.
+
+- Answer its questions by picking a choice or writing your own, or send it a message at any time.
+  Whatever a form needs from you is asked here, and Claude fills in your answer; you only go to the
+  form to sign in, pass a CAPTCHA and review. Each question has its own **Answer** button, and
+  Claude goes on with other applications while questions wait. **Skip** leaves the field blank.
+  Drag the panel's left edge to change its width.
+  **Stop** interrupts what it is doing; **End** closes the conversation. Hiding the panel does neither.
+- Jobs that wait for you are listed. Review a filled-in form in Chrome, then either press **Approve and
+  submit**, and Claude submits that one application, checks that the site received it and marks it
+  Applied, or submit it yourself and press **I submitted it**. **Carry on with it**, for a job that needs you, has Claude take it up again. After you submit, Claude also looks
+  for the site's confirmation itself: when you come back to JobTracker, and a few times over the
+  next 40 minutes.
+- A question about salary shows the job's posted range. An amount outside it, from you or from your
+  standard answers, is flagged and used only if you confirm it. The salary entered on the form is
+  recorded as the job's proposed salary once you've submitted.
+- It asks before using a website that isn't a queued job's, attaching a file from outside your
+  documents folder (other than your resume), saving to your standard answers, or pressing a button
+  it recognizes as Submit on an application you haven't approved. It never types passwords. It can't recognize every site's final
+  button, so its instructions also tell it never to submit without your approval.
+- It may update the details of the jobs in your queue without asking.
+- The first time Claude wants to run code it wrote on an application page, JobTracker asks whether it
+  may, and remembers the answer for good. Settings → Applying → **Code on application pages** changes it.
+- The conversation isn't saved. Quitting JobTracker ends it; the queue and the tabs in Chrome stay.
 
 ## Interviews & contacts
 

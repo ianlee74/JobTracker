@@ -48,6 +48,7 @@ function Documents({ job, actions }: any) {
     <h3>Application documents</h3>
     <DocLinks job={job} onUpload={actions.onUploadDocument} onDelete={actions.onDeleteDocuments} />
     <p>{kinds.length ? 'Select a document to download, replace or delete it.' : 'No resume or cover letter attached.'}</p>
+    {!busy && actions.docsWaiting?.has(job.id) && <p>These are next in line to be written. To add instructions, write them below and press the button before they start.</p>}
     {missing.length > 0 && <form className="generate-inline" id={formId} onSubmit={handleSubmit}>
       <h4>Generate {generateWhat(missing)}</h4>
       <label>
@@ -252,8 +253,8 @@ function Detail({ job, actions }: any) {
   const prompt = actions.promptIds.has(job.id);
   useEffect(() => { if (prompt) setTab('Overview'); }, [prompt, job.status]);
   const applyRow = actions.applyRows.get(job.id);
-  // New → Interested opens the Documents tab once the change saves, so the
-  // candidate can start generating straight away.
+  // New → Interested opens the Documents tab once the change saves: its
+  // documents are being written (App's autoDocs).
   const onStatusUpdate = (id, fields) => {
     const toDocuments = job.status === 'new' && fields.status === 'Interested';
     const saved = onUpdate(id, fields);
@@ -287,7 +288,8 @@ function Detail({ job, actions }: any) {
       </div>
     </div>
     {flaggedCompanies.has(job.company) && <p className="ni-notice">Company marked Not Interested</p>}
-    <h2>{posting ? <a href={posting} target="_blank" rel="noopener noreferrer">{job.title}</a> : job.title} <span className="job-number">#{job.id}</span></h2>
+    <h2>{posting ? <a href={posting} target="_blank" rel="noopener noreferrer">{job.title}</a> : job.title}</h2>
+    <p className="detail-number" title="Job number, for referring to this job when talking to Claude">#{job.id}</p>
     {applyTag(applyRow) && <p className="apply-line"><ApplyTag row={applyRow} /> {applyTag(applyRow)?.title}</p>}
     <dl className="facts">
       <div><Icon name="Jobs" /><dt>Salary</dt><dd title={job.salary}>{salary}{job.salary_confidence === 'flag' && <small> (estimated)</small>}</dd></div>
@@ -368,7 +370,7 @@ export default function JobBrowser(props) {
             title={'#' + job.id + ' · ' + job.title + ' · ' + job.company} onClick={() => onSelect(job.id)}>
             <CompanyMark name={job.company} logo={props.logos.get(job.company)} />
             <span className="job-copy"><strong>{job.title}</strong>
-              <span><span className="job-number">#{job.id}</span> · {props.favoriteCompanies.has(job.company) && '★ '}{job.company}{salary && ' · ' + salary}</span>
+              <span>#{job.id} · {props.favoriteCompanies.has(job.company) && '★ '}{job.company}{salary && ' · ' + salary}</span>
             </span>
             <span className="job-side">
               <span className="job-stage"><i style={{ background: STATUS_COLORS[job.status] }} />{job.status === 'new' ? 'New' : job.status}</span>

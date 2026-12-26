@@ -213,15 +213,31 @@ Two ways: one job from its Apply tab, or several through the application queue.
 
 **The queue** ([queue.ts](src/core/queue.ts), table `application_queue`) is filled by the jobs list's
 Start applying and worked through by a Claude Code session that has both Chrome and JobTracker's MCP
-server, with `next_application` and `finish_application`. The app starts that session
-in a terminal window ([apply-session.ts](src/main/apply-session.ts)), on the person's Claude
-subscription with API keys removed, and with its own MCP server passed in. The state is in the
+server, with `next_application` and `finish_application`. That session is the
+built-in assistant, or one the person starts with Copy prompt. The state is in the
 database, not in the prompt, so a new session can resume. A job left `in_progress`
 comes back with `resumed: true` because it may already have been submitted. A filled-in job
 is `ready` until the person submits it; `next_application` answers `wait: true` once
 `people.apply_max_open` (default 3) are ready. Claude still fills one form at a time, so there is one
 `in_progress` job. A job whose status is changed elsewhere leaves the queue. The person clicks Submit. Neither tool is available to
 automated search runs.
+
+**The assistant** ([assistant.ts](src/main/assistant.ts)) is a windowless `claude -p` process per person
+that speaks stream-json both ways, on their Claude subscription with API keys and tokens removed,
+with `--chrome` and the app's own MCP server. None of the person's Claude settings are loaded, and it
+has no shell or file-writing tools. [assistant-session.ts](src/main/assistant-session.ts) keeps the
+conversation in the main process, so a page reload loses nothing, and
+[Assistant.tsx](src/renderer/Assistant.tsx) draws it. It leaves out Claude's actions and what it says between
+them; decisions reach the person through the note of `finish_application`. Questions don't hold Claude up: each is answered at once with
+"the answer will come as a message", and stays on screen until then. A job recorded as `needs_you` with no
+question makes the session tell Claude to ask one. Claude Code sends each browser action to the app as a
+`can_use_tool` request; [assistant-policy.ts](src/main/assistant-policy.ts) allows what filling in the
+queued jobs needs and turns the rest into questions for the person. That includes `finish_application` "ready" with a salary
+outside the posted range ([salary.ts](src/shared/salary.ts)), which `finishApplication` also refuses for any
+other session unless the person confirmed it. Recognizing Submit there
+is a safeguard by name, not a guarantee. "Approve and submit" allows it for one job, and only in the tab whose
+form was filled in for that job. The process lives until it is closed or the app quits: a new
+one can't see the browser tabs an earlier one opened.
 
 The session must see the real database. The Claude desktop app is a packaged Windows app, so a new
 AppData folder created by anything it starts is private to it. [private-copy.ts](src/core/private-copy.ts)

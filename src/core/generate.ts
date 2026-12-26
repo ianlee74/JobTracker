@@ -499,8 +499,11 @@ export async function deleteJobDocumentFiles(job, kind) {
 // can't be extracted (missing file, or a format like a hand-uploaded PDF).
 async function existingResumeText(person, job) {
   const doc = getJobDocument(job.id, 'resume');
-  if (!doc) return null;
-  const file = path.resolve(documentsDir(person), doc.path);
+  return doc ? fileText(path.resolve(documentsDir(person), doc.path)) : null;
+}
+
+/** A document file's plain text, or null when it can't be extracted. */
+export async function fileText(file: string): Promise<string | null> {
   const ext = path.extname(file).toLowerCase();
   try {
     if (ext === '.docx') return (await mammoth.extractRawText({ buffer: await readFile(file) })).value;

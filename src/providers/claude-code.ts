@@ -14,7 +14,7 @@ const USAGE_LIMIT_TEXT = /usage limit|limit reached|out of extra usage|rate limi
 const SIGNED_OUT_TEXT = /not logged in|please run \/login|invalid api key|authentication_error|oauth token/i;
 const TIMEOUT_MS = 30 * 60_000;
 
-function classify(text: string, apiStatus?: number | null): ProviderError | null {
+export function classify(text: string, apiStatus?: number | null): ProviderError | null {
   if (apiStatus === 429 || USAGE_LIMIT_TEXT.test(text)) return new ProviderError("usage_limit", `Your Claude subscription hit its usage limit${resetPhrase(text)}.`);
   if (apiStatus === 401 || SIGNED_OUT_TEXT.test(text)) return new ProviderError("signed_out", "Claude Code isn't signed in. Run `claude` in a terminal and sign in.");
   if (apiStatus === 529 || /overloaded/i.test(text)) return new ProviderError("overloaded", `Claude is overloaded: ${text.slice(0, 200)}`);

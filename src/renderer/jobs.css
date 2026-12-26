@@ -439,15 +439,17 @@ table .company-mark, .company-header .company-mark {
 .bulk-panel-head { display: flex; justify-content: space-between; gap: 12px; }
 .bulk-panel > .clear-btn { align-self: flex-start; }
 .bulk-panel p { margin: 0; }
+.bulk-hint { margin: 12px 0; color: var(--text-muted); font-size: 14px; }
+.bulk-hint b { color: var(--text); font-weight: 600; }
 .bulk-panel ul { list-style: none; margin: 6px 0 0; padding: 0; max-height: 180px; overflow: auto; }
 .bulk-panel li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; padding: 4px 0; }
 .bulk-panel li .link-btn { text-align: left; }
 .bulk-panel li .settings-hint { flex-basis: 100%; margin: 0; }
 .queue-status { color: var(--text-muted); }
 .queue-needs_you, .queue-ready { color: var(--text); font-weight: 600; }
-/* Job numbers, for referring to a job when talking to Claude. Selectable in the details. */
-.job-number { font-variant-numeric: tabular-nums; }
-h2 .job-number { color: var(--text-muted); font-size: .6em; white-space: nowrap; user-select: text; }
+/* The job's number under its title, for referring to it when talking to Claude. */
+.job-detail h2:has(+ .detail-number) { margin-bottom: 4px; }
+.detail-number { margin: 0 0 20px; color: var(--text-muted); font-size: 14px; font-variant-numeric: tabular-nums; user-select: text; }
 /* A job Claude is applying to. Filled in while Claude works, outlined when it's the person's turn. */
 .apply-tag {
   display: inline-block; padding: 0 8px; border: 1px solid var(--primary); border-radius: 999px;
@@ -458,3 +460,51 @@ h2 .job-number { color: var(--text-muted); font-size: .6em; white-space: nowrap;
 .cell-date .apply-tag { margin-top: 4px; white-space: normal; border-radius: 10px; }
 /* Long file paths wrap instead of running off the card. */
 .settings-field .settings-hint { overflow-wrap: anywhere; }
+/* The assistant's panel: beside the page when there is room, over it when there isn't. */
+.assistant {
+  position: fixed; z-index: 30; top: var(--titlebar-h, 0px); right: 0; bottom: 0; width: var(--assistant-w);
+  display: flex; flex-direction: column; background: var(--bg); border-left: 1px solid var(--border); font-size: 14px;
+}
+/* The width the person chose, as long as the page keeps enough room (assistantMax in bulk.ts). */
+.shell.with-assistant { --assistant-w: min(var(--assistant-set, 400px), max(400px, 100vw - 780px), 100vw); }
+@media (min-width: 1250px) { .shell.with-assistant { padding-right: var(--assistant-w); } }
+.squeezed .detail-tabs { gap: 0; justify-content: space-between; }
+.squeezed .detail-tabs button { padding: 12px 3px; font-size: 16px; }
+.assistant-resize { position: absolute; z-index: 1; top: 0; bottom: 0; left: -4px; width: 8px; cursor: col-resize; touch-action: none; }
+.assistant-resize:hover, .assistant-resize:focus-visible, .assistant-resize.dragging { background: var(--highlight); opacity: .5; }
+.with-assistant .detail-tabs button { white-space: nowrap; }
+.assistant > header { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.assistant-status { flex: 1; color: var(--text-muted); }
+.assistant-log { flex: 1; min-height: 90px; overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; user-select: text; }
+.assistant-log > * { margin: 0; flex: none; overflow-wrap: anywhere; }
+.assistant-msg > :first-child { margin-top: 0; }
+.assistant-msg > :last-child { margin-bottom: 0; }
+.assistant-user { align-self: flex-end; max-width: 88%; padding: 7px 11px; border-radius: 12px; background: var(--primary); color: #fff; white-space: pre-wrap; }
+.assistant-note { color: var(--text-muted); font-size: 13px; }
+.assistant-error { padding: 8px 10px; border: 1px solid var(--status-no-longer-available); border-radius: 8px; }
+.assistant-waiting { flex: none; max-height: 32%; overflow: auto; list-style: none; margin: 0; padding: 4px 12px; border-top: 1px solid var(--border); }
+.assistant-waiting li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; padding: 7px 0; }
+.assistant-waiting li + li { border-top: 1px solid var(--border); }
+.assistant-waiting details { flex-basis: 100%; color: var(--text-muted); font-size: 13px; }
+.assistant-waiting details:not([open]) summary { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.assistant-row-actions { flex-basis: 100%; display: flex; gap: 8px; }
+.assistant-row-actions button { font-size: 13px; padding: 4px 9px; }
+.assistant-asks { flex: none; max-height: 60%; overflow: auto; border-top: 1px solid var(--border); }
+.assistant-asks .assistant-waiting { max-height: none; }
+.assistant-ask { display: flex; flex-direction: column; gap: 10px; padding: 12px; background: var(--card); }
+.assistant-ask + .assistant-ask { border-top: 1px solid var(--border); }
+.assistant-range, .assistant-warn p { margin: 0; }
+.assistant-warn:not(.assistant-ask) { display: grid; gap: 4px; padding: 8px 10px; border: 2px solid var(--danger-text); border-radius: 8px; }
+.assistant-ask.assistant-warn { box-shadow: inset 4px 0 0 var(--danger-text); }
+.assistant-warn > strong, .assistant-salary.outside { color: var(--danger-text); }
+.assistant-salary { flex-basis: 100%; font-size: 13px; }
+.assistant-ask pre { margin: 0; max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; }
+.assistant-ask fieldset { display: flex; flex-direction: column; gap: 7px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.assistant-ask legend { font-weight: 600; margin-bottom: 7px; padding: 0; }
+.assistant-ask label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+.assistant-ask small { display: block; color: var(--text-muted); }
+.assistant > form { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); }
+.assistant textarea { width: 100%; resize: vertical; font: inherit; }
+.assistant-send { display: flex; justify-content: flex-end; gap: 8px; }
+.tb-assistant { position: relative; }
+.tb-dot { position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--recent); }
