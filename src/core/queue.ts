@@ -1,5 +1,6 @@
-import { db, getJob, getPerson, updateJob } from './db.js';
+import { db, getJob, getPerson, recordAvailability, updateJob } from './db.js';
 import { applyRefusal, applyUrl, applicationProfile } from './application.js';
+import { JobClosedError, ensureAvailable } from './availability.js';
 import { loadSkill } from './generate.js';
 import { parseSalary, salaryProblems } from '../shared/salary.js';
 
@@ -114,8 +115,20 @@ export function clearQueue(personId: number) {
  * in progress (the session stopped) comes back first with resumed: true, since it may have been
  * submitted already. wait: true means nothing more can be started until the person submits one of
  * the `ready` jobs. jobId picks one job, such as one that needed the person; it ignores the cap.
+ *
+ * A job whose posting turns out to have closed (availability.ts) is not handed out: it leaves the
+ * queue as skipped, is listed in closed, and the one after it is taken.
  */
 export async function nextApplication(personId: number, jobId?: number) {
+  const closed: { job_id: number; title: string; company: string; reason: string }[] = [];
+  for (;;) {
+    const next: any = await takeNext(personId, jobId);
+    if (!next.closed) return closed.length ? { ...next, closed } : next;
+    closed.push(next.closed);
+  }
+}
+
+async function takeNext(personId: number, jobId?: number) {
   const queue = listQueue(personId);
   const row = jobId != null
     ? queue.find(r => r.job_id === jobId)
@@ -129,6 +142,14 @@ export async function nextApplication(personId: number, jobId?: number) {
   const skill = await loadSkill('job-application-filler');
   if (!row || full) return { done: false, wait: true, ready, max_open, instructions: skill.instructions, counts: counts(personId) };
   const job = getJob({ id: row.job_id });
+  try {
+    await ensureAvailable(job);
+  } catch (err) {
+    if (!(err instanceof JobClosedError)) throw err;
+    setStatus(job.id, 'skipped', err.reason);
+    if (jobId != null) throw err;
+    return { closed: { job_id: job.id, title: job.title, company: job.company, reason: err.reason } };
+  }
   const profile = await applicationProfile(job);
   setStatus(row.job_id, 'in_progress');
   return {
@@ -181,7 +202,7 @@ export function finishApplication(jobId: number, result: 'ready' | 'applied' | '
     const fields = Object.entries({ status, proposed_salary: proposed_salary ?? row.proposed_salary, application_notes }).filter(([, v]) => v != null);
     if (fields.length) updateJob({ id: jobId }, Object.fromEntries(fields));
   }
-  if (result === 'closed') updateJob({ id: jobId }, { status: 'No Longer Available' });
+  if (result === 'closed') recordAvailability(jobId, { status: 'closed', note: note.trim() });
   setStatus(jobId, result === 'closed' ? 'skipped' : result, note.trim());
   return { job_id: jobId, result, counts: counts(row.person_id) };
 }

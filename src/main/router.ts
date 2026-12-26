@@ -18,6 +18,7 @@ import { generateInterviewQuestions } from "../core/interview.js";
 import { clearQueue, enqueueApplications, listQueue, queueCommand } from "../core/queue.js";
 import { aiReady } from "../core/ai.js";
 import { answersPath, applicationPrompt, applyRefusal, applyUrl, jobDocumentPaths } from "../core/application.js";
+import { checkAvailability } from "../core/availability.js";
 import { files } from "../core/paths.js";
 import { extraRoutes } from "./routes-extra.js";
 
@@ -513,6 +514,17 @@ async function route(req: Request): Promise<Response> {
       return json(200, await generateJobDocuments({ id, instructions }));
     } catch (err) {
       return json(err.message === "Job not found" ? 404 : 500, { error: err.message });
+    }
+  }
+
+  // The Apply tab, before it hands over the prompt. Looks at the posting only when a check is due.
+  if (method === "POST" && parts[0] === "api" && parts[1] === "jobs" && parts.length === 4 && parts[3] === "availability") {
+    const job = getJob({ id: Number(parts[2]) });
+    if (!job) return json(404, { error: "Job not found" });
+    try {
+      return json(200, await checkAvailability(job));
+    } catch (err) {
+      return json(500, { error: err.message });
     }
   }
 

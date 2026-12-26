@@ -71,6 +71,9 @@ export const deleteContact = (id) =>
 // ---- Interviews (the Interviews page for one job) ----
 // The page's data: { job, company, interviews: [{ ..., attendees, questions }], types }.
 export const fetchJobInterviews = (jobId) => request(`/api/jobs/${jobId}/interviews`);
+// Whether the job's posting is still open: { status: 'open' | 'closed' | 'unknown', note }. Slow (up
+// to a minute) when it was last checked over 12 hours ago. A closed job is set to No Longer Available.
+export const checkAvailability = (jobId) => request(`/api/jobs/${jobId}/availability`, { method: 'POST', body: '{}' });
 export const fetchApplicationPrompt = (jobId) => request(`/api/job/application-prompt?job=${jobId}`);
 // The application queue: { queue: [{ job_id, title, company, status, note }], command }.
 export const fetchApplicationQueue = (personId) => request(`/api/application-queue?person=${personId}`);

@@ -771,6 +771,19 @@ export function normalizeProposedSalary(value) {
   }
 }
 
+// Migration: when the job's posting was last known to be open, and what the last check found
+// (core/availability.ts). Rows that predate it were last seen open when they were added.
+{
+  const cols = db.prepare('PRAGMA table_info(jobs)').all().map(c => c.name);
+  if (!cols.includes('availability_checked_at')) {
+    db.exec("ALTER TABLE jobs ADD COLUMN availability_checked_at TEXT NOT NULL DEFAULT ''");
+    db.exec('UPDATE jobs SET availability_checked_at = created_at');
+  }
+  if (!cols.includes('availability_note')) {
+    db.exec("ALTER TABLE jobs ADD COLUMN availability_note TEXT NOT NULL DEFAULT ''");
+  }
+}
+
 function touch(fields) {
   return { ...fields, updated_at: new Date().toISOString() };
 }
@@ -1036,8 +1049,8 @@ export function addJobs(jobs, defaultPersonId, { skipPreviouslyRejected = false 
     return rejectedKeys.get(personId);
   };
   const insert = db.prepare(`
-    INSERT INTO jobs (person_id, date_found, title, company, url, category, salary, salary_min, salary_max, salary_confidence, fit, status, note, level, rejection_reason, missing_skills, proposed_salary, application_notes, referred_by, via_recruiter, status_changed_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    INSERT INTO jobs (person_id, date_found, title, company, url, category, salary, salary_min, salary_max, salary_confidence, fit, status, note, level, rejection_reason, missing_skills, proposed_salary, application_notes, referred_by, via_recruiter, availability_checked_at, status_changed_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
     ON CONFLICT(person_id, url) DO NOTHING
   `);
   const results: any = { added: 0, skipped: 0, skippedRejected: [], jobs: [] };
@@ -1078,7 +1091,9 @@ export function addJobs(jobs, defaultPersonId, { skipPreviouslyRejected = false 
       normalizeProposedSalary(job.proposed_salary),
       job.application_notes || '',
       referredBy,
-      job.via_recruiter ? 1 : 0
+      job.via_recruiter ? 1 : 0,
+      // Whoever adds a job has just seen its posting, unless they say it was found earlier.
+      !job.date_found || job.date_found >= new Date().toLocaleDateString('en-CA') ? new Date().toISOString() : ''
     );
     if (info.changes > 0) {
       results.added++;
@@ -1130,7 +1145,10 @@ export function updateJob({ id, url, personId }: any, fields) {
   }
   if (fields.status && fields.status !== job.status) {
     fields = { ...fields, status_changed_at: new Date().toISOString() };
+    // Reopening a closed job says that it is open after all, so it isn't checked again right away.
+    if (job.status === 'No Longer Available') fields = { ...fields, availability_checked_at: fields.status_changed_at, availability_note: '' };
   }
+  if (fields.url && fields.url !== job.url) fields = { ...fields, availability_checked_at: '', availability_note: '' };
   // Missing skills only make sense for a "Not Qualified" rejection; clear them
   // whenever the job's (resulting) status/reason is anything else.
   const reason = 'rejection_reason' in fields ? fields.rejection_reason : job.rejection_reason;
@@ -1153,7 +1171,7 @@ export function updateJob({ id, url, personId }: any, fields) {
   if ('via_recruiter' in fields) {
     fields = { ...fields, via_recruiter: fields.via_recruiter ? 1 : 0 };
   }
-  const updates = Object.entries(touch(fields)).filter(([k]) => EDITABLE_FIELDS.includes(k) || k === 'updated_at' || k === 'status_changed_at');
+  const updates = Object.entries(touch(fields)).filter(([k]) => EDITABLE_FIELDS.includes(k) || ['updated_at', 'status_changed_at', 'availability_checked_at', 'availability_note'].includes(k));
   if (!updates.length) return job;
   const sql = `UPDATE jobs SET ${updates.map(([k]) => `${k} = ?`).join(', ')} WHERE id = ?`;
   db.prepare(sql).run(...updates.map(([, v]) => v), job.id);
@@ -1165,6 +1183,16 @@ export function updateJob({ id, url, personId }: any, fields) {
     addCompanyReferrals(updated.company, [updated.referred_by]);
   }
   return updated;
+}
+
+/**
+ * Records what a look at the job's posting found. An unclear one keeps the time of the last clear
+ * one, so the next start checks again.
+ */
+export function recordAvailability(jobId: number, { status, note = '' }: { status: 'open' | 'closed' | 'unknown'; note?: string }) {
+  if (status === 'closed') updateJob({ id: jobId }, { status: 'No Longer Available' });
+  if (status !== 'unknown') db.prepare('UPDATE jobs SET availability_checked_at = ? WHERE id = ?').run(new Date().toISOString(), jobId);
+  db.prepare('UPDATE jobs SET availability_note = ? WHERE id = ?').run(status === 'open' ? '' : note, jobId);
 }
 
 // Every distinct skill ever recorded as missing (optionally for one person),

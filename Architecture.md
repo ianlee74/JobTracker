@@ -137,7 +137,8 @@ A run ([runner.ts](src/search/runner.ts)) works like this:
 3. **Guard rails in the MCP search-run mode:**
    - Only the search tools are listed.
    - `add_jobs` is limited to the run's person and stops at the job limit (`limit_reached`).
-   - `update_job` may only mark an older New or Interested job "No Longer Available".
+   - `update_job` may only mark an older New or Interested job "No Longer Available";
+     `confirm_jobs_open` records the ones found still open.
 4. **End:**
    - The final message becomes the run's report (Markdown).
    - The transcript goes to `data/search-runs/<id>.jsonl`.
@@ -223,6 +224,13 @@ is `ready` until the person submits it; `next_application` answers `wait: true` 
 does one flagged `via_recruiter`; `applyRefusal` ([application.ts](src/core/application.ts)) keeps such a job out of
 every way to apply. The person clicks Submit. Neither tool is available to
 automated search runs.
+
+**Still open?** [availability.ts](src/core/availability.ts) guards every start: `generateJobDocuments`,
+`next_application`, `get_application_profile` and the Apply tab's copy button. It looks at the posting
+(the `check-availability` skill with web access, else the page's HTTP status and text) when
+`jobs.availability_checked_at` is over 12 hours old, and only for New and Interested jobs whose form isn't being
+filled in yet. Only a clear "closed" stops the work; an unclear answer leaves its reason in
+`availability_note` and the timestamp as it was, so the next start checks again.
 
 Start applying also takes jobs without documents. The page (`applyWaiting` in [App.tsx](src/renderer/App.tsx))
 remembers them while it writes their documents, one job at a time, and queues each when it has both, so the queue only

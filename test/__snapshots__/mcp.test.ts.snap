@@ -60,6 +60,9 @@ exports[`lists the same tools with the same arguments 1`] = `
     "person",
     "resume_path",
   ],
+  "confirm_jobs_open": [
+    "job_ids",
+  ],
   "delete_interview": [
     "id",
   ],

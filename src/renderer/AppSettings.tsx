@@ -336,6 +336,7 @@ const SKILL_LABELS = {
   'tailored-cover-letter': 'Tailored cover letter',
   'research-company': 'Company research',
   'research-job': 'Job posting parsing',
+  'check-availability': 'Checking that a job is still open',
   'interview-questions': 'Interview questions',
   'jobtracker-job-search': 'Job search',
   'job-application-filler': 'Filling in applications',

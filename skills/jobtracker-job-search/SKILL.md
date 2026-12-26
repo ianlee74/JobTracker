@@ -94,6 +94,8 @@ Do this for every new company, including household names — the size bucket and
 
 Check each job in the tracker that has a status of `new` or `interested` for the person. If a job is no longer listed at the company site or job board, update its `status` to `no_longer_available` using `update_job`. Include a brief note stating "AI determined job is no longer available." Do not include `new` jobs that were added in this session.
 
+For the jobs whose postings you opened and found still taking applications, call `confirm_jobs_open` once with all their ids. JobTracker then doesn't check them again before it writes documents or starts an application in the next 12 hours. Leave out any you didn't open or couldn't read.
+
 ## Step 5 — Report
 
 Reply with a short summary: how many jobs were added today for the person, a one-line highlight of the strongest 1–3 matches, honest gaps and caveats, which new companies got research profiles, strong-but-disqualified leads (e.g. a great company whose posting was part-time or under the salary floor), the configuration's report extras. `get_summary` for the person is a fine source for the counts.
