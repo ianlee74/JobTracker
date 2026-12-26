@@ -75,7 +75,7 @@ flowchart TB
 | Area | Files | Role |
 |---|---|---|
 | Domain | [src/core/db.ts](src/core/db.ts) | Schema, idempotent migrations and every domain rule: validation, salary parsing, level classification, per-person URL dedup, person search fields. |
-| MCP | [src/core/mcp-tools.ts](src/core/mcp-tools.ts) | The tool set: 27 tools, the 24 legacy ones plus `get_search_config`, `get_application_profile` and `save_application_answers`. It also has a restricted search-run mode. |
+| MCP | [src/core/mcp-tools.ts](src/core/mcp-tools.ts) | The tool set: 31 tools, the 24 legacy ones plus `get_search_config` and the application tools (profile, queue, standard answers). It also has a restricted search-run mode. |
 | AI work | [generate.ts](src/core/generate.ts), [research.ts](src/core/research.ts), [interview.ts](src/core/interview.ts), [email.ts](src/core/email.ts) | Documents, company and posting research, interview questions, digest composition. Each calls `generate()` from the provider layer. |
 | Providers | [src/providers](src/providers/index.ts) | Four providers with one interface: `status`, `models`, `generate` and an agent `run`. They sit in one priority list. |
 | Searches | [src/core/search.ts](src/core/search.ts), [src/search](src/search/runner.ts), [src/main/search-schedule.ts](src/main/search-schedule.ts) | Search configuration and prompt, the `search_runs` records and lock, the runner, the scheduler, and Windows tasks. |
@@ -270,7 +270,15 @@ default next to the resume, created from a template on first use). The app can't
 extension's side panel itself (there is no link or API for it), so the tab tells the person to
 open it and paste. Over MCP,
 `get_application_profile` and `save_application_answers` serve the same skill, and new
-answers are only ever appended to the file.
+answers are appended to the file. The answers don't repeat the resume, so the prompt and the profile also carry the standard
+resume's text (a tailored one leaves things out).
+
+**Reviewing the answers** ([answers-review.ts](src/core/answers-review.ts)): `get_application_answers` returns the file, the
+resume's text and the `standard-answers-review` skill, and `update_application_answers` changes rows named by their
+question, all or none, after copying the file to `data/backups`. Lines outside the tables can't be changed. In the assistant,
+the policy works out the changes from the file itself and shows each one before and after; one that can't be made is
+refused without asking the person. The assistant's `review` call starts a conversation whose first message holds off
+the queue (`reviewIntro`).
 
 ## Files and postings
 

@@ -500,6 +500,7 @@ table .company-mark, .company-header .company-mark {
 .assistant-warn > strong, .assistant-salary.outside { color: var(--danger-text); }
 .assistant-salary { flex-basis: 100%; font-size: 13px; }
 .assistant-ask pre { margin: 0; max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; }
+.assistant-ask > pre { max-height: 40vh; }
 .assistant-ask fieldset { display: flex; flex-direction: column; gap: 7px; margin: 0; padding: 0; border: 0; min-width: 0; }
 .assistant-ask legend { font-weight: 600; margin-bottom: 7px; padding: 0; }
 .assistant-ask label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
@@ -510,6 +511,7 @@ table .company-mark, .company-header .company-mark {
 .assistant-ask .assistant-draft { display: grid; gap: 5px; cursor: auto; }
 .assistant > form { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); }
 .assistant textarea { width: 100%; resize: vertical; font: inherit; }
-.assistant-send { display: flex; justify-content: flex-end; gap: 8px; }
+.assistant-send { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+.assistant-review { margin-right: auto; font-size: 13px; text-align: left; }
 .tb-assistant { position: relative; }
 .tb-dot { position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--recent); }

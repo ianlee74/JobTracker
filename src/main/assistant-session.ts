@@ -472,6 +472,8 @@ export class AssistantSession {
   }
 
   private salaryFor(question: any): PayRange | undefined {
+    // From a review of the standard answers (assistant.ts): there is no job to hold the amount against.
+    if (question?.header === "Answers" && !jobOf(question)) return undefined;
     if (!/salary|compensation|\bpay\b|base pay|\bwage/i.test(`${question?.header} ${question?.question}`)) return undefined;
     const known = this.ctx.salary?.(jobOf(question));
     // With none in JobTracker, the range Claude quotes from the form is what there is.

@@ -737,6 +737,9 @@ export default function App() {
   };
   const startAssistant = (text = '', jobIds: number[] = []) => { setAssistantOpen(true); return assistantCall('start', { text, jobIds }); };
 
+  const reviewAnswers = () => { setAssistantOpen(true); return assistantCall('review'); };
+  const canReviewAnswers = !['starting', 'working'].includes(assistant?.status);
+
   const handleStartApplying = async (targets) => {
     setError(null);
     try {
@@ -1154,6 +1157,8 @@ export default function App() {
           onSaved={() => { flashSaved(); refresh(); }}
           aiReady={aiReady}
           onOpenSearches={() => navigate('searches')}
+          onReviewAnswers={desktop && reviewAnswers}
+          canReviewAnswers={canReviewAnswers}
           onRunSetup={() => { if (confirmLeaveSettings()) setWizard({ firstRun: false, step: 0 }); }}
         />
       )}
@@ -1399,6 +1404,8 @@ export default function App() {
         queue={applyQueue.queue}
         onCall={assistantCall}
         onStart={startAssistant}
+        onReview={reviewAnswers}
+        canReview={canReviewAnswers}
         onHide={() => setAssistantOpen(false)}
         onSelect={id => { if (confirmLeaveSettings()) confirmLeaveApplied(() => { showView('jobs'); setSelectedId(id); setDetailOpen(true); }, id); }}
       />}

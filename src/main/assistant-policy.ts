@@ -25,6 +25,10 @@ export interface PolicyContext {
   /** Whether Claude may run code it writes on pages: asked once for the whole app. undefined: not yet. */
   pageCode?: () => boolean | undefined;
   setPageCode?: (allow: boolean) => void;
+  /** What changes to the person's standard answers would do, row by row; throws when they can't be made. */
+  answerChanges?: (changes: any) => string;
+  /** The person this conversation is for. */
+  person?: string;
   /** Whether the person approved submitting the application in this tab. */
   maySubmit?: (tabId: unknown) => boolean;
 }
@@ -120,6 +124,17 @@ export function decide(request: any, ctx: PolicyContext): Decision {
     if (name === "finish_application") return decideFinish(input, ctx);
     if (QUEUE_TOOLS.includes(tool) || /^(list|get)_/.test(name)) return { act: "allow" };
     if (name === "save_application_answers") return { act: "ask", title: "Save these to your standard answers?", detail: answersText(input), allowLabel: "Save" };
+    if (name === "update_application_answers" && ctx.answerChanges) {
+      try {
+        // Shown from the file itself, and always for this person's own file.
+        return {
+          act: "ask", title: "Make these changes to your standard answers?", detail: ctx.answerChanges(input.changes), input: { ...input, person: ctx.person }, allowLabel: "Make these changes",
+          refusal: "The person turned these changes down. Leave those answers as they are, don't propose the same again unless they ask, and carry on with the rest of the review.",
+        };
+      } catch (err) {
+        return { act: "deny", message: `Not possible, so the person wasn't asked: ${(err as Error).message}` };
+      }
+    }
     if (name === "update_job" && input.person === undefined && input.person_id === undefined && ctx.queued?.(Number(input.id))) return { act: "allow" };
     return { act: "ask", title: `Let Claude ${name.replace(/_/g, " ")} in JobTracker?`, detail: plain(input), allowLabel: "Allow" };
   }

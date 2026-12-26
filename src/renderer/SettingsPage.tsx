@@ -44,7 +44,7 @@ const PERSON_INTRO = 'These settings apply only to the selected person; every pe
 // App mounts this with key={personId}, so switching person remounts it with
 // a fresh form. Edits are kept until Save settings; dirty state is reported
 // through onDirtyChange so App can ask before navigating away.
-export default function SettingsPage({ personId, personName, section: requested, onSection, onBack, onDirtyChange, onSaved, aiReady, onOpenSearches, onRunSetup }: any) {
+export default function SettingsPage({ personId, personName, section: requested, onSection, onBack, onDirtyChange, onSaved, aiReady, onOpenSearches, onReviewAnswers, canReviewAnswers, onRunSetup }: any) {
   const [settings, setSettings] = useState<any>(null);
   const [baseline, setBaseline] = useState<any>(null);
   const [name, setName] = useState(personName || '');
@@ -313,6 +313,18 @@ export default function SettingsPage({ personId, personName, section: requested,
               ? <> <button type="button" className="link-btn" onClick={() => desktop?.call('openPath', { path: settings.answers_path_effective })}>Open it</button></>
               : " It doesn't exist yet, so it will be created from a blank template the first time you open a job's Apply tab.")}
           </span>
+          {onReviewAnswers && settings.answers_exists && answersPath === settings.answers_path && (
+            <>
+              <div className="settings-actions-inline">
+                <button type="button" className="clear-btn" disabled={!canReviewAnswers} onClick={onReviewAnswers}>Review with Claude</button>
+              </div>
+              <span className="settings-hint">
+                {canReviewAnswers
+                  ? 'Claude looks for questions to merge, answers to reword so they fit any employer, and ones your resume already covers. It works in the assistant panel and asks you before it changes anything.'
+                  : 'The assistant is working. You can start a review when it is done.'}
+              </span>
+            </>
+          )}
         </div>
       </div>
       <div className="settings-row">

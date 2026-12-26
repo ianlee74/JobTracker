@@ -339,6 +339,7 @@ const SKILL_LABELS = {
   'jobtracker-job-search': 'Job search',
   'job-application-filler': 'Filling in applications',
   'application-answer-interview': 'Interviewing you for an answer',
+  'standard-answers-review': 'Reviewing your standard answers',
 };
 
 export function SkillsSection() {
@@ -347,25 +348,35 @@ export function SkillsSection() {
   const load = () => fetchSkills().then(setData).catch(err => setError(err.message));
   useEffect(() => { load(); }, []);
   const act = async (fn) => { setError(null); try { const r = await fn(); if (r?.error) setError(r.error); } catch (err) { setError(err.message); } load(); };
+  const label = (sk) => SKILL_LABELS[sk.name] || sk.name;
+  const mine = data?.skills.filter(sk => sk.customized) ?? [];
+  const reset = (list, question) => {
+    if (confirm(`${question} ${list.length === 1 ? 'Your copy is' : 'Your copies are'} kept as SKILL.md.bak.`)) act(async () => { for (const sk of list) await resetSkill(sk.name); });
+  };
   return (
     <section className="settings-section" aria-labelledby="settings-skills">
       <h2 id="settings-skills">Skills</h2>
-      <p className="settings-hint">The instructions the AI follows for each task. Customize one to edit your own copy (it opens in your editor); it is used from then on, for every person. Reset goes back to the built-in version.</p>
+      <p className="settings-hint">The instructions the AI follows for each task. Customize one to edit your own copy (it opens in your editor); it is used from then on, for every person. Reset to default goes back to the version that comes with JobTracker.</p>
       {error && <div className="error-banner">{error}</div>}
       {data?.skills.map(sk => (
         <div className="settings-row" key={sk.name}>
-          <div className="settings-label">{SKILL_LABELS[sk.name] || sk.name}</div>
+          <div className="settings-label">{label(sk)}</div>
           <div className="settings-field">
             <div className="settings-actions-inline">
-              <span className="settings-value">{sk.customized ? 'Your copy' : 'Built-in'}</span>
+              <span className="settings-value">{sk.customized ? 'Your copy' : 'Default'}</span>
               <button type="button" className="clear-btn" onClick={() => act(() => customizeSkill(sk.name))}>{sk.customized ? 'Edit' : 'Customize…'}</button>
-              {sk.customized && (
-                <button type="button" className="clear-btn" onClick={() => { if (confirm(`Go back to the built-in ${SKILL_LABELS[sk.name] || sk.name} skill? Your copy is kept as SKILL.md.bak.`)) act(() => resetSkill(sk.name)); }}>Reset</button>
-              )}
+              <button type="button" className="clear-btn" disabled={!sk.customized} aria-label={`Reset ${label(sk)} to default`}
+                title={sk.customized ? undefined : 'You haven\'t customized this skill'} onClick={() => reset([sk], `Reset "${label(sk)}" to the default?`)}>Reset to default</button>
             </div>
           </div>
         </div>
       ))}
+      {data && (
+        <div className="settings-actions-inline">
+          <button type="button" className="clear-btn" disabled={!mine.length} title={mine.length ? undefined : 'You haven\'t customized any skill'}
+            onClick={() => reset(mine, `Reset ${mine.map(label).join(', ')} to the default?`)}>Reset all to defaults</button>
+        </div>
+      )}
       {data && <span className="settings-hint">Your copies are in <code>{data.dir}</code>.</span>}
     </section>
   );

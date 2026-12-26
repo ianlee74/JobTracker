@@ -7,7 +7,7 @@ import { renderMarkdown } from './markdown';
 // The assistant's panel: the conversation with Claude, the questions and permissions it waits on,
 // and the applications waiting for the person. Its state lives in the main process
 // (main/assistant-session.ts); this only draws it and sends answers back.
-export default function Assistant({ state, queue, onCall, onStart, onHide, onSelect, width, onWidth }: any) {
+export default function Assistant({ state, queue, onCall, onStart, onReview, canReview, onHide, onSelect, width, onWidth }: any) {
   const [text, setText] = useState('');
   const log = useRef<any>(null);
   const atEnd = useRef(true);
@@ -64,6 +64,7 @@ export default function Assistant({ state, queue, onCall, onStart, onHide, onSel
         onChange={e => setText(e.target.value)}
         onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
       <div className="assistant-send">
+        {canReview && <button type="button" className="link-btn assistant-review" title="Claude looks for questions to merge, reword or drop, and asks you before it changes anything" onClick={onReview}>Review my standard answers</button>}
         {state?.status === 'working' && <button type="button" className="clear-btn" onClick={() => onCall('stop')}>Stop</button>}
         <button type="submit" className="primary-btn" disabled={!text.trim() || state?.status === 'starting'}>Send</button>
       </div>
