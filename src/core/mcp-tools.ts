@@ -411,7 +411,7 @@ server.registerTool('configure_document_generation', {
 
 server.registerTool('get_application_profile', {
   title: 'Get application profile',
-  description: 'Everything needed to fill out one job\'s online application form: the job (title, company, application URL), the person\'s name and email, their standard application answers (the Markdown answers file, created from a blank template if it doesn\'t exist yet), and the absolute paths of the files to attach (the job\'s tailored resume and cover letter, else the standard resume). Answer form questions only from these answers; leave anything they don\'t cover blank and ask the person, then save their new answers with save_application_answers.',
+  description: 'Everything needed to fill out one job\'s online application form: the job (title, company, application URL), the person\'s name and email, their standard application answers (the Markdown answers file, created from a blank template if it doesn\'t exist yet), and the absolute paths of the files to attach (the job\'s tailored resume and cover letter, else the standard resume). Answer form questions only from these answers, or from what follows from them and `today` ("daily since March 2025" settles "at least 6 months?"). Leave anything else blank and ask the person, for the fact behind the question rather than a yes or no ("When did you start using it daily?"), then save the facts with save_application_answers.',
   inputSchema: {
     job_id: z.number().int().describe('The job being applied for')
   }
@@ -446,13 +446,14 @@ server.registerTool('finish_application', {
 
 server.registerTool('save_application_answers', {
   title: 'Save application answers',
-  description: 'Add new question/answer pairs to one person\'s standard application answers file, after they answered questions it didn\'t cover while filling out an application. Each becomes a table row under its section heading (a new section is added if none matches). Existing answers are never changed; to correct one, ask the person to edit the file.',
+  description: 'Add new question/answer pairs to one person\'s standard application answers file, after they answered questions it didn\'t cover while filling out an application. Save the fact behind a question, so that it also answers the same thing asked with another number or wording: "When did you first start using AI coding agents daily?" with "March 2025", not "At least 6 months of daily use?" with "Yes". Each becomes a table row under its section heading (a new section is added if none matches). With `replaces`, it takes the place of a saved answer that it improves or corrects; no other saved answer is changed.',
   inputSchema: {
     person: personArg,
     answers: z.array(z.object({
-      question: z.string().describe('The question as the form asked it'),
-      answer: z.string().describe('The person\'s answer'),
-      section: z.string().optional().describe('The answers file\'s section heading it belongs under, e.g. "Screening Questions" or "Work Authorization". Default "Added while applying".')
+      question: z.string().describe('The question the fact answers, worded generally. The form\'s own wording only when nothing more general lies behind it, e.g. a consent'),
+      answer: z.string().describe('What the person said, as a fact: a start date rather than a length of time, an amount or limit rather than yes or no, with "(as of <month and year>)" if it changes'),
+      section: z.string().optional().describe('The answers file\'s section heading it belongs under, e.g. "Screening Questions" or "Work Authorization". Default "Added while applying".'),
+      replaces: z.string().optional().describe('The question of a saved answer, exactly as the file has it, that this one replaces, e.g. "Years of C# experience" by a start date. Only when the person agreed and the new answer says everything the old one did')
     })).min(1)
   }
 }, async ({ person, answers }) => ok(addAnswers(resolvePerson(person), answers)));

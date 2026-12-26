@@ -25,6 +25,12 @@ test("filling in a queued job's form needs no asking; another site does", () => 
   expect(siteAllowed("b.co.uk", new Set(["a.co.uk"]))).toBe(false);
 });
 
+test("saving answers asks, and shows the saved answer that one would replace", () => {
+  const answers = [{ question: "Notice?", answer: "3 weeks" }, { question: "When did you start using C#?", answer: "2012", replaces: "Years of C#" }];
+  const d = decide({ tool_name: "mcp__jobtracker__save_application_answers", input: { answers } }, { ...ctx(), savedAnswer: (q) => (q === "Years of C#" ? "14" : null) });
+  expect(d).toMatchObject({ act: "ask", detail: "Notice?\n→ 3 weeks\n\nWhen did you start using C#?\n→ 2012\nReplaces: Years of C# → 14" });
+});
+
 test("pressing Submit always asks, by the click's description or the button's own name", () => {
   const c = ctx();
   learnLabels('textbox "Full name" [ref_1]\n button "Submit application" type="submit" [ref_9]', 7, c.labels);
