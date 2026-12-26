@@ -219,7 +219,9 @@ database, not in the prompt, so a new session can resume. A job left `in_progres
 comes back with `resumed: true` because it may already have been submitted. A filled-in job
 is `ready` until the person submits it; `next_application` answers `wait: true` once
 `people.apply_max_open` (default 3) are ready. Claude still fills one form at a time, so there is one
-`in_progress` job. A job whose status is changed elsewhere leaves the queue. The person clicks Submit. Neither tool is available to
+`in_progress` job. A job whose status is changed elsewhere leaves the queue, and so
+does one flagged `via_recruiter`; `applyRefusal` ([application.ts](src/core/application.ts)) keeps such a job out of
+every way to apply. The person clicks Submit. Neither tool is available to
 automated search runs.
 
 **The assistant** ([assistant.ts](src/main/assistant.ts)) is a windowless `claude -p` process per person

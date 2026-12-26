@@ -1,5 +1,5 @@
 import { db, getJob, getPerson, updateJob } from './db.js';
-import { applyUrl, applicationProfile } from './application.js';
+import { applyRefusal, applyUrl, applicationProfile } from './application.js';
 import { loadSkill } from './generate.js';
 import { parseSalary, salaryProblems } from '../shared/salary.js';
 
@@ -26,14 +26,18 @@ function setStatus(jobId: number, status: QueueStatus, note = '') {
 }
 
 // A job whose status was changed elsewhere (marked Applied by hand, closed) leaves the queue's
-// waiting part, so it is never applied to twice.
+// waiting part, so it is never applied to twice. So does one a recruiter is now handling.
 function settle(personId: number) {
   const rows = db.prepare(`
-    SELECT q.job_id, q.proposed_salary, j.status, j.proposed_salary AS job_salary FROM application_queue q JOIN jobs j ON j.id = q.job_id AND j.person_id = q.person_id
+    SELECT q.job_id, q.proposed_salary, j.status, j.via_recruiter, j.proposed_salary AS job_salary FROM application_queue q JOIN jobs j ON j.id = q.job_id AND j.person_id = q.person_id
     WHERE q.person_id = ? AND q.status IN ('queued', 'in_progress', 'ready', 'needs_you')
   `).all(personId);
   for (const r of rows) {
-    if (OPEN_STATUSES.includes(r.status)) continue;
+    if (OPEN_STATUSES.includes(r.status)) {
+      const refusal = applyRefusal(r);
+      if (refusal) setStatus(r.job_id, 'skipped', refusal);
+      continue;
+    }
     if (APPLIED_STATUSES.includes(r.status)) {
       setStatus(r.job_id, 'applied');
       if (r.proposed_salary != null && r.job_salary == null) updateJob({ id: r.job_id }, { proposed_salary: r.proposed_salary });
@@ -76,6 +80,7 @@ export function enqueueApplications(personId: number, jobIds: number[]) {
       const job = getJob({ id });
       const reason = !job || job.person_id !== personId ? 'No such job for this person'
         : !OPEN_STATUSES.includes(job.status) ? `The job is marked ${job.status}`
+        : applyRefusal(job) ? applyRefusal(job)
         : !applyUrl(job.url) ? 'The job has no web address to apply at' : '';
       if (reason) { rejected.push({ job_id: id, reason }); continue; }
       db.prepare(`
@@ -151,6 +156,7 @@ export function finishApplication(jobId: number, result: 'ready' | 'applied' | '
     throw new Error(`Job ${jobId} is already recorded as applied`);
   }
   if (result === 'ready') {
+    if (applyRefusal(job)) throw new Error(`${applyRefusal(job)}. Not recorded: leave the form unsubmitted, close its tab, and carry on with next_application.`);
     if (proposed_salary === undefined) throw new Error('Give proposed_salary: the salary entered on the form (the lower end of a range), or null if the form didn\'t ask for one');
     const problems = proposed_salary == null ? [] : salaryProblems([proposed_salary], [job, parseSalary(posted_salary)].map(r => ({ min: r.salary_min ?? r.min ?? null, max: r.salary_max ?? r.max ?? null })));
     if (problems.length && !salary_outside_range_confirmed) {

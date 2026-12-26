@@ -87,7 +87,8 @@ const jobInput = {
   missing_skills: z.string().optional().describe('Comma-delimited skills the posting requires that the candidate lacks, e.g. "Kubernetes, Go". Only stored when rejection_reason is "Not Qualified".'),
   proposed_salary: z.number().int().nullable().optional().describe('The minimum annual salary (in dollars) the candidate asked for in their application, if the application asked. Usually recorded when the status becomes "Applied".'),
   application_notes: z.string().optional().describe('Notes about the application process worth remembering later in an interview (what was asked, what was claimed, who was contacted, etc.).'),
-  referred_by: z.string().optional().describe('Who referred the candidate to this job (a person\'s name), if anyone. The name is added automatically to the company\'s referrals list (see list_companies).')
+  referred_by: z.string().optional().describe('Who referred the candidate to this job (a person\'s name), if anyone. The name is added automatically to the company\'s referrals list (see list_companies).'),
+  via_recruiter: z.boolean().optional().describe('true when the candidate is working with a recruiter on this job and must not apply for it directly. JobTracker then refuses to queue it or fill in its application.')
 };
 
 function ok(data) {
@@ -159,7 +160,7 @@ server.registerTool('list_jobs', {
     limit: z.number().int().positive().optional().describe('Max rows to return'),
     offset: z.number().int().nonnegative().optional().describe('Skip this many rows first (newest first), to page through a long list with limit: offset 0, then limit, then 2 × limit… until fewer than limit rows come back'),
     include_not_interested_companies: z.boolean().optional().describe('Jobs from companies their owner marked "not interested" are hidden by default; pass true to include them'),
-    brief: z.boolean().optional().describe('Return only id, title, company, status, url, date_found and rejection_reason per job, for scanning a long history (duplicates, past rejections) without the full notes')
+    brief: z.boolean().optional().describe('Return only id, title, company, status, url, date_found, rejection_reason and via_recruiter (when set) per job, for scanning a long history (duplicates, past rejections) without the full notes')
   }
 }, async ({ person, include_not_interested_companies, brief, ...args }) => {
   const rows = listJobs({
@@ -168,7 +169,7 @@ server.registerTool('list_jobs', {
     excludeNotInterestedCompanies: !include_not_interested_companies
   });
   return ok(brief
-    ? rows.map((j: any) => ({ id: j.id, title: j.title, company: j.company, status: j.status, url: j.url, date_found: j.date_found, ...(j.rejection_reason ? { rejection_reason: j.rejection_reason } : {}), ...(person ? {} : { person_name: j.person_name }) }))
+    ? rows.map((j: any) => ({ id: j.id, title: j.title, company: j.company, status: j.status, url: j.url, date_found: j.date_found, ...(j.rejection_reason ? { rejection_reason: j.rejection_reason } : {}), ...(j.via_recruiter ? { via_recruiter: 1 } : {}), ...(person ? {} : { person_name: j.person_name }) }))
     : rows);
 });
 
@@ -226,6 +227,7 @@ server.registerTool('update_job', {
     proposed_salary: z.number().int().nullable().optional().describe('The minimum annual salary (in dollars) the candidate asked for in their application — offer to record it when setting the status to "Applied". null clears it. Kept when the status later moves on (Interviewing, Offer, …).'),
     application_notes: z.string().optional().describe('Notes about the application process worth remembering in an interview — offer to record them when setting the status to "Applied". Replaces the existing notes; kept across later status changes.'),
     referred_by: z.string().optional().describe('Who referred the candidate to this job (a person\'s name); empty string clears it. A new name is added automatically to the company\'s referrals list, which list_companies returns — prefer an existing name from that list when it is the same person.'),
+    via_recruiter: z.boolean().optional().describe('true when the candidate is working with a recruiter on this job and must not apply for it directly: JobTracker then refuses to queue it or fill in its application. Set it to false only when the candidate says so.'),
     note: z.string().optional().describe('Replaces the existing note'),
     append_note: z.string().optional().describe('Appended to the existing note on a new line instead of replacing it'),
     title: z.string().optional(),

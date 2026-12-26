@@ -120,7 +120,8 @@ export function decide(request: any, ctx: PolicyContext): Decision {
     if (name === "finish_application") return decideFinish(input, ctx);
     if (QUEUE_TOOLS.includes(tool) || /^(list|get)_/.test(name)) return { act: "allow" };
     if (name === "save_application_answers") return { act: "ask", title: "Save these to your standard answers?", detail: answersText(input), allowLabel: "Save" };
-    if (name === "update_job" && input.person === undefined && input.person_id === undefined && ctx.queued?.(Number(input.id))) return { act: "allow" };
+    // The recruiter flag is what keeps a job from being applied to, so only the person changes it.
+    if (name === "update_job" && input.via_recruiter === undefined && input.person === undefined && input.person_id === undefined && ctx.queued?.(Number(input.id))) return { act: "allow" };
     return { act: "ask", title: `Let Claude ${name.replace(/_/g, " ")} in JobTracker?`, detail: plain(input), allowLabel: "Allow" };
   }
   if (tool === "ToolSearch") return { act: "allow" };

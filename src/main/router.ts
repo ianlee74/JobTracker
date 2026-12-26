@@ -17,7 +17,7 @@ import { researchCompany, researchJob, findNewCompanyLogo } from "../core/resear
 import { generateInterviewQuestions } from "../core/interview.js";
 import { clearQueue, enqueueApplications, listQueue, queueCommand } from "../core/queue.js";
 import { aiReady } from "../core/ai.js";
-import { answersPath, applicationPrompt, applyUrl, jobDocumentPaths } from "../core/application.js";
+import { answersPath, applicationPrompt, applyRefusal, applyUrl, jobDocumentPaths } from "../core/application.js";
 import { files } from "../core/paths.js";
 import { extraRoutes } from "./routes-extra.js";
 
@@ -369,6 +369,7 @@ async function route(req: Request): Promise<Response> {
     const job = getJob({ id: Number(url.searchParams.get("job")) });
     if (!job) return json(404, { error: "No such job" });
     if (!applyUrl(job.url)) return json(400, { error: "This job has no web address to apply at." });
+    if (applyRefusal(job)) return json(400, { error: applyRefusal(job) + "." });
     try {
       const person = getPerson(job.person_id);
       const docs = jobDocumentPaths(job);

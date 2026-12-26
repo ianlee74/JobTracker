@@ -211,6 +211,7 @@ exports[`lists the same tools with the same arguments 1`] = `
     "status",
     "title",
     "url",
+    "via_recruiter",
   ],
   "update_person": [
     "email",

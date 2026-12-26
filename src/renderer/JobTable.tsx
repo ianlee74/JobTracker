@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { STATUSES, STATUS_COLORS, LEVELS, REJECTION_REASONS, STALE_APPLIED_DAYS, CUSTOM_REASONS_LIST_ID, formatSalaryRange, formatDollars, jobHref, parseSkills, isRecentlyAdded, addedTitle, DOC_KINDS } from './constants';
 import { documentUrl } from './api';
 import { ApplyTag } from './BulkApply';
-import { applyTag } from './bulk';
+import { applyTag, canSelect } from './bulk';
 import SkillsPicker from './SkillsPicker';
 
 // Autosaving textarea bound to one of a job's note fields: `note` (the
@@ -296,7 +296,7 @@ export function AppliedDetails({ job, prompt, onUpdate, onDone }: any) {
 // empty); clicking opens a text box whose drop-down lists everyone who has
 // referred the candidate to this company's jobs before. A new name is saved
 // and remembered for the company. Saves on Enter or blur; Escape cancels.
-export function ReferredBy({ job, referrals, onUpdate }: any) {
+export function ReferredBy({ job, referrals, onUpdate, prefix = '' }: any) {
   const stored = job.referred_by || '';
   const [open, setOpen] = useState(false);
   const [text, setText] = useState(stored);
@@ -321,7 +321,7 @@ export function ReferredBy({ job, referrals, onUpdate }: any) {
         onClick={() => setOpen(true)}
         title={stored ? `Referred by ${stored}\n\nClick to change` : 'Record who referred you to this job'}
       >
-        {stored ? `↪ ${stored}` : '+ Referral'}
+        {stored ? `↪ ${prefix}${stored}` : '+ Referral'}
       </button>
     );
   }
@@ -352,6 +352,30 @@ export function ReferredBy({ job, referrals, onUpdate }: any) {
         {referrals.map(n => <option key={n} value={n} />)}
       </datalist>
     </div>
+  );
+}
+
+export const RECRUITER_HINT = "You're working with a recruiter on this job, so don't apply for it yourself";
+
+// Marks a job a recruiter is handling, wherever the job is shown.
+export function RecruiterTag({ job }: any) {
+  return job.via_recruiter ? <span className="recruiter-tag" title={RECRUITER_HINT}>Via recruiter</span> : null;
+}
+
+// The table row's switch for the recruiter flag. Like the referral above it, the
+// unset prompt only shows while the row is hovered or focused.
+function RecruiterToggle({ job, onUpdate }: any) {
+  const on = Boolean(job.via_recruiter);
+  return (
+    <button
+      type="button"
+      className={`referral-summary${on ? '' : ' referral-empty'}`}
+      aria-pressed={on}
+      onClick={() => onUpdate(job.id, { via_recruiter: !on })}
+      title={on ? `${RECRUITER_HINT}\n\nClick to remove` : "Working with a recruiter on this job? Flag it so you don't apply for it yourself"}
+    >
+      {on ? <span className="recruiter-tag">Via recruiter</span> : '+ Recruiter'}
+    </button>
   );
 }
 
@@ -606,7 +630,7 @@ function JobRow({ job, selected, onToggleSelect, logo, wide, isAdmin, knownSkill
   const mainRow = (
     <tr className={wide ? 'main-row' : undefined}>
       <td className="cell-id" rowSpan={span}>
-        <label className="cell-select"><input type="checkbox" checked={selected} onChange={() => onToggleSelect(job.id)}
+        <label className="cell-select" title={canSelect(job) ? undefined : RECRUITER_HINT}><input type="checkbox" checked={selected && canSelect(job)} disabled={!canSelect(job)} onChange={() => onToggleSelect(job.id)}
           aria-label={`Select ${job.title} at ${job.company}`} />{job.id}</label>
       </td>
       <td className="cell-date" rowSpan={span}>
@@ -626,7 +650,8 @@ function JobRow({ job, selected, onToggleSelect, logo, wide, isAdmin, knownSkill
         </button>
         {companyFavorite && <span className="fav-badge" title="Favorite company — its jobs are listed first">★</span>}
         {companyNotInterested && <span className="ni-badge" title="Company marked Not Interested">🚫</span>}
-        <ReferredBy job={job} referrals={referrals} onUpdate={onUpdate} />
+        <ReferredBy job={job} referrals={referrals} onUpdate={onUpdate} prefix="Referred by " />
+        <RecruiterToggle job={job} onUpdate={onUpdate} />
       </td>
       <td>{job.category}</td>
       <td>

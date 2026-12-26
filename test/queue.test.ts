@@ -113,6 +113,30 @@ test("a salary outside the posted range needs the person's agreement, and is rec
   expect(db.getJob({ id: b }).proposed_salary).toBe(110000);
 });
 
+test("a job a recruiter is handling can't be applied to", async () => {
+  q.clearQueue(ann.id);
+  const [a, b, c] = [addJob({ via_recruiter: true }), addJob(), addJob()];
+  expect(db.getJob({ id: a }).via_recruiter).toBe(1);
+  const { queue, rejected } = q.enqueueApplications(ann.id, [a, b, c]);
+  expect(queue.map((r: any) => r.job_id)).toEqual([b, c]);
+  expect(rejected).toMatchObject([{ job_id: a, reason: expect.stringMatching(/recruiter/) }]);
+  const app = await import("../src/core/application.js");
+  await expect(app.applicationProfile(db.getJob({ id: a }))).rejects.toThrow(/recruiter/);
+  await expect(app.applicationPrompt(db.getJob({ id: a }))).rejects.toThrow(/recruiter/);
+
+  // Flagged while Claude is filling it in, and while it waits.
+  await q.nextApplication(ann.id);
+  db.updateJob({ id: b }, { via_recruiter: true });
+  expect(() => q.finishApplication(b, "ready", { proposed_salary: null })).toThrow(/recruiter/);
+  db.updateJob({ id: c }, { via_recruiter: true });
+  expect(await q.nextApplication(ann.id)).toMatchObject({ done: true, counts: { skipped: 2 } });
+  expect(db.getJob({ id: b }).status).toBe("new");
+
+  // Clearing the flag lets it be picked again.
+  expect(db.updateJob({ id: b }, { via_recruiter: false }).via_recruiter).toBe(0);
+  expect(q.enqueueApplications(ann.id, [b])).toMatchObject({ queue: [{ job_id: b, status: "queued" }], rejected: [] });
+});
+
 test("a closed posting sets the job to No Longer Available", async () => {
   q.clearQueue(ann.id);
   const a = addJob();
