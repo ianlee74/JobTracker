@@ -190,6 +190,24 @@ test("jobs picked now go ahead of ones left waiting, and take one that needed th
   q.clearQueue(ann.id);
 });
 
+test("jobs of one pick that follow as their documents are ready keep its order and its finished rows", () => {
+  const [old, a, b, c, d] = [addJob(), addJob(), addJob(), addJob(), addJob()];
+  q.clearQueue(ann.id);
+  q.enqueueApplications(ann.id, [old, d]);
+  q.finishApplication(d, "skipped", { note: "Posting closed" });
+  const rows = (ids: number[], earlier?: number[]) => q.enqueueApplications(ann.id, ids, earlier).queue.map((r: any) => [r.job_id, r.status]);
+  expect(rows([a])).toEqual([[a, "queued"], [old, "queued"]]);
+  q.finishApplication(a, "applied");
+  expect(rows([b], [a])).toEqual([[b, "queued"], [a, "applied"], [old, "queued"]]);
+  expect(rows([c], [a, b]).filter(([, s]: any) => s === "queued").map(([id]: any) => id)).toEqual([b, c, old]);
+  // One set aside for the person isn't tried again just because another follows.
+  q.finishApplication(b, "needs_you", { note: "Sign in" });
+  q.finishApplication(c, "skipped", { note: "Not this one" });
+  // A finished job that is picked again gets a fresh row.
+  expect(Object.fromEntries(rows([c], [a, b]) as any)).toEqual({ [a]: "applied", [b]: "needs_you", [c]: "queued", [old]: "queued" });
+  q.clearQueue(ann.id);
+});
+
 test("documents are written for a job that becomes Interested without them", () => {
   const job = (status: string, doc_kinds = "") => ({ status, doc_kinds });
   expect(wantsDocs(job("new"), job("Interested"))).toBe(true);
@@ -221,5 +239,8 @@ test("bulk actions apply only to the jobs they fit", () => {
   expect([ids(t.interested), ids(t.generate), ids(t.apply)]).toEqual([[1], [1], [2]]);
   expect(applyBlockers(jobs)).toBe("1 without documents, 1 with no web address, 1 already applied to or closed");
   expect(applyBlockers([jobs[1]])).toBe("");
+  // With an AI provider, the missing documents get written first.
+  expect(ids(bulkTargets(jobs, true).apply)).toEqual([1, 2]);
+  expect(applyBlockers(jobs, true)).toBe("1 with no web address, 1 already applied to or closed");
   expect(queueSummary([{ status: "queued" }, { status: "applied" }, { status: "ready" }, { status: "queued" }])).toBe("1 applied · 1 ready to submit · 2 waiting");
 });

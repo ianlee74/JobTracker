@@ -182,10 +182,12 @@ export function newIntro(command: string, lost = false, questions: Pending[] = [
 
 /**
  * What the person asked for by picking jobs, or by resuming what is left. questions: the ones still
- * on screen when Claude's own conversation carries on; undefined for a new conversation.
+ * on screen when Claude's own conversation carries on; undefined for a new conversation. later: the
+ * jobs were picked together with ones Claude already has, and only now have their documents.
  */
-export function startRequest(jobIds: number[], queue: { job_id: number; status: string; note?: string }[], questions?: Pending[]): { text: string; shown: string } {
+export function startRequest(jobIds: number[], queue: { job_id: number; status: string; note?: string }[], questions?: Pending[], later = false): { text: string; shown: string } {
   const list = (ids: number[]) => ids.map((id) => `#${id}`).join(", ");
+  if (jobIds.length && later) return { text: `The documents for ${list(jobIds)} are written now, so my application queue has ${jobIds.length === 1 ? "it" : "them"} too, in its turn. If you are filling in a form, finish that one first. Then carry on with next_application, without a job_id, so that you get the jobs in order.`, shown: `Documents ready: apply to ${list(jobIds)}` };
   if (jobIds.length) return { text: `I just picked these jobs to apply to: ${list(jobIds)}. They are next in the queue. Take them with next_application first, before anything left from earlier.`, shown: `Apply to ${list(jobIds)}` };
   const left = queue.filter((q) => ["queued", "in_progress", "ready", "needs_you"].includes(q.status)).map((q) => q.job_id);
   const stuck = queue.filter((q) => q.status === "needs_you" && !questions?.some((p) => mentions(p.question, q.job_id))).map((q) => `#${q.job_id} (${q.note || "no note"})`);
@@ -220,11 +222,12 @@ export async function reviewAnswers(personId: number): Promise<AssistantState> {
 
 /**
  * Starts working through the queue, or tells a running session what was added. jobIds are the jobs
- * just picked; message is something the person wrote instead.
+ * just picked, or (later) ones picked earlier whose documents are ready now; message is something the
+ * person wrote instead.
  */
-export async function startAssistant(personId: number, message = "", jobIds: number[] = []): Promise<AssistantState> {
+export async function startAssistant(personId: number, message = "", jobIds: number[] = [], later = false): Promise<AssistantState> {
   const say = (r: Running) => {
-    const request = message ? { text: message, shown: message } : startRequest(jobIds, listQueue(personId), r.session.sessionId ? r.session.state.pending.filter((p) => p.question) : undefined);
+    const request = message ? { text: message, shown: message } : startRequest(jobIds, listQueue(personId), r.session.sessionId ? r.session.state.pending.filter((p) => p.question) : undefined, later);
     tell(r, request.text, { shown: request.shown, typed: Boolean(message) });
   };
   const r = live(personId);

@@ -269,16 +269,23 @@ In Claude Code or Claude Desktop, the same skill uses `get_application_profile`,
 
 ### Applying to several jobs
 
-Tick the jobs you want to apply for in the jobs list, in either view. A bar above the list then offers, for the ticked jobs
-each one fits:
+Tick the jobs you want to apply for in the jobs list, in either view, and choose **Start applying** in the bar above
+the list. It marks the new ones Interested, writes the documents that are missing, and has Claude start on each
+application as soon as its documents are ready, without waiting for the others. Jobs that already have
+their documents start at once. A job whose documents can't be written isn't applied to, and is listed with the
+reason. **Stop** on the documents' progress cancels the applications not started yet. Keep JobTracker open
+meanwhile: after a restart, tick the jobs that were still waiting for documents again.
+
+The bar has the steps separately too, each for the ticked jobs it fits:
 
 1. **Mark Interested**, for new jobs. Marking a job Interested, here or anywhere else in the app, also
    starts writing its tailored resume and cover letter, if an AI provider is set up. Jobs are done
    one at a time, with progress above the list. It can be stopped, and carries on past a job that fails.
 2. **Generate docs**, for jobs whose documents are still missing, such as ones marked Interested
    earlier or by an AI app through MCP.
-3. **Start applying**, for jobs with both documents and a web address. It puts them in the
-   **application queue** and opens the **assistant**, a panel on the right, to work through them.
+3. **Start applying**, for jobs with a web address (and, if no AI provider is set up, both documents).
+   It puts them in the **application queue** once they have their documents, and opens the
+   **assistant**, a panel on the right, to work through them.
 
 Claude runs on your Claude subscription, never an API key, as JobTracker's searches do. It needs
 Claude Code signed in to your Claude account and the Claude in Chrome extension; JobTracker's own

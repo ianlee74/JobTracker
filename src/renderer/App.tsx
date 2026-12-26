@@ -4,10 +4,10 @@ import { RAIL_HIDDEN_KEY, RAIL_MODE_KEY, parseRailHidden, parseRailMode, resolve
 import { TITLEBAR_SLOT_END, TITLEBAR_SLOT_START } from './TitleBar';
 import { clearApplicationQueue, fetchApplicationQueue, startApplications, fetchJobs, fetchStats, fetchCompanies, fetchMissingSkills, fetchPeople, fetchAiStatus, fetchSetup, fetchContacts, fetchJob, addPerson, addJob, updateJob, deleteJob, addCompany, updateCompany, addContact, updateContact, deleteContact, generateDocuments, uploadJobDocument, deleteJobDocuments } from './api';
 import Assistant from './Assistant';
-import { ASSISTANT_WIDTH, canSelect, stillWantsDocs, wantsDocs } from './bulk';
+import { ASSISTANT_WIDTH, bulkTargets, canSelect, stillWantsDocs, unfinished, wantsDocs } from './bulk';
 import { apiUrl, callError, desktop, onDbChanged } from './desktop';
 import SearchesPage from './SearchesPage';
-import { STATUSES, HIDDEN_STATUSES, STATUS_COLORS, LEVELS, REJECTION_REASONS, CUSTOM_REASONS_LIST_ID, parseSkills, parseNames } from './constants';
+import { STATUSES, HIDDEN_STATUSES, STATUS_COLORS, LEVELS, REJECTION_REASONS, CUSTOM_REASONS_LIST_ID, docsReady, parseSkills, parseNames } from './constants';
 import JobBrowser from './JobBrowser';
 import Icon from './Icon';
 import AddJobPage, { JobForm } from './AddJobForm';
@@ -341,12 +341,19 @@ export default function App() {
   const docsQueue = useRef<any[]>([]); // jobs whose documents come next, after the one being written
   const docsRunning = useRef(false);
   const latest = useRef<any>({});
-  latest.current = { jobs, generatingIds };
+  latest.current = { jobs, generatingIds, personId };
+  // Jobs to apply to once their documents are written: job id → its pick, { personId, started }, one
+  // per click on Start applying, where started lists the pick's jobs already handed to Claude.
+  const applyWaiting = useRef(new Map<number, any>());
+  const [applyWaitingCount, setApplyWaitingCount] = useState(0);
+  const assistantHeld = useRef(new Set<any>()); // people who stopped Claude: only they start it again
   const [applyQueue, setApplyQueue] = useState<any>({ queue: [], command: '' });
   // The assistant that works through the queue (main/assistant.ts), and whether its panel is open.
   const [assistant, setAssistant] = useState<any>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const assistantRunning = Boolean(assistant && assistant.status !== 'stopped');
+  // Stop was pressed: Claude still runs, but takes up no jobs until told to.
+  const assistantStopped = assistant?.status === 'idle' && assistantHeld.current.has(personId);
   useEffect(() => {
     setAssistant(null);
     if (!desktop || personId == null) return;
@@ -634,6 +641,7 @@ export default function App() {
         return { ...j, doc_kinds: [...kinds].join(',') };
       }));
       flashSaved();
+      applyIfReady(job.id);
     } catch (err) {
       setError(`${job.title} (${job.company}): ${err.message}`);
     }
@@ -659,11 +667,15 @@ export default function App() {
   // the job detail's Documents tab asks inline and calls this directly.
   const handleGenerateOne = async (job, instructions = '') => {
     setError(null);
+    let error = '';
     try {
       await handleGenerate(job, instructions);
     } catch (err) {
-      setError(`${job.title} (${job.company}): ${err.message}`);
+      error = err.message;
     }
+    // One that is also in line for its documents gets another try there.
+    if (!await applyIfReady(job.id) && !docsQueue.current.some(q => q.job.id === job.id)) error = notApplied(job.id, error);
+    if (error) setError(`${job.title} (${job.company}): ${error}`);
   };
 
   // ---- Applying to several jobs ----
@@ -698,15 +710,22 @@ export default function App() {
       // It may have changed while it waited: set to another status, or its documents made by hand.
       const shown = latest.current.jobs.find(j => j.id === next.job.id);
       const now = shown?.updated_at >= next.job.updated_at ? shown : next.job;
-      if (!stillWantsDocs(now) || latest.current.generatingIds.has(next.job.id)) continue;
+      if (latest.current.generatingIds.has(next.job.id)) continue;
+      if (!stillWantsDocs(now)) {
+        if (!await applyIfReady(next.job.id)) stopWaiting([next.job.id]);
+        continue;
+      }
       quiet = quiet && next.auto;
       const label = `${next.job.title} at ${next.job.company}`;
       setBulkGeneration({ running: true, stopping: false, done, total: done + 1 + docsQueue.current.length, current: label, failures: [...failures], waiting: waiting() });
+      let error = '';
       try {
         await handleGenerate(next.job);
       } catch (err) {
-        failures.push({ id: next.job.id, label, error: err.message });
+        error = err.message;
       }
+      if (!await applyIfReady(next.job.id)) error = notApplied(next.job.id, error);
+      if (error) failures.push({ id: next.job.id, label, error });
       done++;
     }
     docsRunning.current = false;
@@ -715,6 +734,7 @@ export default function App() {
 
   const stopDocs = () => {
     docsQueue.current = [];
+    stopWaiting([...applyWaiting.current.keys()]);
     setBulkGeneration(prev => ({ ...prev, stopping: true, total: prev.done + 1, waiting: [] }));
   };
 
@@ -728,37 +748,94 @@ export default function App() {
   };
 
   // What the panel and the queue ask of the assistant; each call answers with its new state.
+  const askAssistant = async (forPerson, op: string, args: any = {}) => {
+    if (!desktop) throw new Error('The assistant only runs in the JobTracker app');
+    const state = await desktop.call('assistant', { op, personId: forPerson, ...args });
+    if (latest.current.personId === forPerson) setAssistant(state);
+  };
   const assistantCall = async (op: string, args: any = {}) => {
     setError(null);
+    if (['stop', 'close'].includes(op)) assistantHeld.current.add(personId);
+    else if (['start', 'reply', 'answer', 'submit'].includes(op)) assistantHeld.current.delete(personId);
     try {
-      if (!desktop) throw new Error('The assistant only runs in the JobTracker app');
-      setAssistant(await desktop.call('assistant', { op, personId, ...args }));
+      await askAssistant(personId, op, args);
     } catch (err) {
       setError(callError(err));
     }
   };
-  const startAssistant = (text = '', jobIds: number[] = []) => { setAssistantOpen(true); return assistantCall('start', { text, jobIds }); };
+  const startAssistant = (text = '') => { setAssistantOpen(true); return assistantCall('start', { text }); };
 
   const reviewAnswers = () => { setAssistantOpen(true); return assistantCall('review'); };
   const canReviewAnswers = !['starting', 'working'].includes(assistant?.status);
 
+  // Puts jobs that have their documents in the queue and has Claude start on them. It can run long
+  // after the click, so another person's jobs may be on screen by then.
+  const beginApplying = async (pick, ids: number[]) => {
+    const onScreen = () => latest.current.personId === pick.personId;
+    const earlier = [...pick.started];
+    pick.started.push(...ids);
+    try {
+      const { rejected, ...queue } = await startApplications(pick.personId, ids, earlier);
+      if (onScreen()) setApplyQueue(queue);
+      if (rejected.length) setError(`Not queued: ${rejected.map(r => `#${r.job_id} (${r.reason})`).join(', ')}`);
+      const jobIds = ids.filter(id => !rejected.some(r => r.job_id === id));
+      if (!jobIds.length || assistantHeld.current.has(pick.personId)) return;
+      if (!earlier.length && onScreen()) setAssistantOpen(true);
+      await askAssistant(pick.personId, 'start', { jobIds, later: earlier.length > 0 });
+    } catch (err) {
+      setError(callError(err));
+    }
+  };
+
+  const stopWaiting = (ids: number[]) => {
+    for (const id of ids) applyWaiting.current.delete(id);
+    setApplyWaitingCount(applyWaiting.current.size);
+  };
+
+  // Starts on a job that waited for its documents, if it has them now. False: it still lacks some.
+  // It asks the database, since the job may not be the shown person's.
+  const applyIfReady = async (id: number) => {
+    const pick = applyWaiting.current.get(id);
+    if (!pick) return true;
+    const job = await fetchJob(id).catch(() => null);
+    if (applyWaiting.current.get(id) !== pick) return true; // started or cancelled meanwhile
+    if (job && canSelect(job) && stillWantsDocs(job)) return false;
+    stopWaiting([id]);
+    // Not when it was closed, applied to or given to a recruiter while it waited.
+    if (job && canSelect(job) && bulkTargets([job]).apply.length) beginApplying(pick, [id]);
+    return true;
+  };
+
+  // Gives up on a job whose documents couldn't be written, and says so.
+  const notApplied = (id: number, error: string) => {
+    stopWaiting([id]);
+    return `Not applied to, because its documents weren't all written${error && `: ${error}`}`;
+  };
+
+  // Marks the new jobs Interested and writes the missing documents. Claude starts at once on jobs
+  // that have theirs, and on each of the others as soon as its own are ready.
   const handleStartApplying = async (targets) => {
     setError(null);
-    try {
-      const started = await startApplications(personId, targets.map(job => job.id));
-      setApplyQueue(started);
-      setCheckedIds(new Set());
-      if (started.rejected.length) setError(`Not queued: ${started.rejected.map(r => `#${r.job_id} (${r.reason})`).join(', ')}`);
-      const refused = new Set(started.rejected.map(r => r.job_id));
-      const picked = targets.map(job => job.id).filter(id => !refused.has(id));
-      if (picked.length) await startAssistant('', picked);
-    } catch (err) {
-      setError(err.message);
+    setCheckedIds(new Set());
+    assistantHeld.current.delete(personId);
+    const pick = { personId, started: [] };
+    // Before the status changes, which start writing documents.
+    for (const job of targets) if (!docsReady(job)) applyWaiting.current.set(job.id, pick);
+    setApplyWaitingCount(applyWaiting.current.size);
+    const unsaved = new Set();
+    for (const job of targets) {
+      if (job.status === 'new' && !await handleUpdate(job.id, { status: 'Interested' })) unsaved.add(job.id);
     }
+    stopWaiting([...unsaved] as number[]);
+    queueDocs(targets.filter(job => job.status !== 'new' && !docsReady(job)), true);
+    const ready = targets.filter(job => docsReady(job) && !unsaved.has(job.id)).map(job => job.id);
+    if (ready.length) await beginApplying(pick, ready);
   };
 
   const handleClearQueue = async () => {
     try {
+      // Clearing away finished jobs only leaves the ones still waiting for documents alone.
+      if (unfinished(applyQueue.queue).length) stopWaiting([...applyWaiting.current].filter(([, pick]) => pick.personId === personId).map(([id]) => id));
       await clearApplicationQueue(personId);
       setApplyQueue(prev => ({ ...prev, queue: [] }));
     } catch (err) {
@@ -1288,13 +1365,15 @@ export default function App() {
             />}
             {bulkGeneration && <BulkGeneration
               generation={bulkGeneration}
+              applying={applyWaitingCount > 0}
+              held={assistantHeld.current.has(personId)}
               onStop={stopDocs}
               onDismiss={() => setBulkGeneration(null)}
             />}
             {applyQueue.queue.length > 0 && <ApplicationQueue
               queue={applyQueue.queue}
               command={applyQueue.command}
-              canResume={!assistantRunning && !checkedJobs.length}
+              canResume={(!assistantRunning || assistantStopped) && !checkedJobs.length}
               onResume={() => startAssistant()}
               onClear={handleClearQueue}
               onSelect={id => confirmLeaveApplied(() => { setSelectedId(id); setDetailOpen(true); }, id)}
@@ -1406,6 +1485,7 @@ export default function App() {
         queue={applyQueue.queue}
         onCall={assistantCall}
         onStart={startAssistant}
+        stopped={assistantStopped}
         onReview={reviewAnswers}
         canReview={canReviewAnswers}
         onHide={() => setAssistantOpen(false)}

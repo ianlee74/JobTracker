@@ -392,9 +392,9 @@ async function route(req: Request): Promise<Response> {
       const person = personFromQuery(url);
       if (method === "GET") return json(200, { queue: listQueue(person.id), command: queueCommand(person.id) });
       if (method === "POST") {
-        const { job_ids } = await readBody(req);
-        if (!Array.isArray(job_ids) || !job_ids.every(Number.isInteger)) return json(400, { error: "job_ids must be a list of job ids" });
-        return json(200, { ...enqueueApplications(person.id, job_ids), command: queueCommand(person.id) });
+        const { job_ids, earlier_ids = [] } = await readBody(req);
+        if (![job_ids, earlier_ids].every((ids) => Array.isArray(ids) && ids.every(Number.isInteger))) return json(400, { error: "job_ids and earlier_ids must be lists of job ids" });
+        return json(200, { ...enqueueApplications(person.id, job_ids, earlier_ids), command: queueCommand(person.id) });
       }
       if (method === "DELETE") {
         clearQueue(person.id);
@@ -677,13 +677,13 @@ async function route(req: Request): Promise<Response> {
     if (!Number.isInteger(id)) return json(400, { error: "Invalid job id" });
     if (method === "GET") {
       const job = getJob({ id });
-      return job ? json(200, job) : json(404, { error: "Not found" });
+      return job ? json(200, { ...job, doc_kinds: jobDocKinds(job.id) }) : json(404, { error: "Not found" });
     }
     if (method === "PATCH") {
       const body = await readBody(req);
       try {
         const job = updateJob({ id }, body);
-        return job ? json(200, job) : json(404, { error: "Not found" });
+        return job ? json(200, { ...job, doc_kinds: jobDocKinds(job.id) }) : json(404, { error: "Not found" });
       } catch (err) {
         return json(400, { error: err.message });
       }

@@ -13,12 +13,12 @@ export function ApplyTag({ row }: any) {
   return tag && <span className={'apply-tag apply-' + row.status} title={tag.title}>{tag.label}</span>;
 }
 
-// What to do with the ticked jobs: the steps of applying to several at once, in order. Ticked
-// jobs stay ticked while filters hide them (marking new jobs Interested can do that).
+// What to do with the ticked jobs. Start applying does the steps before it too, for the jobs that
+// still need them. Ticked jobs stay ticked while filters hide them (marking new jobs Interested can do that).
 export function BulkBar({ selected, shownIds, canGenerate, onMarkInterested, onGenerate, onStartApplying, onClear }: any) {
-  const targets = bulkTargets(selected);
+  const targets = bulkTargets(selected, canGenerate);
   const hidden = selected.filter(job => !shownIds.has(job.id)).length;
-  const blockers = applyBlockers(selected);
+  const blockers = applyBlockers(selected, canGenerate);
   return <div className="bulk-bar" role="group" aria-label="Actions for selected jobs">
     <span className="bulk-count"><b>{selected.length} selected</b>{hidden > 0 && ` (${hidden} hidden by filters)`}
       <button type="button" className="link-btn" onClick={onClear}>Clear</button></span>
@@ -31,7 +31,9 @@ export function BulkBar({ selected, shownIds, canGenerate, onMarkInterested, onG
         onClick={() => onGenerate(targets.generate)}>
         Generate docs ({targets.generate.length})
       </button>
-      <button type="button" className="primary-btn" disabled={!targets.apply.length} onClick={() => onStartApplying(targets.apply)}>
+      <button type="button" className="primary-btn" disabled={!targets.apply.length}
+        title={canGenerate ? 'Marks new jobs Interested, writes missing documents, and starts each application as soon as its documents are ready' : undefined}
+        onClick={() => onStartApplying(targets.apply)}>
         Start applying ({targets.apply.length})
       </button>
     </div>
@@ -40,7 +42,9 @@ export function BulkBar({ selected, shownIds, canGenerate, onMarkInterested, onG
 }
 
 // Progress of "Generate docs" for several jobs, and what failed.
-export function BulkGeneration({ generation, onStop, onDismiss }: any) {
+// applying: Claude is to apply to some of the jobs once they have their documents. held: the person
+// stopped Claude meanwhile.
+export function BulkGeneration({ generation, applying, held, onStop, onDismiss }: any) {
   const { running, stopping, done, total, current, failures } = generation;
   return <div className="bulk-panel" role="status">
     <div className="bulk-panel-head">
@@ -51,6 +55,9 @@ export function BulkGeneration({ generation, onStop, onDismiss }: any) {
         ? <button type="button" className="link-btn" disabled={stopping} onClick={onStop}>{stopping ? 'Stopping after this one…' : 'Stop'}</button>
         : <button type="button" className="link-btn" onClick={onDismiss}>Dismiss</button>}
     </div>
+    {running && applying && <p className="settings-hint">{held
+      ? 'You stopped Claude, so jobs wait in the queue once their documents are ready. Choose Resume to carry on.'
+      : 'Claude starts each application as soon as its documents are ready. Stop cancels the ones not started yet.'}</p>}
     {failures.length > 0 && <ul>{failures.map(f => <li key={f.id} className="settings-warn">{f.label}: {f.error}</li>)}</ul>}
   </div>;
 }
