@@ -327,6 +327,7 @@ test("details of queued jobs are updated without asking; other jobs and tools as
   const update = (input: any) => decide({ tool_name: "mcp__jobtracker__update_job", input }, c);
   expect(update({ id: 5, proposed_salary: 190000 }).act).toBe("allow");
   expect(update({ id: 6, application_notes: "Asked about travel" })).toMatchObject({ act: "ask", title: "Let Claude update job in JobTracker?", detail: "id: 6\napplication notes: Asked about travel" });
+  expect(update({ id: 5, via_recruiter: false }).act).toBe("ask");
   expect(update({ url: "https://a.com", status: "Applied" }).act).toBe("ask");
 });
 

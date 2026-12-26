@@ -4,7 +4,7 @@ import { RAIL_HIDDEN_KEY, RAIL_MODE_KEY, parseRailHidden, parseRailMode, resolve
 import { TITLEBAR_SLOT_END, TITLEBAR_SLOT_START } from './TitleBar';
 import { clearApplicationQueue, fetchApplicationQueue, startApplications, fetchJobs, fetchStats, fetchCompanies, fetchMissingSkills, fetchPeople, fetchAiStatus, fetchSetup, fetchContacts, fetchJob, addPerson, addJob, updateJob, deleteJob, addCompany, updateCompany, addContact, updateContact, deleteContact, generateDocuments, uploadJobDocument, deleteJobDocuments } from './api';
 import Assistant from './Assistant';
-import { ASSISTANT_WIDTH, stillWantsDocs, wantsDocs } from './bulk';
+import { ASSISTANT_WIDTH, canSelect, stillWantsDocs, wantsDocs } from './bulk';
 import { apiUrl, callError, desktop, onDbChanged } from './desktop';
 import SearchesPage from './SearchesPage';
 import { STATUSES, HIDDEN_STATUSES, STATUS_COLORS, LEVELS, REJECTION_REASONS, CUSTOM_REASONS_LIST_ID, parseSkills, parseNames } from './constants';
@@ -540,6 +540,8 @@ export default function App() {
       setStats(await fetchStats(personId));
       // A new Referred-by name lands on the company's referrals list server-side.
       if ('referred_by' in fields) setCompanies(await fetchCompanies(personId));
+      // A job flagged as handled by a recruiter leaves the application queue.
+      if ('via_recruiter' in fields) setApplyQueue(await fetchApplicationQueue(personId));
       flashSaved();
       return updated;
     } catch (err) {
@@ -889,7 +891,7 @@ export default function App() {
   };
 
   // Ticked jobs that still exist, whether or not the filters show them.
-  const checkedJobs = jobs.filter(j => checkedIds.has(j.id));
+  const checkedJobs = jobs.filter(j => checkedIds.has(j.id) && canSelect(j));
   // The job list is showing (no company, add-job or interviews page on top, companies view not selected).
   const jobsView = view === 'jobs' && !activeCompany && !addingJob && interviewJobId == null && !editJobPage;
   // Named in the company pages, since favorite / not-interested are theirs.
@@ -1266,7 +1268,7 @@ export default function App() {
           onToggleSelect={toggleChecked}
           onSelectShown={on => setCheckedIds(prev => {
             const next = new Set(prev);
-            for (const job of visibleJobs) if (on) next.add(job.id); else next.delete(job.id);
+            for (const job of visibleJobs) if (on && canSelect(job)) next.add(job.id); else next.delete(job.id);
             return next;
           })}
           bulk={<>

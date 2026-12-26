@@ -5,6 +5,9 @@ import { READY_BADGE_STATUSES, docsReady, jobHref } from './constants.js';
 /** Whether the job has a web page to apply on (a stored posting file has none). */
 export const hasWebPosting = (job) => /^https?:\/\//i.test(jobHref(job.url) || '');
 
+/** Whether the job can be ticked for the bulk actions. One a recruiter is handling can't, so it is never applied to by accident. */
+export const canSelect = (job) => !job.via_recruiter;
+
 export function bulkTargets(selected: any[]) {
   const open = selected.filter(job => READY_BADGE_STATUSES.includes(job.status));
   return {

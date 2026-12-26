@@ -1,7 +1,7 @@
 import CompanyMark from './CompanyMark';
 import React, { useEffect, useRef, useState } from 'react';
 import JobTable, {
-  AppliedDetails, DOC_KINDS, DocLinks, NoteInput, ReadOnlyNote, ReferredBy,
+  AppliedDetails, DOC_KINDS, DocLinks, NoteInput, RECRUITER_HINT, ReadOnlyNote, RecruiterTag, ReferredBy,
   RejectionReason, StatusPicker, UploadDocButton,
 } from './JobTable';
 import {
@@ -12,7 +12,7 @@ import { GENERATE_HINT, GENERATE_LABEL, GENERATE_PLACEHOLDER, generateWhat } fro
 import { fetchApplicationPrompt, fetchJobInterviews } from './api';
 import { desktop } from './desktop';
 import { ApplyTag } from './BulkApply';
-import { applyTag } from './bulk';
+import { applyTag, canSelect } from './bulk';
 import Icon from './Icon';
 
 
@@ -102,13 +102,15 @@ function Apply({ job, opened, onOpened, onUpdate }: any) {
   const [done, setDone] = useState('');
   const [marking, setMarking] = useState(false);
   const web = /^https?:\/\//i.test(jobHref(job.url) || '');
+  const recruiter = Boolean(job.via_recruiter);
   useEffect(() => {
-    if (!web) return undefined;
+    if (!web || recruiter) return undefined;
     let current = true;
     fetchApplicationPrompt(job.id).then(data => { if (current) setInfo(data); })
       .catch(err => { if (current) setError(err.message); });
     return () => { current = false; };
-  }, [job.id, job.url, job.doc_kinds]);
+  }, [job.id, job.url, job.doc_kinds, recruiter]);
+  if (recruiter) return <section className="detail-section"><p>{RECRUITER_HINT}. To apply here anyway, clear <b>Working with a recruiter</b> on the Overview tab.</p></section>;
   if (!web) return <section className="detail-section"><p>This job has no web address to apply at.</p></section>;
   const start = async () => {
     setError('');
@@ -194,6 +196,15 @@ function Overview({ job, actions }: any) {
       <Icon name="user" />
       <div><h3>Referred by</h3>
         <ReferredBy job={job} referrals={companyReferrals.get(job.company) || []} onUpdate={onUpdate} />
+      </div>
+    </div>
+    <div className="overview-line">
+      <Icon name="Contacts" />
+      <div><h3>Recruiter</h3>
+        <label className="recruiter-check">
+          <input type="checkbox" checked={Boolean(job.via_recruiter)} onChange={e => onUpdate(job.id, { via_recruiter: e.target.checked })} />
+          Working with a recruiter, so I shouldn't apply myself
+        </label>
       </div>
     </div>
     {applied && <div className={'overview-line' + (askingDetails ? ' applied-ask' : '')}>
@@ -291,6 +302,7 @@ function Detail({ job, actions }: any) {
     <h2>{posting ? <a href={posting} target="_blank" rel="noopener noreferrer">{job.title}</a> : job.title}</h2>
     <p className="detail-number" title="Job number, for referring to this job when talking to Claude">#{job.id}</p>
     {applyTag(applyRow) && <p className="apply-line"><ApplyTag row={applyRow} /> {applyTag(applyRow)?.title}</p>}
+    {job.via_recruiter ? <p className="apply-line"><RecruiterTag job={job} /> {RECRUITER_HINT}.</p> : null}
     <dl className="facts">
       <div><Icon name="Jobs" /><dt>Salary</dt><dd title={job.salary}>{salary}{job.salary_confidence === 'flag' && <small> (estimated)</small>}</dd></div>
       <div><Icon name="layers" /><dt>Level</dt><dd>
@@ -303,8 +315,8 @@ function Detail({ job, actions }: any) {
       <div><Icon name="Interviewing" /><dt>Found</dt><dd title={job.date_found}>{formatWhen(job.date_found) || job.date_found}</dd></div>
     </dl>
     {posting && <a className="posting-cta" href={posting} target="_blank" rel="noopener noreferrer"
-      title="Open the original job posting to read the full description or apply">
-      <Icon name="link" />View job posting &amp; apply ↗</a>}
+      title={job.via_recruiter ? 'Open the original job posting to read the full description' : 'Open the original job posting to read the full description or apply'}>
+      <Icon name="link" />{job.via_recruiter ? 'View job posting ↗' : 'View job posting & apply ↗'}</a>}
     <div className="detail-tabs">
       {['Overview', 'Documents', 'Interviews', 'Apply'].map(name => <button key={name} aria-pressed={name === tab} onClick={() => setTab(name)}>
         {name}{name === 'Documents' && (actions.generatingIds.has(job.id) ? ' …' : job.doc_kinds ? ' •' : '')}
@@ -320,7 +332,8 @@ function Detail({ job, actions }: any) {
 
 export default function JobBrowser(props) {
   const { jobs, sort, onSort, selectedId, detailOpen, onSelect, filters, total, digest, loading, selectedIds, onToggleSelect, onSelectShown, bulk } = props;
-  const allShown = jobs.length > 0 && jobs.every(job => selectedIds.has(job.id));
+  const selectable = jobs.filter(canSelect);
+  const allShown = selectable.length > 0 && selectable.every(job => selectedIds.has(job.id));
   const [table, setTable] = useState(false);
   const current = jobs.find(job => job.id === selectedId) || jobs[0];
   // Read once per render; the 30s auto-refresh re-renders, so a "Just added"
@@ -339,7 +352,7 @@ export default function JobBrowser(props) {
     {filters}
     {bulk}
     <div className="results-bar">
-      <input type="checkbox" checked={allShown} disabled={!jobs.length} onChange={() => onSelectShown(!allShown)}
+      <input type="checkbox" checked={allShown} disabled={!selectable.length} onChange={() => onSelectShown(!allShown)}
         aria-label="Select all shown jobs" title={allShown ? 'Unselect all shown jobs' : 'Select all shown jobs'} />
       <span>{loading ? 'Loading…' : 'Showing ' + jobs.length + ' of ' + total}</span>
       <button className="icon-btn" title={table ? 'Split view' : 'Table view'} onClick={() => setTable(!table)}>
@@ -364,20 +377,22 @@ export default function JobBrowser(props) {
         {jobs.map(job => {
           const salary = formatSalaryRange(job) || job.salary;
           return <div key={job.id} className="job-row">
-            <label className="job-check"><input type="checkbox" checked={selectedIds.has(job.id)} onChange={() => onToggleSelect(job.id)}
+            <label className="job-check" title={canSelect(job) ? undefined : RECRUITER_HINT}><input type="checkbox" checked={selectedIds.has(job.id) && canSelect(job)} disabled={!canSelect(job)} onChange={() => onToggleSelect(job.id)}
               aria-label={`Select ${job.title} at ${job.company}`} /></label>
             <button className="job-item" aria-current={job.id === current.id}
             title={'#' + job.id + ' · ' + job.title + ' · ' + job.company} onClick={() => onSelect(job.id)}>
             <CompanyMark name={job.company} logo={props.logos.get(job.company)} />
             <span className="job-copy"><strong>{job.title}</strong>
               <span>#{job.id} · {props.favoriteCompanies.has(job.company) && '★ '}{job.company}{salary && ' · ' + salary}</span>
+              {job.referred_by && <span className="job-referral" title={'Referred by ' + job.referred_by}>↪ Referred by {job.referred_by}</span>}
             </span>
             <span className="job-side">
               <span className="job-stage"><i style={{ background: STATUS_COLORS[job.status] }} />{job.status === 'new' ? 'New' : job.status}</span>
               {job.date_found && <time className="job-found" dateTime={job.date_found} title={'Found ' + job.date_found}>{formatShortDate(job.date_found)}</time>}
               {isRecentlyAdded(job, now) && <span className="just-added" title={addedTitle(job)}>Just added</span>}
+              <RecruiterTag job={job} />
               <ApplyTag row={props.applyRows.get(job.id)} />
-              {!applyTag(props.applyRows.get(job.id)) && docsReady(job) && READY_BADGE_STATUSES.includes(job.status) && !props.generatingIds.has(job.id) &&
+              {!applyTag(props.applyRows.get(job.id)) && docsReady(job) && canSelect(job) && READY_BADGE_STATUSES.includes(job.status) && !props.generatingIds.has(job.id) &&
                 <span className="docs-ready" title="Resume and cover letter ready — time to apply">✓ Docs ready</span>}
             </span>
           </button></div>;

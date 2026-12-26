@@ -129,6 +129,16 @@
   font-size: 12px; font-weight: 600; line-height: 1.5; white-space: nowrap;
 }
 .job-item[aria-current=true] .docs-ready { background: var(--ready); color: #10223a; }
+/* "Via recruiter" badge: the person shouldn't apply for this job themselves. */
+.recruiter-tag {
+  display: inline-block; padding: 1px 8px; border-radius: 999px;
+  background: var(--notice-bg); color: var(--notice-text); border: 1px solid currentColor;
+  font-size: 12px; font-weight: 600; line-height: 1.5; white-space: nowrap;
+}
+.recruiter-check { display: flex; align-items: center; gap: 8px; margin-top: 6px; cursor: pointer; }
+.recruiter-check input { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--primary); }
+.job-check:has(:disabled), .job-check input:disabled, .cell-select:has(:disabled), .cell-select input:disabled { cursor: not-allowed; }
+.job-check input:disabled, .cell-select input:disabled { opacity: .4; }
 .digest { justify-content: center; font: inherit; padding: 12px; margin: 16px var(--gutter) 30px; }
 .digest:not(:disabled):hover, .job-controls .multi-select-btn:hover { background: var(--selected); }
 .table-view .jobs-toolbar { padding: 0 0 12px; max-width: 780px; }
