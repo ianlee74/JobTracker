@@ -8,12 +8,13 @@ export const hasWebPosting = (job) => /^https?:\/\//i.test(jobHref(job.url) || '
 /** Whether the job can be ticked for the bulk actions. One a recruiter is handling can't, so it is never applied to by accident. */
 export const canSelect = (job) => !job.via_recruiter;
 
-export function bulkTargets(selected: any[]) {
+/** canGenerate: missing documents can be written, so jobs without them can be applied to as well. */
+export function bulkTargets(selected: any[], canGenerate = false) {
   const open = selected.filter(job => READY_BADGE_STATUSES.includes(job.status));
   return {
     interested: selected.filter(job => job.status === 'new'),
     generate: open.filter(job => !docsReady(job)),
-    apply: open.filter(job => docsReady(job) && hasWebPosting(job)),
+    apply: open.filter(job => (canGenerate || docsReady(job)) && hasWebPosting(job)),
   };
 }
 
@@ -24,12 +25,13 @@ export const wantsDocs = (before: any, job: any) => job?.status === 'Interested'
 export const stillWantsDocs = (job: any) => READY_BADGE_STATUSES.includes(job.status) && !docsReady(job);
 
 /** Why some ticked jobs can't be applied to yet, or '' when all can. */
-export function applyBlockers(selected: any[]) {
-  const { apply, generate } = bulkTargets(selected);
-  const local = selected.filter(job => READY_BADGE_STATUSES.includes(job.status) && docsReady(job) && !hasWebPosting(job)).length;
-  const closed = selected.length - apply.length - generate.length - local;
+export function applyBlockers(selected: any[], canGenerate = false) {
+  const open = selected.filter(job => READY_BADGE_STATUSES.includes(job.status));
+  const missing = canGenerate ? 0 : open.filter(job => !docsReady(job)).length;
+  const local = open.filter(job => (canGenerate || docsReady(job)) && !hasWebPosting(job)).length;
+  const closed = selected.length - open.length;
   return [
-    generate.length && `${generate.length} without documents`,
+    missing && `${missing} without documents`,
     local && `${local} with no web address`,
     closed && `${closed} already applied to or closed`,
   ].filter(Boolean).join(', ');

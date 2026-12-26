@@ -7,7 +7,7 @@ import { renderMarkdown } from './markdown';
 // The assistant's panel: the conversation with Claude, the questions and permissions it waits on,
 // and the applications waiting for the person. Its state lives in the main process
 // (main/assistant-session.ts); this only draws it and sends answers back.
-export default function Assistant({ state, queue, onCall, onStart, onReview, canReview, onHide, onSelect, width, onWidth }: any) {
+export default function Assistant({ state, queue, onCall, onStart, stopped, onReview, canReview, onHide, onSelect, width, onWidth }: any) {
   const [text, setText] = useState('');
   const log = useRef<any>(null);
   const atEnd = useRef(true);
@@ -44,7 +44,7 @@ export default function Assistant({ state, queue, onCall, onStart, onReview, can
       const el = e.currentTarget;
       atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
     }}>
-      {!state?.items?.length && <p className="settings-hint">{'Tick jobs that have documents in the jobs list and choose Start applying. Claude fills them in, in Chrome, and asks its questions here.'}
+      {!state?.items?.length && <p className="settings-hint">{'Tick jobs in the jobs list and choose Start applying. Once their documents are ready, Claude fills in the applications in Chrome and asks its questions here.'}
         {left.length > 0 && ' ' + left.map(q => '#' + q.job_id).join(', ') + (left.length === 1 ? ' is' : ' are') + ' left from before.'}</p>}
       {state?.items?.map(item => <Message key={item.id} item={item} />)}
     </div>
@@ -60,7 +60,7 @@ export default function Assistant({ state, queue, onCall, onStart, onReview, can
     </div>}
 
     <form onSubmit={e => { e.preventDefault(); send(); }}>
-      {!running && left.length > 0 && <button type="button" className="clear-btn" onClick={() => onStart()}>{resumeLabel(left)}</button>}
+      {(!running || stopped) && left.length > 0 && <button type="button" className="clear-btn" onClick={() => onStart()}>{resumeLabel(left)}</button>}
       <textarea rows={2} value={text} aria-label="Message to the assistant" placeholder={pending.length ? 'Or tell Claude something else' : paused ? 'Message Claude to carry on' : 'Message Claude'}
         onChange={e => setText(e.target.value)}
         onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />

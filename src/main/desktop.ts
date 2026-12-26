@@ -26,7 +26,7 @@ export async function desktopCall(cmd: string, args: any, win: BrowserWindow | n
       const personId = Number(args?.personId);
       switch (args?.op) {
         case "state": return a.assistantState(personId);
-        case "start": return a.startAssistant(personId, String(args?.text ?? ""), Array.isArray(args?.jobIds) ? args.jobIds.map(Number) : []);
+        case "start": return a.startAssistant(personId, String(args?.text ?? ""), Array.isArray(args?.jobIds) ? args.jobIds.map(Number) : [], args?.later === true);
         case "review": return a.reviewAnswers(personId);
         case "reply": a.assistantReply(personId, String(args?.text ?? "")); break;
         case "answer": await a.assistantAnswer(personId, String(args?.id ?? ""), { text: args?.text === undefined ? undefined : String(args.text), allow: args?.allow, exact: args?.exact === true, answers: args?.answers }); break;

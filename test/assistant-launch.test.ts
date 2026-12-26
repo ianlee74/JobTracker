@@ -12,6 +12,10 @@ test("only the subscription's own sign-in is used, which Claude in Chrome needs"
 test("the conversation says which jobs were picked, or which are being resumed", () => {
   const queue = [{ job_id: 9, status: "queued" }, { job_id: 5, status: "needs_you", note: "Colour?" }, { job_id: 4, status: "applied" }];
   expect(startRequest([9], queue)).toMatchObject({ shown: "Apply to #9", text: expect.stringContaining("#9") });
+  // One of the same pick whose documents came later waits its turn, so it isn't taken by its number.
+  const later = startRequest([9], queue, undefined, true);
+  expect(later).toMatchObject({ shown: "Documents ready: apply to #9", text: expect.stringMatching(/finish that one first.*next_application, without a job_id/) });
+  expect(later.text).not.toContain("just picked");
   expect(startRequest([], queue)).toMatchObject({ shown: "Resume #9, #5", text: expect.stringContaining("#5 (Colour?)") });
 });
 

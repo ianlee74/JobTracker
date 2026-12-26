@@ -224,6 +224,12 @@ does one flagged `via_recruiter`; `applyRefusal` ([application.ts](src/core/appl
 every way to apply. The person clicks Submit. Neither tool is available to
 automated search runs.
 
+Start applying also takes jobs without documents. The page (`applyWaiting` in [App.tsx](src/renderer/App.tsx))
+remembers them while it writes their documents, one job at a time, and queues each when it has both, so the queue only
+ever holds jobs that can be filled in. It passes the pick's earlier jobs (`earlier_ids`), which keeps
+their order and finished rows. Like the documents line itself, the waiting list ends with the page. If the
+person stopped the assistant, later jobs are queued without starting it again.
+
 **The assistant** ([assistant.ts](src/main/assistant.ts)) is a windowless `claude -p` process per person
 that speaks stream-json both ways, on their Claude subscription with API keys and tokens removed,
 with `--chrome` and the app's own MCP server. None of the person's Claude settings are loaded, and it

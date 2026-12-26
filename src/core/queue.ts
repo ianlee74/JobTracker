@@ -67,14 +67,21 @@ function counts(personId: number) {
  * person just picked. The last run's finished rows are cleared first. A job in progress or ready
  * is left alone; one that needed the person is tried again. Jobs that
  * can't be applied to are returned with the reason.
+ *
+ * Jobs picked together can arrive one by one, as their documents are written. earlierIds are the
+ * ones of the same pick already added: they stay ahead of these, and finished rows are kept.
  */
-export function enqueueApplications(personId: number, jobIds: number[]) {
+export function enqueueApplications(personId: number, jobIds: number[], earlierIds: number[] = []) {
   settle(personId);
   const rejected: { job_id: number; reason: string }[] = [];
   db.exec('BEGIN');
   try {
-    db.prepare("DELETE FROM application_queue WHERE person_id = ? AND status IN ('applied', 'skipped')").run(personId);
-    const ids = [...new Set(jobIds)];
+    const finished = db.prepare("SELECT job_id FROM application_queue WHERE person_id = ? AND status IN ('applied', 'skipped')").all(personId);
+    for (const { job_id } of finished) {
+      if (!earlierIds.length || jobIds.includes(job_id)) db.prepare('DELETE FROM application_queue WHERE job_id = ?').run(job_id);
+    }
+    const waiting = db.prepare("SELECT job_id FROM application_queue WHERE person_id = ? AND status = 'queued'").all(personId).map(r => r.job_id);
+    const ids = [...new Set([...earlierIds.filter(id => waiting.includes(id)), ...jobIds])];
     const { first } = db.prepare('SELECT COALESCE(MIN(position), 1) AS first FROM application_queue WHERE person_id = ?').get(personId);
     for (const [i, id] of ids.entries()) {
       const job = getJob({ id });
