@@ -23,6 +23,8 @@ export interface Interview {
   turns: InterviewSoFar["turns"];
   /** What Claude wrote, with the person's edits. The version changes only when Claude writes a new one. */
   draft?: { version: number; text: string; note: string };
+  /** The suggested answer the draft started as, when the person customizes one: its label and text. */
+  from?: { label: string; text: string };
   /** What the person is typing, kept so that hiding the panel doesn't lose it. */
   typed: string;
   /** The person asked for the draft now; stays until there is one. */
@@ -234,12 +236,12 @@ export class AssistantSession {
       iv.typed = "";
     }
     // Opened again: Claude's last question or draft is still there.
-    if (!text && !o.write && !iv.error && iv.turns.length) return;
+    if (!text && !o.write && !iv.error && (iv.turns.length || iv.draft)) return;
     iv.write ||= o.write === true;
     iv.busy = true;
     iv.error = "";
     this.changed();
-    void this.interviewer(jobOf(pending.question), pending.question, { turns: iv.turns, draft: iv.draft?.text, write: iv.write }).then(
+    void this.interviewer(jobOf(pending.question), pending.question, { turns: iv.turns, draft: iv.draft?.text, from: iv.from?.label, write: iv.write }).then(
       (turn) => {
         if ("ask" in turn) iv.turns.push({ who: "claude", text: turn.ask });
         else {
@@ -254,6 +256,28 @@ export class AssistantSession {
       iv.busy = false;
       this.changed();
     });
+  }
+
+  /**
+   * Opens a suggested answer as the draft, for the person to edit or have changed. What they said in
+   * an interview before stays; opening the same suggestion again goes on with their version of it.
+   */
+  customize(id: string, from: { label: string; text: string }) {
+    const pending = this.state.pending.find((p) => p.id === id);
+    if (!pending?.question || !from.text.trim()) return;
+    const iv = (pending.interview ??= { turns: [], typed: "", write: false, busy: false, error: "" });
+    if (iv.busy || (iv.draft && iv.from?.label === from.label)) return;
+    Object.assign(iv, { from, draft: { version: (iv.draft?.version ?? 0) + 1, text: from.text, note: "" }, write: false, error: "" });
+    this.changed();
+  }
+
+  /** Back to the choices. A suggestion that was opened and left as it was is as if it never was opened. */
+  leaveInterview(id: string) {
+    const pending = this.state.pending.find((p) => p.id === id);
+    const iv = pending?.interview;
+    if (!iv?.from || iv.busy || iv.turns.length || iv.typed.trim() || iv.draft?.text !== iv.from.text) return;
+    delete pending!.interview;
+    this.changed();
   }
 
   /** Keeps what the person has typed or changed so far. */

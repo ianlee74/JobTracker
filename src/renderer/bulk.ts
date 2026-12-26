@@ -86,6 +86,16 @@ export const asksAbout = (pending: any[], jobId: number) =>
 export const canInterview = (ask: any) =>
   !ask.salary && !ask.question?.multiSelect && !(ask.question?.options ?? []).some(o => /^done\b/i.test(o.label));
 
+/**
+ * The answer a choice drafts, to start from when customizing it; '' when the choice isn't a draft.
+ * Claude labels these "Draft: ..." and gives the text, often in quotes, below the label.
+ */
+export function draftText(ask: any, option: any): string {
+  if (!canInterview(ask) || !/^draft\b/i.test(option.label)) return '';
+  const text = (option.preview || option.description || '').trim();
+  return /^"[^"]*"$|^“[^“”]*”$/.test(text) ? text.slice(1, -1).trim() : text;
+}
+
 /** "812 characters · 140 words", to hold against a form's limit. */
 export function lengthText(text: string): string {
   const t = text.trim();

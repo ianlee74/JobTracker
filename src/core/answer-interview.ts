@@ -17,6 +17,8 @@ export interface InterviewSoFar {
   turns: { who: 'claude' | 'person'; text: string }[];
   /** The draft as it stands, with the person's own edits. */
   draft?: string;
+  /** The suggested answer the draft started as, by its label, when they chose to customize one. */
+  from?: string;
   /** Write now, without asking more. */
   write?: boolean;
 }
@@ -44,7 +46,7 @@ export function interviewInstruction(question: any, so: InterviewSoFar): string 
   const said = so.turns.map(t => `${t.who === 'claude' ? 'You' : 'The person'}: ${t.text}`);
   return [
     `# The question to answer\n\nAs the assistant that fills in the form put it to the person:\n\n${question.question}`,
-    ideas.length ? `# Answers it had suggested\n\nThe person chose to be interviewed instead. They are guesses, not facts.\n\n${ideas.join('\n')}` : '',
+    ideas.length ? `# Answers it had suggested\n\n${so.from ? `The person took "${so.from}" to work from; the current draft is what it is now. The others are guesses, not facts.` : 'The person chose to be interviewed instead. They are guesses, not facts.'}\n\n${ideas.join('\n')}` : '',
     said.length ? `# The interview so far\n\n${said.join('\n\n')}` : '',
     so.draft ? `# The current draft, with the person's own edits\n\n${so.draft}` : '',
     `# Now\n\n${so.draft ? `Make only this change to the draft: "${latest || 'improve it'}". Anything they asked for before is already dealt with, and the draft may undo it on purpose. Keep the rest word for word where the change allows. ${mustWrite(so) ? 'Don\'t ask anything.' : 'Ask only if you can\'t do it without a fact you don\'t have.'}`

@@ -251,7 +251,7 @@ person can have Claude interview them about it. This doesn't go through the assi
 busy with other forms for minutes. Each turn is one generation through the provider list with the whole
 interview in it, and returns the next question or a draft. The interview is kept with its question in
 `AssistantSession`, with what the person is typing, so hiding the panel, a failed turn, a restart or Claude repeating the
-question loses nothing. It also goes on while the assistant is paused. If the question goes away first, what they said is left in the panel's log. Only the approved
+question loses nothing. **Customize** on a suggested draft opens the same view with that draft in it, without a generation until the person asks for a change. It also goes on while the assistant is paused. If the question goes away first, what they said is left in the panel's log. Only the approved
 text reaches the assistant, to be entered word for word.
 
 The session must see the real database. The Claude desktop app is a packaged Windows app, so a new

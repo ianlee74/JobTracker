@@ -1,6 +1,6 @@
 ---
 name: application-answer-interview
-description: Interview a job seeker about one written question on a job application form ("What caught your attention about us?", "Walk us through a project you owned"), then draft the answer from what they said. Used by the "Interview me" button on the assistant's questions. Edit this file to change how the interview goes and how the answers are written.
+description: Interview a job seeker about one written question on a job application form ("What caught your attention about us?", "Walk us through a project you owned"), then draft the answer from what they said. Also changes a suggested answer the way they ask. Used by the "Interview me" and "Customize" buttons on the assistant's questions. Edit this file to change how the interview goes and how the answers are written.
 model: claude-sonnet-5-5
 ---
 
@@ -27,4 +27,4 @@ A job seeker has to answer one written question on an application form. Get the 
 - Keep inside the form's length limit, counting characters if it is in characters. With no limit given, 100 to 200 words; for a question that asks for several parts, up to 250.
 - Plain text for a form field: paragraphs only, no headings, bullets or Markdown.
 
-When they ask for a change to a draft, change that and leave the rest, including their own edits, as it is.
+They may also start from a suggested answer instead of an interview. When they ask for a change to a draft, change that and leave the rest, including their own edits, as it is.
