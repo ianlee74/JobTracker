@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ASSISTANT_WIDTH, assistantMax, assistantStatus, clampAssistant, questionAnswer, resumeLabel, unfinished } from './bulk';
+import { ASSISTANT_WIDTH, asksAbout, assistantMax, assistantStatus, clampAssistant, questionAnswer, resumeLabel, unfinished } from './bulk';
 import Icon from './Icon';
 import { renderMarkdown } from './markdown';
 
@@ -33,7 +33,7 @@ export default function Assistant({ state, queue, onCall, onStart, onHide, onSel
       <Icon name="assistant" size={18} /><strong>Assistant</strong>
       <span className="assistant-status" role="status">{assistantStatus(state)}</span>
       {running && <button type="button" className="link-btn" title="End this conversation. The queue stays; the forms stay open in Chrome." onClick={() => {
-        if (state.status === 'idle' || window.confirm('End this conversation? Claude stops where it is. The queue and the forms open in Chrome stay.')) onCall('close');
+        if ((state.status === 'idle' && !pending.length) || window.confirm('End this conversation? Claude stops where it is. The queue and the forms open in Chrome stay.')) onCall('close');
       }}>End</button>}
       <button type="button" className="icon-btn" aria-label="Hide assistant" title="Hide (it keeps working)" onClick={onHide}><Icon name="close" size={16} /></button>
     </header>
@@ -53,6 +53,7 @@ export default function Assistant({ state, queue, onCall, onStart, onHide, onSel
       {pending.map(p => p.kind === 'question'
         ? <Question key={p.id} ask={p} onAnswer={text => onCall('answer', { id: p.id, text })} />
         : <Approval key={p.id} ask={p} onAnswer={allow => onCall('answer', { id: p.id, allow })} />)}
+      <Waiting queue={queue.filter(q => !asksAbout(pending, q.job_id))} running={running} onCall={onCall} onStart={onStart} onSelect={onSelect} />
     </div>}
 
     <form onSubmit={e => { e.preventDefault(); send(); }}>
@@ -87,10 +88,6 @@ function Resizer({ width, onWidth }: any) {
 }
 
 function Message({ item }: any) {
-  if (item.kind === 'steps') return <details className="assistant-steps">
-    <summary>{item.steps.at(-1)}{item.steps.length > 1 && <span> · {item.steps.length} steps</span>}</summary>
-    <ol>{item.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
-  </details>;
   // renderMarkdown escapes the text before adding markup.
   if (item.kind === 'assistant') return <div className="assistant-msg" dangerouslySetInnerHTML={{ __html: renderMarkdown(item.text) }} />;
   return <p className={'assistant-' + item.kind}>{item.text}</p>;

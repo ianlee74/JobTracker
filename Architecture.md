@@ -227,7 +227,10 @@ that speaks stream-json both ways, on their Claude subscription with API keys an
 with `--chrome` and the app's own MCP server. None of the person's Claude settings are loaded, and it
 has no shell or file-writing tools. [assistant-session.ts](src/main/assistant-session.ts) keeps the
 conversation in the main process, so a page reload loses nothing, and
-[Assistant.tsx](src/renderer/Assistant.tsx) draws it. Claude Code sends each browser action to the app as a
+[Assistant.tsx](src/renderer/Assistant.tsx) draws it. It leaves out Claude's actions and what it says between
+them; decisions reach the person through the note of `finish_application`. Questions don't hold Claude up: each is answered at once with
+"the answer will come as a message", and stays on screen until then. A job recorded as `needs_you` with no
+question makes the session tell Claude to ask one. Claude Code sends each browser action to the app as a
 `can_use_tool` request; [assistant-policy.ts](src/main/assistant-policy.ts) allows what filling in the
 queued jobs needs and turns the rest into questions for the person. Recognizing Submit there
 is a safeguard by name, not a guarantee. The process lives until it is closed or the app quits: a new

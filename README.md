@@ -275,11 +275,14 @@ tagged in the list and its details: **Applying…**, **Ready to submit** or **Ap
 applying to always go ahead of ones left from before. **Copy prompt** is for a Claude Code
 session you started yourself.
 
-The **assistant** (the speech bubble in the title bar) is where Claude reports and asks:
+The **assistant** (the speech bubble in the title bar) is where Claude asks its questions and tells
+you about decisions it made for you, such as an answer it inferred. It doesn't report each step; the
+panel's heading says whether it is working or waiting for you.
 
 - Answer its questions by picking a choice or writing your own, or send it a message at any time.
-  Each question has its own **Answer** button: Claude goes on with that application while the other
-  questions wait. **Skip** leaves the field blank.
+  Whatever a form needs from you is asked here, and Claude fills in your answer; you only go to the
+  form to sign in, pass a CAPTCHA, review and submit. Each question has its own **Answer** button, and
+  Claude goes on with other applications while questions wait. **Skip** leaves the field blank.
   Drag the panel's left edge to change its width.
   **Stop** interrupts what it is doing; **End** closes the conversation. Hiding the panel does neither.
 - Jobs that wait for you are listed with **I submitted it**, which marks the job Applied, and

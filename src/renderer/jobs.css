@@ -478,9 +478,8 @@ table .company-mark, .company-header .company-mark {
 .assistant-msg > :first-child { margin-top: 0; }
 .assistant-msg > :last-child { margin-bottom: 0; }
 .assistant-user { align-self: flex-end; max-width: 88%; padding: 7px 11px; border-radius: 12px; background: var(--primary); color: #fff; white-space: pre-wrap; }
-.assistant-note, .assistant-steps { color: var(--text-muted); font-size: 13px; }
+.assistant-note { color: var(--text-muted); font-size: 13px; }
 .assistant-error { padding: 8px 10px; border: 1px solid var(--status-no-longer-available); border-radius: 8px; }
-.assistant-steps ol { margin: 6px 0 0; padding-left: 22px; }
 .assistant-waiting { flex: none; max-height: 32%; overflow: auto; list-style: none; margin: 0; padding: 4px 12px; border-top: 1px solid var(--border); }
 .assistant-waiting li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; padding: 7px 0; }
 .assistant-waiting li + li { border-top: 1px solid var(--border); }
@@ -489,6 +488,7 @@ table .company-mark, .company-header .company-mark {
 .assistant-row-actions { flex-basis: 100%; display: flex; gap: 8px; }
 .assistant-row-actions button { font-size: 13px; padding: 4px 9px; }
 .assistant-asks { flex: none; max-height: 60%; overflow: auto; border-top: 1px solid var(--border); }
+.assistant-asks .assistant-waiting { max-height: none; }
 .assistant-ask { display: flex; flex-direction: column; gap: 10px; padding: 12px; background: var(--card); }
 .assistant-ask + .assistant-ask { border-top: 1px solid var(--border); }
 .assistant-ask pre { margin: 0; max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; }

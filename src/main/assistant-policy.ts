@@ -145,20 +145,15 @@ function answersText(input: any): string {
   return lines.length ? lines.join("\n\n") : pretty(input);
 }
 
-const STEPS: Record<string, string> = {
-  tabs_context_mcp: "Looking at the open tabs", tabs_create_mcp: "Opening a tab", tabs_close_mcp: "Closing a tab", computer: "Working on the page",
-  find: "Looking for a field", form_input: "Filling in a field", get_page_text: "Reading the page", read_page: "Reading the page", file_upload: "Attaching a file",
-  next_application: "Taking the next job", finish_application: "Recording the result", get_application_profile: "Reading your answers", ToolSearch: "",
-};
+const OUTCOMES: Record<string, string> = { ready: "is ready to submit", applied: "is recorded as applied", closed: "is no longer available", skipped: "was skipped" };
 
-/** One short line per action for the panel, or none for the ones not worth showing. */
-export function stepLines(tool: string, input: any): string[] {
-  return actionsOf(tool.replace("mcp__jobtracker__", ""), input).map(({ name, input: i }) => {
-    if (typeof i.action_summary === "string" && i.action_summary) return i.action_summary;
-    if (name === "navigate") return `Opening ${hostOf(i.url) || i.url}`;
-    if (name === "file_upload") return `Attaching ${[i.paths].flat().map((p: any) => path.basename(String(p))).join(", ")}`;
-    if (name === "finish_application") return `Recording job #${i.job_id} as ${String(i.result ?? "").replace("_", " ")}`;
-    if (name === "computer" && ["screenshot", "zoom", "scroll", "scroll_to", "wait"].includes(i.action)) return "Looking at the page";
-    return STEPS[name] ?? name.replace(/_/g, " ");
-  }).filter(Boolean);
+/**
+ * What the panel says about a recorded result: for a filled-in form, only the decisions Claude made
+ * for the person (the note). A job that needs the person says nothing, since its question follows.
+ */
+export function outcomeLine(input: any): string {
+  const note = String(input?.note ?? "").trim();
+  const outcome = OUTCOMES[input?.result];
+  if (!outcome || (input.result === "ready" && !note)) return "";
+  return `**#${input.job_id} ${outcome}.**${note ? ` ${note}` : ""}`;
 }

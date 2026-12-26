@@ -67,5 +67,9 @@ export function assistantStatus(state: any): string {
   return { starting: 'Starting…', working: 'Working…', idle: 'Ready', stopped: 'Stopped' }[state.status] ?? '';
 }
 
+/** Whether a question on screen is about this job (Claude puts the job's number in it). */
+export const asksAbout = (pending: any[], jobId: number) =>
+  pending.some(p => new RegExp(`#${jobId}(?!\\d)`).test(`${p.question?.header} ${p.question?.question}`));
+
 /** The answer to one of Claude's questions: what was chosen, and what the person wrote. */
 export const questionAnswer = (picked: string[], own: string) => [...picked, own.trim()].filter(Boolean).join(', ');
