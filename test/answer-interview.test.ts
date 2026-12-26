@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { MAX_QUESTIONS, interviewInstruction, parseTurn, type InterviewSoFar, type InterviewTurn } from "../src/core/answer-interview.js";
 import { loadSkill } from "../src/core/generate.js";
 import { AssistantSession, type SavedSession } from "../src/main/assistant-session.js";
-import { canInterview, lengthText } from "../src/renderer/bulk.js";
+import { canInterview, draftText, lengthText } from "../src/renderer/bulk.js";
 
 // The interview about one written question: what Claude is told and how its reply is read
 // (core/answer-interview.ts), and the conversation kept with the question (main/assistant-session.ts).
@@ -57,6 +57,55 @@ test("an interview ends in a draft the person edits, and that very text goes to 
   s.answer("a:0", "Second,\n\nedited", true);
   expect(sent.at(-1).message.content).toMatch(/exactly as it is[\s\S]*\n---\nSecond,\n\nedited\n---$/);
   expect(s.state.pending).toEqual([]);
+});
+
+test("a suggested draft can be edited or changed by Claude, without an interview", async () => {
+  const { s, sent, asked, iv, says } = session();
+  const before = sent.length;
+  const from = { label: "Draft: the billing move", text: "I moved billing." };
+  s.customize("a:0", from);
+  s.interview("a:0"); // opened again
+  expect(asked).toHaveLength(0);
+  expect(iv()).toMatchObject({ busy: false, turns: [], from, draft: { version: 1, text: "I moved billing.", note: "" } });
+  s.saveInterview("a:0", undefined, { text: "I moved our billing.", version: 1 });
+  s.leaveInterview("a:0");
+  s.customize("a:0", from); // the same one again: their version stays
+  expect(iv()!.draft).toMatchObject({ version: 1, text: "I moved our billing." });
+  s.interview("a:0", { text: "Name the team", draft: { text: "I moved all our billing.", version: 1 } });
+  s.customize("a:0", { label: "Other", text: "Not while Claude writes" });
+  expect(asked[0]!.so).toMatchObject({ draft: "I moved all our billing.", from: from.label, turns: [{ who: "person", text: "Name the team" }] });
+  await says({ draft: "Our team moved billing.", note: "" });
+  expect(iv()).toMatchObject({ from, draft: { version: 2, text: "Our team moved billing." } });
+  s.customize("a:0", { label: "Other", text: "Another draft" });
+  expect(iv()).toMatchObject({ from: { label: "Other" }, draft: { version: 3, text: "Another draft" }, turns: [{ text: "Name the team" }] });
+  expect(sent).toHaveLength(before);
+  s.answer("a:0", "Another draft, edited", true);
+  expect(sent.at(-1).message.content).toMatch(/exactly as it is[\s\S]*\n---\nAnother draft, edited\n---$/);
+});
+
+test("a suggested draft that was only looked at leaves the question as it was", () => {
+  const { s, asked, iv } = session();
+  s.customize("a:0", { label: "Draft: the billing move", text: "I moved billing." });
+  s.leaveInterview("a:0");
+  expect(iv()).toBeUndefined();
+  s.interview("a:0");
+  expect(asked).toHaveLength(1);
+  s.leaveInterview("a:0");
+  expect(iv()).toBeDefined();
+});
+
+test("only drafts can be customized, without the quotes around them", () => {
+  const text = (description: string, label = "Draft: a", q: any = {}) => draftText({ question: { ...question, ...q } }, { label, description });
+  expect(text('"I moved billing."')).toBe("I moved billing.");
+  expect(text("“I moved billing.”")).toBe("I moved billing.");
+  expect(text('"Fast" and "simple"')).toBe('"Fast" and "simple"');
+  expect(text("LinkedIn", "LinkedIn")).toBe("");
+  expect(text("I moved billing.", "Draft: a", { multiSelect: true })).toBe("");
+  expect(draftText({ question }, { label: "Draft: a" })).toBe("");
+  expect(draftText({ question }, { label: "Draft: a", description: "Short", preview: "The whole text" })).toBe("The whole text");
+  const told = interviewInstruction(question, { turns: [{ who: "person", text: "Shorter" }], draft: "Edited", from: "Draft: the billing move" });
+  expect(told).toContain('took "Draft: the billing move" to work from');
+  expect(told).not.toContain("chose to be interviewed");
 });
 
 test("a failed turn keeps what was said and can be repeated", async () => {

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ASSISTANT_WIDTH, asksAbout, assistantMax, assistantStatus, canInterview, clampAssistant, lengthText, questionAnswer, resumeLabel, unfinished } from './bulk';
+import { ASSISTANT_WIDTH, asksAbout, assistantMax, assistantStatus, canInterview, clampAssistant, draftText, lengthText, questionAnswer, resumeLabel, unfinished } from './bulk';
 import Icon from './Icon';
 import { dollars, rangeText, salaryAmounts, salaryProblems } from '../shared/salary';
 import { renderMarkdown } from './markdown';
@@ -154,15 +154,30 @@ function Question({ ask, onAnswer, onInterview }: any) {
   const answer = questionAnswer(picked, own);
   const range = ask.salary && rangeText(ask.salary);
   const problems = ask.salary ? salaryProblems(salaryAmounts(answer), [ask.salary]) : [];
-  if (interviewing) return <Interview ask={ask} onSend={onInterview} onUse={text => onAnswer(text, true)} onBack={() => setInterviewing(false)} />;
+  if (interviewing) return <Interview ask={ask} onSend={onInterview} onUse={text => onAnswer(text, true)} onBack={() => { setInterviewing(false); onInterview({ leave: true }); }} />;
+  const iv = ask.interview;
+  // The person's version of one draft is kept, so only going over to another one loses anything.
+  const customize = (label, text) => {
+    if (iv?.draft && iv.from?.label !== label && iv.draft.text !== iv.from?.text
+      && !window.confirm('Start from this draft instead? It replaces the answer you were working on.')) return;
+    setInterviewing(true);
+    onInterview({ from: { label, text } });
+  };
   return <form className="assistant-ask" onSubmit={e => { e.preventDefault(); if (answer) onAnswer(answer); }}>
     <fieldset>
       <legend>{q.question}</legend>
       {ask.salary && <p className="assistant-range">{range ? <>Posted range: <b>{range}</b></> : "JobTracker knows no posted range for this job, so it can't check the amount."}</p>}
-      {(q.options ?? []).map(o => <label key={o.label}>
-        <input type={q.multiSelect ? 'checkbox' : 'radio'} name={ask.id} checked={picked.includes(o.label)} onChange={() => pick(o.label)} />
-        <span><b>{o.label}</b>{o.description && <small>{o.description}</small>}{o.preview && <pre>{o.preview}</pre>}</span>
-      </label>)}
+      {(q.options ?? []).map(o => {
+        const draft = draftText(ask, o);
+        return <div key={o.label} className="assistant-option">
+          <label>
+            <input type={q.multiSelect ? 'checkbox' : 'radio'} name={ask.id} checked={picked.includes(o.label)} onChange={() => pick(o.label)} />
+            <span><b>{o.label}</b>{o.description && <small>{o.description}</small>}{o.preview && <pre>{o.preview}</pre>}</span>
+          </label>
+          {draft && <button type="button" className="link-btn" disabled={iv?.busy} aria-label={`Customize ${o.label}`}
+            title="Edit this draft yourself, or tell Claude what to change" onClick={() => customize(o.label, draft)}>Customize</button>}
+        </div>;
+      })}
       <textarea rows={2} aria-label={`Your own answer to: ${q.question}`} placeholder="Your own answer" value={own} onChange={e => {
         setOwn(e.target.value);
         if (!q.multiSelect && e.target.value) setPicked([]);
@@ -171,8 +186,8 @@ function Question({ ask, onAnswer, onInterview }: any) {
     {problems.length > 0 && <div className="assistant-warn" role="alert"><strong>Outside the posted range</strong>{problems.map(p => <p key={p}>{p}</p>)}</div>}
     <div className="bulk-actions">
       <button type="submit" className="primary-btn" disabled={!answer}>{problems.length ? 'Use it anyway' : 'Answer'}</button>
-      {canInterview(ask) && <button type="button" className="clear-btn" title="Claude asks you about it, then drafts the answer from what you say"
-        onClick={() => { setInterviewing(true); onInterview({}); }}>{ask.interview ? 'Back to the interview' : 'Interview me'}</button>}
+      {canInterview(ask) && <button type="button" className="clear-btn" title={iv?.from ? 'Your version of the draft is kept' : 'Claude asks you about it, then drafts the answer from what you say'}
+        onClick={() => { setInterviewing(true); onInterview({}); }}>{iv?.from ? 'Back to your draft' : iv ? 'Back to the interview' : 'Interview me'}</button>}
       <button type="button" className="link-btn" title="Leave this one blank" onClick={() => onAnswer('')}>Skip</button>
     </div>
   </form>;
@@ -187,8 +202,8 @@ function Interview({ ask, onSend, onUse, onBack }: any) {
   const [typed, setTyped] = useState(iv.typed);
   const [draft, setDraft] = useState(iv.draft?.text ?? '');
   const end = useRef<any>(null);
-  // Only a new draft from Claude replaces the text in the box.
-  useEffect(() => { setDraft(iv.draft?.text ?? ''); }, [version]);
+  // Only a new draft from Claude, or another suggestion, replaces the text in the box.
+  useEffect(() => { setDraft(iv.draft?.text ?? ''); }, [version, iv.from?.label]);
   useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }); }, [iv.turns.length, version, iv.busy]);
 
   const edited = version ? { draft, version } : {};
@@ -199,7 +214,7 @@ function Interview({ ask, onSend, onUse, onBack }: any) {
   const canSend = !iv.busy && Boolean(typed.trim());
   const said = iv.turns.some(t => t.who === 'person');
 
-  return <form className="assistant-ask assistant-interview" aria-label={`Interview about: ${ask.question.question}`} onSubmit={e => { e.preventDefault(); if (canSend) send(); }}>
+  return <form className="assistant-ask assistant-interview" aria-label={`${iv.from ? 'Draft for' : 'Interview about'}: ${ask.question.question}`} onSubmit={e => { e.preventDefault(); if (canSend) send(); }}>
     <strong>{ask.question.question}</strong>
     {iv.turns.map((t, i) => <p key={i} className={t.who === 'person' ? 'assistant-user' : 'assistant-asked'}>{t.text}</p>)}
     {version && <label className="assistant-draft">
@@ -220,7 +235,7 @@ function Interview({ ask, onSend, onUse, onBack }: any) {
     <div className="bulk-actions" ref={end}>
       <button type="submit" className={version ? 'clear-btn' : 'primary-btn'} disabled={!canSend} title="Ctrl+Enter">{version ? 'Ask for changes' : 'Reply'}</button>
       {!version && (said || typed.trim()) && <button type="button" className="clear-btn" disabled={iv.busy} title="Stop asking and write the answer from what you've said" onClick={() => send(true)}>Write it now</button>}
-      <button type="button" className="link-btn" title="The interview is kept" onClick={onBack}>Back to the choices</button>
+      <button type="button" className="link-btn" title={iv.from ? 'Your changes are kept' : 'The interview is kept'} onClick={onBack}>Back to the choices</button>
     </div>
   </form>;
 }

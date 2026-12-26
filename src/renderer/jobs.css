@@ -503,6 +503,7 @@ table .company-mark, .company-header .company-mark {
 .assistant-ask fieldset { display: flex; flex-direction: column; gap: 7px; margin: 0; padding: 0; border: 0; min-width: 0; }
 .assistant-ask legend { font-weight: 600; margin-bottom: 7px; padding: 0; }
 .assistant-ask label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+.assistant-option .link-btn { margin: 2px 0 0 29px; font-size: 13px; }
 .assistant-ask small { display: block; color: var(--text-muted); }
 .assistant-interview > * { margin: 0; overflow-wrap: anywhere; user-select: text; }
 .assistant-interview .assistant-asked { white-space: pre-wrap; }

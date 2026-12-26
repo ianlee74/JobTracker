@@ -295,6 +295,9 @@ panel's heading says whether it is working or waiting for you.
   the form. Other applications carry on meanwhile; that one can be submitted once you've used the answer or
   skipped the question. Interviews use the AI provider set in Settings → AI, as
   documents do, which can be an API key. How it asks and writes is the **Interviewing you for an answer** skill in Settings → Skills.
+- To use a suggested draft with changes, press **Customize** below it. Edit the text yourself, or say
+  what should change ("shorter", "mention the warehouse project") and Claude rewrites it. **Use this
+  answer** puts that exact text on the form.
 - Jobs that wait for you are listed. Review a filled-in form in Chrome, then either press **Approve and
   submit**, and Claude submits that one application, checks that the site received it and marks it
   Applied, or submit it yourself and press **I submitted it**. **Carry on with it**, for a job that needs you, has Claude take it up again. After you submit, Claude also looks
