@@ -2,11 +2,12 @@ import { expect, test } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { assistantArgs, carriesOn, chromeEnv, newIntro, readSaved, resumedIntro, startRequest, writeSaved } from "../src/main/assistant.js";
+import { subscriptionEnv } from "../src/providers/cli.js";
+import { assistantArgs, carriesOn, newIntro, readSaved, resumedIntro, startRequest, writeSaved } from "../src/main/assistant.js";
 
 // How the app starts Claude Code for the assistant (main/assistant.ts).
-test("only the subscription's own sign-in is used, which Claude in Chrome needs", () => {
-  expect(chromeEnv({ PATH: "p", ANTHROPIC_API_KEY: "k", CLAUDE_CODE_OAUTH_TOKEN: "t" })).toEqual({ PATH: "p" });
+test("only Claude Code's saved sign-in is used, so everything runs on one account", () => {
+  expect(subscriptionEnv({ PATH: "p", ANTHROPIC_API_KEY: "k", CLAUDE_CODE_OAUTH_TOKEN: "t" })).toEqual({ PATH: "p" });
 });
 
 test("the conversation says which jobs were picked, or which are being resumed", () => {

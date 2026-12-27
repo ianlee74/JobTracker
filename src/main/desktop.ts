@@ -34,14 +34,18 @@ export async function desktopCall(cmd: string, args: any, win: BrowserWindow | n
         case "interview": a.assistantInterview(personId, String(args?.id ?? ""), args ?? {}); break;
         case "submit": await a.assistantSubmit(personId, Number(args?.jobId)); break;
         case "submitted": a.assistantSubmitted(personId, Number(args?.jobId)); break;
-        case "signIn": await a.assistantSignIn(personId); break;
-        case "signInCode": a.assistantSignInCode(personId, String(args?.code ?? "")); break;
-        case "signInCancel": a.assistantCancelSignIn(personId); break;
         case "stop": a.assistantInterrupt(personId); break;
         case "close": a.closeAssistant(personId); break;
         default: throw new Error(`Unknown assistant call "${args?.op}"`);
       }
       return a.assistantState(personId);
+    }
+    case "claudeSignIn": {
+      const c = await import("./claude-account.js");
+      if (args?.op === "start") await c.startSignIn();
+      else if (args?.op === "code") c.signInCode(String(args?.code ?? ""));
+      else if (args?.op === "cancel") c.cancelSignIn();
+      return c.signInState();
     }
     case "showItemInFolder":
       shell.showItemInFolder(String(args?.path ?? ""));

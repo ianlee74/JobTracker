@@ -1,5 +1,6 @@
 import { useEffect, useState, type MouseEvent } from 'react';
 import { apiUrl, desktop } from './desktop';
+import { SignInButton } from './ClaudeSignIn';
 import Icon from './Icon';
 import { updateButton } from './chrome';
 
@@ -27,7 +28,7 @@ export const TITLEBAR_SLOT_END = 'tb-slot-end';
  * taken out of full screen, even when App has crashed.
  *
  * Left to right: App's start slot (☰ and the rail toggle), the hound and name, the drag area,
- * Update, App's end slot (person and ⚙), the full-screen toggle and the window buttons. The empty
+ * Sign in to Claude, Update, App's end slot (person and ⚙), the full-screen toggle and the window buttons. The empty
  * part drags the window; double-clicking it maximizes (not in full screen). Without the desktop
  * bridge (a plain browser) it still renders, minus the full-screen toggle and window buttons.
  */
@@ -52,7 +53,7 @@ export default function TitleBar() {
       <img className="tb-logo" src="/hound.png" alt="" width={16} height={16} />
       <span className="tb-name">JobTracker</span>
       <span className="tb-grow" />
-      <div className="tb-nodrag"><UpdateButton /></div>
+      <div className="tb-nodrag"><SignInButton /><UpdateButton /></div>
       <div id={TITLEBAR_SLOT_END} className="tb-slot" />
       {desktop && (
         <div className="tb-nodrag">

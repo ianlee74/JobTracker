@@ -27,10 +27,14 @@ export function neutralDir(): string {
   return d;
 }
 
-/** The environment for a subscription CLI: API keys removed, so they can't switch the billing. */
+/**
+ * The environment for a subscription CLI: API keys and tokens removed, so they can't switch the
+ * billing. CLAUDE_CODE_OAUTH_TOKEN goes too: it may belong to another account than the saved
+ * sign-in, and Claude in Chrome doesn't work with it, so everything uses the saved sign-in.
+ */
 export function subscriptionEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const e = { ...env };
-  for (const k of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CODEX_API_KEY", "OPENAI_API_KEY", "CODEX_ACCESS_TOKEN", "ELECTRON_RUN_AS_NODE", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"]) delete e[k];
+  for (const k of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CODEX_API_KEY", "OPENAI_API_KEY", "CODEX_ACCESS_TOKEN", "ELECTRON_RUN_AS_NODE", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"]) delete e[k];
   return e;
 }
 

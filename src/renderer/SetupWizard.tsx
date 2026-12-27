@@ -111,7 +111,9 @@ export default function SetupWizard({ personId, firstRun, startStep, onDone }: {
     if (step !== 1) return;
     const onFocus = () => loadAi(true);
     window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
+    // Sign in to Claude in the title bar works here too.
+    const off = desktop?.on('claude.signIn', () => loadAi(false));
+    return () => { window.removeEventListener('focus', onFocus); off?.(); };
   }, [step]);
   // A new step is read out from its heading; Welcome starts in the name box.
   useEffect(() => { if (settings && step > 0) heading.current?.focus(); }, [step, !settings]);

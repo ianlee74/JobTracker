@@ -60,10 +60,13 @@ signed out, out of usage or overloaded.
 
 | Provider | Needs |
 |---|---|
-| Claude subscription | [Claude Code](https://claude.com/claude-code) installed and signed in (`claude`) |
+| Claude subscription | [Claude Code](https://claude.com/claude-code) installed and signed in: choose **Sign in to Claude** in the title bar |
 | ChatGPT subscription | [Codex CLI](https://github.com/openai/codex) installed and signed in (`codex login`) |
 | Anthropic API | An API key (stored encrypted), or `ANTHROPIC_API_KEY` in your environment |
 | OpenAI API | An API key (stored encrypted), or `OPENAI_API_KEY` in your environment |
+
+JobTracker uses one Claude account for everything: the one Claude Code is signed in to on this computer. A
+`CLAUDE_CODE_OAUTH_TOKEN` in your environment is ignored, because it could belong to another account.
 
 Each provider has a model setting; leave it on the default unless you have a reason.
 
@@ -292,8 +295,8 @@ The bar has the steps separately too, each for the ticked jobs it fits:
 
 Claude runs on your Claude subscription, never an API key, as JobTracker's searches do. It needs
 Claude Code signed in to your Claude account and the Claude in Chrome extension; JobTracker's own
-tools are connected for you. If Claude Code isn't signed in, the assistant shows **Sign in to Claude**, which opens
-your browser and carries on once you have signed in. Claude opens each job, fills in every page from
+tools are connected for you. If Claude Code isn't signed in, the title bar and the assistant show **Sign in to Claude**,
+which opens your browser; the assistant carries on once you have signed in. Claude opens each job, fills in every page from
 your standard answers, attaches the documents and reports what it filled in. It leaves
 each one open in its own tab for you to review and **Submit**, and fills in the next one meanwhile.
 Up to 3 wait for you at once; change that in Settings → Applying → **Automated applications

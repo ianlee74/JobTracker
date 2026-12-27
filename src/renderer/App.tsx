@@ -440,7 +440,8 @@ export default function App() {
     load();
     let timer: any = null;
     const off = onDbChanged(() => { clearTimeout(timer); timer = setTimeout(load, 500); });
-    return () => { off(); clearTimeout(timer); };
+    const offSignIn = desktop?.on('claude.signIn', load);
+    return () => { off(); offSignIn?.(); clearTimeout(timer); };
   }, []);
 
   useEffect(() => {

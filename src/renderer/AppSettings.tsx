@@ -205,7 +205,12 @@ export function AiSection() {
   const [error, setError] = useState<any>(null);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
 
-  useEffect(() => { fetchProviders().then(setState).catch(err => setError(err.message)); }, []);
+  useEffect(() => {
+    const load = () => fetchProviders().then(setState).catch(err => setError(err.message));
+    load();
+    // Signed in to Claude, or found signed out, in the title bar.
+    return desktop?.on('claude.signIn', load);
+  }, []);
 
   const save = async (rows) => {
     setState(s => ({ ...s, providers: rows }));
