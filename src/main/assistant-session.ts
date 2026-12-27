@@ -1,4 +1,5 @@
 import { decide, filledTabs, guardedLabels, keptAnswers, learnLabels, outcomeLine, type AnswerChoice, type PolicyContext } from "./assistant-policy.js";
+import type { SignIn } from "./claude-account.js";
 import type { InterviewSoFar, InterviewTurn } from "../core/answer-interview.js";
 import { rangeIn, salaryAmounts, salaryProblems, type PayRange } from "../shared/salary.js";
 
@@ -49,17 +50,6 @@ export interface Pending {
   denyLabel?: string;
   /** An approval to save standard answers: which ones to keep, with the person's changes to them. */
   answers?: AnswerChoice[];
-}
-
-/** The sign-in Claude Code needs before it can start, done from the panel (providers/claude-login.ts). */
-export interface SignIn {
-  /** opening: the browser is about to show the page; waiting: the person signs in there. */
-  status: "needed" | "opening" | "waiting" | "checking";
-  /** The page, in case the browser didn't open. */
-  url?: string;
-  error?: string;
-  /** This computer has a CLAUDE_CODE_OAUTH_TOKEN, so everything but the assistant works without signing in. */
-  token?: boolean;
 }
 
 export interface AssistantState {
@@ -177,7 +167,7 @@ export class AssistantSession {
     for (const job of jobs) if (job && !left.has(job)) this.jobDone(job);
   }
 
-  /** What the sign-in is at, or undefined once it is over. */
+  /** What the sign-in (claude-account.ts) is at, or undefined once it is over. */
   signIn(now: SignIn | undefined) {
     this.state.signIn = now;
     this.changed();

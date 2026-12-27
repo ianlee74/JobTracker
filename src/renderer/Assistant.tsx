@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ASSISTANT_WIDTH, asksAbout, assistantMax, assistantStatus, canInterview, clampAssistant, draftText, lengthText, questionAnswer, resumeLabel, unfinished } from './bulk';
-import { desktop } from './desktop';
+import { SignInCard } from './ClaudeSignIn';
 import Icon from './Icon';
 import { dollars, rangeText, salaryAmounts, salaryProblems } from '../shared/salary';
 import { renderMarkdown } from './markdown';
@@ -50,7 +50,7 @@ export default function Assistant({ state, queue, onCall, onStart, stopped, onRe
       {state?.items?.map(item => <Message key={item.id} item={item} />)}
     </div>
 
-    {state?.signIn && <SignIn now={state.signIn} onCall={onCall} />}
+    {state?.signIn && <SignInCard now={state.signIn} />}
 
     {!pending.length && <Waiting state={state} queue={queue} running={running} onCall={onCall} onStart={onStart} onSelect={onSelect} />}
 
@@ -92,36 +92,6 @@ function Resizer({ width, onWidth }: any) {
       const step = { ArrowLeft: 20, ArrowRight: -20 }[e.key];
       if (step) { e.preventDefault(); set(now + step); }
     }} />;
-}
-
-// Claude Code's own sign-in, which the assistant needs: a button instead of a terminal. The page
-// opens in the default browser; the code is only for when that page can't reach this computer.
-function SignIn({ now, onCall }: any) {
-  const [code, setCode] = useState('');
-  const { status, url, error, token } = now;
-  return <form className="assistant-ask assistant-signin" aria-label="Sign in to Claude" onSubmit={e => {
-    e.preventDefault();
-    if (status === 'needed') onCall('signIn');
-    else if (code.trim()) { onCall('signInCode', { code }); setCode(''); }
-  }}>
-    <strong>{status === 'needed' ? 'Sign in to Claude to use the assistant' : status === 'checking' ? 'Checking the sign-in…' : 'Finish signing in in your browser'}</strong>
-    {status === 'needed' && <p>Use the same Claude account as in the Claude in Chrome extension.
-      {token && ' The Claude token set on this computer (CLAUDE_CODE_OAUTH_TOKEN) works for searches and documents, but not for filling in forms in Chrome.'}</p>}
-    {status === 'opening' && <p role="status">Opening your browser…</p>}
-    {status === 'waiting' && <p role="status">Claude carries on here by itself once you have signed in.
-      {url && <> <button type="button" className="link-btn" onClick={() => desktop?.call('openWeb', { url })}>Open the page again</button></>}</p>}
-    {error && <div className="assistant-error" role="alert">{error}</div>}
-    {status === 'waiting' && url && <details open={Boolean(error) || undefined}>
-      <summary>The page shows a code</summary>
-      <input type="text" value={code} aria-label="Code from the sign-in page" placeholder="Paste the code" autoComplete="off" spellCheck={false} onChange={e => setCode(e.target.value)} />
-      <button type="submit" className="clear-btn" disabled={!code.trim()}>Use this code</button>
-    </details>}
-    {status !== 'checking' && <div className="bulk-actions">
-      {status === 'needed'
-        ? <button type="submit" className="primary-btn">{error ? 'Try again' : 'Sign in to Claude'}</button>
-        : <button type="button" className="clear-btn" onClick={() => onCall('signInCancel')}>Cancel</button>}
-    </div>}
-  </form>;
 }
 
 function Message({ item }: any) {

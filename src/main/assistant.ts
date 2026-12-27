@@ -10,12 +10,12 @@ import { getCompany, getPerson } from "../core/db.js";
 import { documentsDir } from "../core/generate.js";
 import { dataDir, homeDir } from "../core/paths.js";
 import { finishApplication, listQueue, queueCommand } from "../core/queue.js";
-import { claudeCode, claudeSignIn, classify } from "../providers/claude-code.js";
-import { claudeLogin, type ClaudeLogin } from "../providers/claude-login.js";
-import { neutralDir, subscriptionEnv } from "../providers/cli.js";
-import { findClaude, resolveEnv, userPath } from "../providers/programs.js";
+import { claudeCode, claudeEnv, claudeSignIn, classify } from "../providers/claude-code.js";
+import { neutralDir } from "../providers/cli.js";
+import { findClaude } from "../providers/programs.js";
 import { changedHere, context } from "./app-events.js";
 import { QUEUE_TOOLS, hostOf } from "./assistant-policy.js";
+import { alsoNeededWhen, authSeen, onSignIn, signInState } from "./claude-account.js";
 import { AssistantSession, mentions, type AssistantState, type Pending, type SavedSession } from "./assistant-session.js";
 
 /**
@@ -27,15 +27,6 @@ import { AssistantSession, mentions, type AssistantState, type Pending, type Sav
  * Claude in Chrome ties its tab group to that id, so only a resumed conversation sees the tabs
  * opened before; a new one can't.
  */
-
-/**
- * The subscription's own sign-in, without a CLAUDE_CODE_OAUTH_TOKEN the app may have inherited
- * (terminals inside the Claude desktop app set one): Claude in Chrome doesn't work with a token.
- */
-export function chromeEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const { CLAUDE_CODE_OAUTH_TOKEN: _token, ...rest } = subscriptionEnv(env);
-  return rest;
-}
 
 /** No shell, no file writing, none of the person's own Claude settings, plugins or servers. */
 export function assistantArgs(mcpFile: string, systemFile: string, model: string, resume = ""): string[] {
@@ -95,7 +86,6 @@ interface Running {
   sites: Set<string>;
   /** What a new conversation is told, for starting again after signing in. */
   command: string;
-  login: ClaudeLogin | null;
 }
 
 /** Claude Code has no sign-in of its own here. The panel offers to sign in, so this is no error to show. */
@@ -263,7 +253,6 @@ async function begin(personId: number, say: (r: Running) => void, command = queu
   const saved = before?.session.saved() ?? null;
   const resume = carriesOn(saved, listQueue(personId)) ? saved : null;
   if (before?.saveTimer) clearTimeout(before.saveTimer);
-  if (before) cancelLogin(before);
   const next = open(personId, person, resume);
   running.set(personId, next);
   // What an earlier try to resume never got across, such as an answer given while signed out.
@@ -280,66 +269,32 @@ async function tryLaunch(r: Running, personId: number, person: any) {
   try {
     await launch(r, personId, person, r.command);
   } catch (err) {
-    if (err instanceof SignedOut) needSignIn(r);
+    if (err instanceof SignedOut) r.session.signIn(signInState() ?? { status: "needed" });
     r.session.ended(err instanceof SignedOut ? "" : String((err as Error)?.message ?? err));
   }
 }
 
-const needSignIn = (r: Running, error?: string) =>
-  r.session.signIn({ status: "needed", token: Boolean(process.env.CLAUDE_CODE_OAUTH_TOKEN), ...(error ? { error } : {}) });
+/** Follows the app's sign-in (claude-account.ts) in the panels that wait for it, then carries on with what the person had asked for. */
+onSignIn((now, signedIn) => {
+  for (const [personId, r] of running) {
+    if (!r.session.state.signIn) continue;
+    if (now) r.session.signIn(now);
+    else void carryOn(personId, r, signedIn).catch((err) => console.error("The assistant couldn't carry on after the sign-in:", err));
+  }
+});
 
-/** Signs Claude Code in through the browser, then carries on with what the person had asked for. */
-export async function assistantSignIn(personId: number) {
-  const r = running.get(personId);
-  if (!r?.session.state.signIn || r.login) return;
-  const token = r.session.state.signIn.token;
-  r.session.signIn({ status: "opening", token });
-  await userPath();
-  const env = chromeEnv(resolveEnv());
-  // Cancelled, or replaced by another conversation, meanwhile.
-  if (running.get(personId) !== r || r.session.state.signIn?.status !== "opening" || r.login) return;
-  const login = claudeLogin(findClaude(env), env, (p) => {
-    if (r.login === login) r.session.signIn({ status: "waiting", token, ...p });
-  });
-  r.login = login;
-  void login.done.then(async (problem) => {
-    if (r.login !== login) return;
-    if (problem === "") r.session.signIn({ status: "checking", token });
-    const status = problem === "" ? await claudeSignIn(env) : null;
-    if (r.login !== login) return;
-    r.login = null;
-    if (!status?.ready) return needSignIn(r, problem || status?.detail);
-    if (r.heard) {
-      // It was signed out midway: a new process takes the conversation up with the new sign-in.
-      r.session.signIn(undefined);
-      if (live(personId) === r) end(r);
-      await startAssistant(personId, "I've signed in to Claude again. Carry on where you stopped.");
-      return;
-    }
+alsoNeededWhen(() => [...running.values()].some((r) => r.session.state.signIn));
+
+async function carryOn(personId: number, r: Running, signedIn: boolean) {
+  if (!r.heard) {
     r.session.restarting();
-    await tryLaunch(r, personId, getPerson(personId));
-  }).catch((err) => {
-    if (r.login === login) r.login = null;
-    needSignIn(r, String(err?.message ?? err));
-  });
-}
-
-/** The code from the sign-in page, for when that page couldn't reach this computer. */
-export function assistantSignInCode(personId: number, code: string) {
-  if (code.trim()) running.get(personId)?.login?.code(code);
-}
-
-export function assistantCancelSignIn(personId: number) {
-  const r = running.get(personId);
-  if (!r?.session.state.signIn) return;
-  cancelLogin(r);
-  needSignIn(r);
-}
-
-function cancelLogin(r: Running) {
-  const login = r.login;
-  r.login = null;
-  login?.cancel();
+    return tryLaunch(r, personId, getPerson(personId));
+  }
+  // It was signed out midway: a new process takes the conversation up with the new sign-in.
+  r.session.signIn(undefined);
+  if (!signedIn) return;
+  if (live(personId) === r) end(r);
+  await startAssistant(personId, "I've signed in to Claude again. Carry on where you stopped.");
 }
 
 /** Waits for a process that was just told to stop: two must not write to one conversation. */
@@ -382,7 +337,7 @@ function open(personId: number, person: any, saved: SavedSession | null = null):
     }, 100);
   };
   const r: Running = {
-    child: null, intro: "", unheard: [], heard: false, saveTimer: null, checks: 0, lastCheck: 0, timer: null, ending: false, sites, command: "", login: null,
+    child: null, intro: "", unheard: [], heard: false, saveTimer: null, checks: 0, lastCheck: 0, timer: null, ending: false, sites, command: "",
     session: new AssistantSession(
       { sites, files, labels: new Map(), salaryOk: new Set(), queued: (id) => listQueue(personId).some((q) => q.job_id === id), salary: (id) => postedRange(personId, id), savedAnswer: (question) => savedAnswer(getPerson(personId), question), pageCode: pageCodeAllowed, setPageCode: (allow) => void writeConfig({ allowPageCode: allow }), person: person.name, answerChanges: (changes) => describeChanges(getPerson(personId), changes) },
       (m) => deliver(r, m),
@@ -393,7 +348,10 @@ function open(personId: number, person: any, saved: SavedSession | null = null):
       },
       (text) => {
         const known = classify(text);
-        if (known?.code === "signed_out" && !r.login) r.session.state.signIn = { status: "needed", token: Boolean(process.env.CLAUDE_CODE_OAUTH_TOKEN) };
+        if (known?.code === "signed_out") {
+          authSeen(false, "call");
+          r.session.state.signIn = signInState() ?? { status: "needed" };
+        }
         return known?.message ?? text;
       },
       saved,
@@ -421,8 +379,7 @@ function allowQueueSites(personId: number, sites: Set<string>) {
 }
 
 async function launch(r: Running, personId: number, person: any, command: string) {
-  await userPath();
-  const env = chromeEnv(resolveEnv());
+  const env = await claudeEnv();
   const status = await claudeSignIn(env);
   if (status.signedOut) throw new SignedOut(status.detail);
   if (!status.ready) throw new Error(`Claude can't start on your subscription: ${status.detail}`);
@@ -570,7 +527,6 @@ export function closeAllAssistants() {
 
 function end(r: Running, o: { wait?: boolean; byPerson?: boolean; stopped?: () => void } = {}) {
   r.ending = true;
-  cancelLogin(r);
   r.session.state.signIn = undefined;
   if (r.timer) clearTimeout(r.timer);
   r.session.ended("", o.byPerson);

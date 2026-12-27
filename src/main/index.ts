@@ -335,8 +335,16 @@ function runWindow(headless: boolean) {
     const appEvents = await import("./app-events.js");
     const data = await import("./data.js");
     const assistant = await import("./assistant.js");
-    app.on("browser-window-focus", () => assistant.windowFocused());
-    app.on("will-quit", () => assistant.closeAllAssistants());
+    const account = await import("./claude-account.js");
+    const signIn = account.startSignInChecks();
+    app.on("browser-window-focus", () => {
+      assistant.windowFocused();
+      signIn.windowFocused();
+    });
+    app.on("will-quit", () => {
+      account.cancelSignIn();
+      assistant.closeAllAssistants();
+    });
     startUpdater({
       waitingFor: () => (schedule.activeRuns().length > 0 ? "search" : assistant.assistantBusy() ? "assistant" : null),
       broadcast: (st) => appEvents.context()?.broadcast("update.state", st),
