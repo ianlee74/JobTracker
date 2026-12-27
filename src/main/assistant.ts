@@ -11,6 +11,7 @@ import { documentsDir } from "../core/generate.js";
 import { dataDir, homeDir } from "../core/paths.js";
 import { finishApplication, listQueue, queueCommand } from "../core/queue.js";
 import { claudeCode, claudeSignIn, classify } from "../providers/claude-code.js";
+import { claudeLogin, type ClaudeLogin } from "../providers/claude-login.js";
 import { neutralDir, subscriptionEnv } from "../providers/cli.js";
 import { findClaude, resolveEnv, userPath } from "../providers/programs.js";
 import { changedHere, context } from "./app-events.js";
@@ -92,7 +93,13 @@ interface Running {
   timer: NodeJS.Timeout | null;
   ending: boolean;
   sites: Set<string>;
+  /** What a new conversation is told, for starting again after signing in. */
+  command: string;
+  login: ClaudeLogin | null;
 }
+
+/** Claude Code has no sign-in of its own here. The panel offers to sign in, so this is no error to show. */
+class SignedOut extends Error {}
 
 const running = new Map<number, Running>();
 
@@ -256,19 +263,83 @@ async function begin(personId: number, say: (r: Running) => void, command = queu
   const saved = before?.session.saved() ?? null;
   const resume = carriesOn(saved, listQueue(personId)) ? saved : null;
   if (before?.saveTimer) clearTimeout(before.saveTimer);
+  if (before) cancelLogin(before);
   const next = open(personId, person, resume);
   running.set(personId, next);
   // What an earlier try to resume never got across, such as an answer given while signed out.
   if (resume) next.unheard = [...before!.unheard];
   say(next);
   next.intro = resume ? resumedIntro(next.session.state.pending) : newIntro(command);
-  try {
-    await stopped(before?.child);
-    await launch(next, personId, person, command);
-  } catch (err) {
-    next.session.ended(String((err as Error)?.message ?? err));
-  }
+  next.command = command;
+  await stopped(before?.child);
+  await tryLaunch(next, personId, person);
   return next.session.state;
+}
+
+async function tryLaunch(r: Running, personId: number, person: any) {
+  try {
+    await launch(r, personId, person, r.command);
+  } catch (err) {
+    if (err instanceof SignedOut) needSignIn(r);
+    r.session.ended(err instanceof SignedOut ? "" : String((err as Error)?.message ?? err));
+  }
+}
+
+const needSignIn = (r: Running, error?: string) =>
+  r.session.signIn({ status: "needed", token: Boolean(process.env.CLAUDE_CODE_OAUTH_TOKEN), ...(error ? { error } : {}) });
+
+/** Signs Claude Code in through the browser, then carries on with what the person had asked for. */
+export async function assistantSignIn(personId: number) {
+  const r = running.get(personId);
+  if (!r?.session.state.signIn || r.login) return;
+  const token = r.session.state.signIn.token;
+  r.session.signIn({ status: "opening", token });
+  await userPath();
+  const env = chromeEnv(resolveEnv());
+  // Cancelled, or replaced by another conversation, meanwhile.
+  if (running.get(personId) !== r || r.session.state.signIn?.status !== "opening" || r.login) return;
+  const login = claudeLogin(findClaude(env), env, (p) => {
+    if (r.login === login) r.session.signIn({ status: "waiting", token, ...p });
+  });
+  r.login = login;
+  void login.done.then(async (problem) => {
+    if (r.login !== login) return;
+    if (problem === "") r.session.signIn({ status: "checking", token });
+    const status = problem === "" ? await claudeSignIn(env) : null;
+    if (r.login !== login) return;
+    r.login = null;
+    if (!status?.ready) return needSignIn(r, problem || status?.detail);
+    if (r.heard) {
+      // It was signed out midway: a new process takes the conversation up with the new sign-in.
+      r.session.signIn(undefined);
+      if (live(personId) === r) end(r);
+      await startAssistant(personId, "I've signed in to Claude again. Carry on where you stopped.");
+      return;
+    }
+    r.session.restarting();
+    await tryLaunch(r, personId, getPerson(personId));
+  }).catch((err) => {
+    if (r.login === login) r.login = null;
+    needSignIn(r, String(err?.message ?? err));
+  });
+}
+
+/** The code from the sign-in page, for when that page couldn't reach this computer. */
+export function assistantSignInCode(personId: number, code: string) {
+  if (code.trim()) running.get(personId)?.login?.code(code);
+}
+
+export function assistantCancelSignIn(personId: number) {
+  const r = running.get(personId);
+  if (!r?.session.state.signIn) return;
+  cancelLogin(r);
+  needSignIn(r);
+}
+
+function cancelLogin(r: Running) {
+  const login = r.login;
+  r.login = null;
+  login?.cancel();
 }
 
 /** Waits for a process that was just told to stop: two must not write to one conversation. */
@@ -311,7 +382,7 @@ function open(personId: number, person: any, saved: SavedSession | null = null):
     }, 100);
   };
   const r: Running = {
-    child: null, intro: "", unheard: [], heard: false, saveTimer: null, checks: 0, lastCheck: 0, timer: null, ending: false, sites,
+    child: null, intro: "", unheard: [], heard: false, saveTimer: null, checks: 0, lastCheck: 0, timer: null, ending: false, sites, command: "", login: null,
     session: new AssistantSession(
       { sites, files, labels: new Map(), salaryOk: new Set(), queued: (id) => listQueue(personId).some((q) => q.job_id === id), salary: (id) => postedRange(personId, id), savedAnswer: (question) => savedAnswer(getPerson(personId), question), pageCode: pageCodeAllowed, setPageCode: (allow) => void writeConfig({ allowPageCode: allow }), person: person.name, answerChanges: (changes) => describeChanges(getPerson(personId), changes) },
       (m) => deliver(r, m),
@@ -320,7 +391,11 @@ function open(personId: number, person: any, saved: SavedSession | null = null):
         r.saveTimer ??= setTimeout(() => save(personId, r), 1000);
         scheduleCheck(personId, r);
       },
-      (text) => classify(text)?.message ?? text,
+      (text) => {
+        const known = classify(text);
+        if (known?.code === "signed_out" && !r.login) r.session.state.signIn = { status: "needed", token: Boolean(process.env.CLAUDE_CODE_OAUTH_TOKEN) };
+        return known?.message ?? text;
+      },
       saved,
       (jobId, question, so) => interviewTurn(personId, jobId, question, so),
     ),
@@ -349,6 +424,7 @@ async function launch(r: Running, personId: number, person: any, command: string
   await userPath();
   const env = chromeEnv(resolveEnv());
   const status = await claudeSignIn(env);
+  if (status.signedOut) throw new SignedOut(status.detail);
   if (!status.ready) throw new Error(`Claude can't start on your subscription: ${status.detail}`);
   if (r.ending) return;
   const [file] = findClaude(env);
@@ -494,6 +570,8 @@ export function closeAllAssistants() {
 
 function end(r: Running, o: { wait?: boolean; byPerson?: boolean; stopped?: () => void } = {}) {
   r.ending = true;
+  cancelLogin(r);
+  r.session.state.signIn = undefined;
   if (r.timer) clearTimeout(r.timer);
   r.session.ended("", o.byPerson);
   o.stopped?.();

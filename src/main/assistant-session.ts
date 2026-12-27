@@ -51,6 +51,17 @@ export interface Pending {
   answers?: AnswerChoice[];
 }
 
+/** The sign-in Claude Code needs before it can start, done from the panel (providers/claude-login.ts). */
+export interface SignIn {
+  /** opening: the browser is about to show the page; waiting: the person signs in there. */
+  status: "needed" | "opening" | "waiting" | "checking";
+  /** The page, in case the browser didn't open. */
+  url?: string;
+  error?: string;
+  /** This computer has a CLAUDE_CODE_OAUTH_TOKEN, so everything but the assistant works without signing in. */
+  token?: boolean;
+}
+
 export interface AssistantState {
   status: "starting" | "working" | "idle" | "stopped";
   items: Item[];
@@ -61,6 +72,8 @@ export interface AssistantState {
   submitting: number[];
   /** Stopped by a restart or a problem, not by the person: the next message carries this conversation on. */
   paused?: boolean;
+  /** Set while Claude can't work because Claude Code isn't signed in. */
+  signIn?: SignIn;
 }
 
 /**
@@ -162,6 +175,19 @@ export class AssistantSession {
   keepJobs(left: Set<number>) {
     const jobs = [...this.state.ready, ...this.unasked, ...this.state.pending.map((p) => jobOf(p.question))];
     for (const job of jobs) if (job && !left.has(job)) this.jobDone(job);
+  }
+
+  /** What the sign-in is at, or undefined once it is over. */
+  signIn(now: SignIn | undefined) {
+    this.state.signIn = now;
+    this.changed();
+  }
+
+  /** Signed in after it couldn't start: it starts again, with what it was already told. */
+  restarting() {
+    this.state.status = "starting";
+    this.state.paused = false;
+    this.signIn(undefined);
   }
 
   /** Claude Code no longer has the conversation: a new one takes over, which can't see the old tabs. */

@@ -255,6 +255,11 @@ is a safeguard by name, not a guarantee. "Approve and submit" allows it for one 
 form was filled in for that job. For `save_application_answers` the person picks and rewords the answers on the card,
 and the session replaces the call's input with what they kept. The process lives until it is closed or the app quits.
 
+It needs Claude Code's own sign-in: Claude in Chrome doesn't work with a `CLAUDE_CODE_OAUTH_TOKEN`, so that is
+removed too, and the assistant can be signed out while searches and documents work. The panel then offers to sign in.
+[claude-login.ts](src/providers/claude-login.ts) runs `claude auth login` without a window: it opens the browser,
+and takes a pasted code when the page can't reach this computer. Afterwards the assistant starts with what it had been told.
+
 The conversation outlives the process. What the panel shows, and which job's form each tab holds, is saved in
 `data/assistant/<person id>.json`, and Claude Code keeps its own transcript. The next process runs with
 `--resume <session id>`: Claude in Chrome ties its tab group to that id, so this is also what gives Claude its tabs

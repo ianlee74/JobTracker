@@ -31,6 +31,8 @@ export interface ProviderStatus {
   keySource?: "saved" | "environment";
   installSteps?: string[];
   installUrl?: string;
+  /** Installed, but without the sign-in it needs: signing in would make it ready. */
+  signedOut?: boolean;
 }
 
 /** Why a provider couldn't do it. Only these make the app try the next provider. */

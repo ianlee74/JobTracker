@@ -74,6 +74,7 @@ export const clampAssistant = (width: number, windowWidth: number) =>
 /** The assistant's state in a word or two, for its panel's header. */
 export function assistantStatus(state: any): string {
   if (!state) return 'Not started';
+  if (state.signIn) return state.signIn.status === 'needed' ? 'Not signed in' : 'Signing in…';
   if (state.pending.length) return 'Waiting for you';
   if (state.paused) return 'Paused';
   return { starting: 'Starting…', working: 'Working…', idle: 'Ready', stopped: 'Stopped' }[state.status] ?? '';

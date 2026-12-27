@@ -37,9 +37,9 @@ export async function claudeSignIn(e: NodeJS.ProcessEnv): Promise<ProviderStatus
   try {
     const s = JSON.parse(r.stdout);
     if (s.loggedIn && s.authMethod !== "api_key") return { ready: true, detail: `Signed in${s.subscriptionType ? ` (Claude ${s.subscriptionType})` : ""}.` };
-    if (s.loggedIn) return { ready: false, detail: "Claude Code is signed in with an API key, not a subscription. Run `claude` and sign in with your Claude account." };
+    if (s.loggedIn) return { ready: false, signedOut: true, detail: "Claude Code is signed in with an API key, not a subscription. Run `claude` and sign in with your Claude account." };
   } catch {}
-  return { ready: false, detail: "Claude Code isn't signed in. Run `claude` in a terminal and sign in." };
+  return { ready: false, signedOut: true, detail: "Claude Code isn't signed in. Run `claude` in a terminal and sign in." };
 }
 
 export const claudeCode: Provider = {
