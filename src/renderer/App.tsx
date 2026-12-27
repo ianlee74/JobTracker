@@ -19,6 +19,7 @@ import SettingsPage from './SettingsPage';
 import SetupWizard from './SetupWizard';
 import { firstMissingStep } from './setup';
 import GenerateDialog from './GenerateDialog';
+import WhatsNewDialog, { useWhatsNew } from './WhatsNewDialog';
 import { ApplicationQueue, BulkBar, BulkGeneration } from './BulkApply';
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
@@ -322,6 +323,7 @@ export default function App() {
   // The setup wizard, over everything else: undefined until main says whether the first run is
   // still pending, null when it isn't open.
   const [wizard, setWizard] = useState<{ firstRun: boolean; step: number } | null | undefined>(isChildWindow ? null : undefined);
+  const whatsNew = useWhatsNew(!isChildWindow);
   const [savedFilters] = useState(loadSavedFilters);
   const [showNotInterested, setShowNotInterested] = useState(savedFilters.showNotInterested);
   const [statusFilters, setStatusFilters] = useState(savedFilters.statusFilters); // empty = all statuses
@@ -1497,6 +1499,8 @@ export default function App() {
         onHide={() => setAssistantOpen(false)}
         onSelect={id => { if (confirmLeaveSettings()) confirmLeaveApplied(() => { showView('jobs'); setSelectedId(id); setDetailOpen(true); }, id); }}
       />}
+
+      {whatsNew.news && <WhatsNewDialog news={whatsNew.news} onClose={whatsNew.close} />}
 
       {generateFor && (
         <GenerateDialog

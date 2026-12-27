@@ -702,6 +702,13 @@ tr:hover .referral-summary.referral-empty, .referral-summary.referral-empty:focu
 }
 .modal-backdrop .add-job-form { margin-bottom: 0; }
 
+.whats-new { max-width: 620px; }
+.whats-new > p { margin: -6px 0 12px; }
+.whats-new-list { max-height: calc(100vh - 260px); overflow-y: auto; }
+.whats-new-list h3 { margin: 0 0 4px; font-size: 14px; }
+.whats-new-list h3 span { margin-left: 8px; font-size: 12px; font-weight: 400; color: var(--text-muted); }
+.whats-new-list ul { margin: 0 0 14px; padding-left: 20px; font-size: 13px; line-height: 1.5; }
+
 .generate-form { max-width: 620px; }
 .generate-form .generate-job { margin: -6px 0 12px; font-size: 13px; }
 .generate-form textarea { min-height: 110px; }
