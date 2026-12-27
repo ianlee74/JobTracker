@@ -111,6 +111,16 @@ export async function extraRoutes(req: Request, url: URL, _parts: string[]): Pro
     if (url.pathname === "/api/update" && method === "GET") return json(200, (await import("./updater.js")).updateState());
     if (url.pathname === "/api/update/check" && method === "POST") return json(200, (await import("./updater.js")).checkNow());
     if (url.pathname === "/api/update/install" && method === "POST") return json(200, (await import("./updater.js")).installNow());
+    if (url.pathname === "/api/whats-new" && method === "GET") {
+      const { app, net } = await import("electron");
+      const { whatsNew } = await import("./whats-new.js");
+      return json(200, await whatsNew(app.getVersion(), (u, init) => net.fetch(u, init)));
+    }
+    if (url.pathname === "/api/whats-new/seen" && method === "POST") {
+      const { app } = await import("electron");
+      (await import("./whats-new.js")).markSeen(app.getVersion());
+      return json(200, {});
+    }
 
     // ---- Settings → App ----
     if (url.pathname === "/api/app-settings" && (method === "GET" || method === "PUT")) {

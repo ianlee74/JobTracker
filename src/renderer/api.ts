@@ -197,3 +197,5 @@ export const customizeSkill = (name) => request(`/api/skills/${name}/customize`,
 export const resetSkill = (name) => request(`/api/skills/${name}/reset`, { method: 'POST' });
 export const fetchUpdateState = () => request('/api/update');
 export const checkForUpdates = () => request('/api/update/check', { method: 'POST' });
+export const fetchWhatsNew = () => request('/api/whats-new');
+export const markWhatsNewSeen = () => request('/api/whats-new/seen', { method: 'POST' });
