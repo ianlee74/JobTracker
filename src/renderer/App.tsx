@@ -1157,9 +1157,9 @@ export default function App() {
         </div>
       )}
       {desktop && (
-        <button type="button" className="tb-icon tb-assistant" aria-label={assistant?.pending?.length ? 'Assistant: waiting for you' : 'Assistant'}
-          title={assistant?.pending?.length ? 'The assistant is waiting for you' : 'Assistant'} aria-pressed={assistantOpen} onClick={() => setAssistantOpen(open => !open)}>
-          <Icon name="assistant" size={16} />{assistant?.pending?.length > 0 && <i className="tb-dot" />}
+        <button type="button" className="tb-icon tb-assistant" aria-label={assistant?.pending?.length || assistant?.signIn ? 'Assistant: waiting for you' : 'Assistant'}
+          title={assistant?.signIn ? 'The assistant needs you to sign in to Claude' : assistant?.pending?.length ? 'The assistant is waiting for you' : 'Assistant'} aria-pressed={assistantOpen} onClick={() => setAssistantOpen(open => !open)}>
+          <Icon name="assistant" size={16} />{(assistant?.pending?.length > 0 || assistant?.signIn) && <i className="tb-dot" />}
         </button>
       )}
       {isAdmin && (

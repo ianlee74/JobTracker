@@ -34,6 +34,9 @@ export async function desktopCall(cmd: string, args: any, win: BrowserWindow | n
         case "interview": a.assistantInterview(personId, String(args?.id ?? ""), args ?? {}); break;
         case "submit": await a.assistantSubmit(personId, Number(args?.jobId)); break;
         case "submitted": a.assistantSubmitted(personId, Number(args?.jobId)); break;
+        case "signIn": await a.assistantSignIn(personId); break;
+        case "signInCode": a.assistantSignInCode(personId, String(args?.code ?? "")); break;
+        case "signInCancel": a.assistantCancelSignIn(personId); break;
         case "stop": a.assistantInterrupt(personId); break;
         case "close": a.closeAssistant(personId); break;
         default: throw new Error(`Unknown assistant call "${args?.op}"`);

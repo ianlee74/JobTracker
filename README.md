@@ -290,7 +290,8 @@ The bar has the steps separately too, each for the ticked jobs it fits:
 
 Claude runs on your Claude subscription, never an API key, as JobTracker's searches do. It needs
 Claude Code signed in to your Claude account and the Claude in Chrome extension; JobTracker's own
-tools are connected for you. Claude opens each job, fills in every page from
+tools are connected for you. If Claude Code isn't signed in, the assistant shows **Sign in to Claude**, which opens
+your browser and carries on once you have signed in. Claude opens each job, fills in every page from
 your standard answers, attaches the documents and reports what it filled in. It leaves
 each one open in its own tab for you to review and **Submit**, and fills in the next one meanwhile.
 Up to 3 wait for you at once; change that in Settings → Applying → **Automated applications

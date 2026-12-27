@@ -505,7 +505,9 @@ table .company-mark, .company-header .company-mark {
 .assistant-asks .assistant-waiting { max-height: none; }
 .assistant-ask { display: flex; flex-direction: column; gap: 10px; padding: 12px; background: var(--card); }
 .assistant-ask + .assistant-ask { border-top: 1px solid var(--border); }
-.assistant-range, .assistant-warn p { margin: 0; }
+.assistant-range, .assistant-warn p, .assistant-signin p { margin: 0; }
+.assistant > .assistant-signin { gap: 10px; padding: 12px; }
+.assistant-signin details input { width: 100%; margin: 8px 0; }
 .assistant-warn:not(.assistant-ask) { display: grid; gap: 4px; padding: 8px 10px; border: 2px solid var(--danger-text); border-radius: 8px; }
 .assistant-ask.assistant-warn { box-shadow: inset 4px 0 0 var(--danger-text); }
 .assistant-warn > strong, .assistant-salary.outside { color: var(--danger-text); }
