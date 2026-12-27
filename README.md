@@ -16,6 +16,8 @@ Windows SmartScreen may warn the first time: choose **More info → Run anyway**
 
 Installed copies update themselves. When an update has downloaded, the title bar shows
 **Update to x.y.z**. It installs then, or when you quit, but never during a job search.
+The first time a new version opens, a pop-up lists what changed in every release since the version
+you had.
 
 ### First start
 
