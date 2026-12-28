@@ -5,9 +5,9 @@ import path from 'node:path';
 /**
  * A .docx used as the formatting template for generated documents: a new document is a copy of
  * the package with word/document.xml replaced, so styles, numbering, theme, headers and page
- * setup carry over. Two kinds exist: the person's own standard resume (`fromResume`, so their
- * documents look like their resume) and the app's neutral template (for resumes that aren't Word
- * files, which carry no formatting to copy).
+ * setup carry over. Two kinds exist: the person's own standard resume, when it is a Word file
+ * (`fromResume`; resume-source.ts has the other formats), and the app's neutral template (for a
+ * resume whose look can't be read, and for skills that don't match the resume).
  */
 export interface DocxTemplate {
   file: string;
@@ -159,8 +159,8 @@ export async function readDocxTemplate(file: string, buffer: Buffer, fromResume:
 
 /**
  * The person's own standard resume as the template, when it is a Word file with real content.
- * Null for any other format (a PDF or text file has no formatting that can be copied into a
- * .docx) and for a file that can't be read as one: the caller then uses the app's template.
+ * Null for any other format and for a file that can't be read as one: the caller then uses the
+ * app's template.
  */
 export async function loadResumeTemplate(resumePath: string): Promise<DocxTemplate | null> {
   if (path.extname(resumePath || '').toLowerCase() !== '.docx') return null;
@@ -209,12 +209,13 @@ export function referenceProblem(xml: string, template: DocxTemplate): string | 
 
 /**
  * The resume's word budget. With the app's template it is the skill's `max_words`, calibrated to
- * that template's two pages. A resume written into the person's own file keeps its font and
- * margins, so the measure is the standard resume itself: as many words as it has, scaled down to
- * two pages when Word recorded more. Without a page count, the skill's figure still caps it.
+ * that template's two pages. A resume modelled on the person's own keeps its font and margins, so
+ * the measure is the standard resume itself: as many words as it has, scaled down to two pages
+ * when it takes more. Without a page count, the skill's figure still caps it.
  */
-export function resumeWordBudget(template: DocxTemplate | null, skillMax: number | null): number | null {
-  if (!template?.fromResume) return skillMax;
-  if (template.pages) return Math.round(template.words * Math.min(template.pages, 2) / template.pages);
-  return skillMax ? Math.min(template.words, skillMax) : template.words;
+export function resumeWordBudget(source: { words: number; pages: number | null; fromResume?: boolean } | null, skillMax: number | null): number | null {
+  // A resume of a few lines says nothing about how long a tailored one should be.
+  if (!source || source.fromResume === false || source.words < MIN_SOURCE_WORDS) return skillMax;
+  if (source.pages) return Math.round(source.words * Math.min(source.pages, 2) / source.pages);
+  return skillMax ? Math.min(source.words, skillMax) : source.words;
 }

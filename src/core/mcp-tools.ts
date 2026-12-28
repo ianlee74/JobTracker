@@ -402,7 +402,7 @@ server.registerTool('generate_interested_email', {
 
 server.registerTool('configure_document_generation', {
   title: 'Configure document generation',
-  description: 'View or change one person\'s document-generation settings: their standard resume file (PDF, Word .docx, Markdown, or plain text — the source of truth for generated documents; generated documents follow its sections; with a .docx they are written into a copy of it, keeping its fonts, colors and layout, otherwise they use the app\'s standard layout) and the base folder where per-job document folders are created. Call with only the person to just view their current settings. The Anthropic API key is read from the server environment, never stored here.',
+  description: 'View or change one person\'s document-generation settings: their standard resume file (PDF, Word .docx, Markdown, or plain text — the source of truth for generated documents; generated documents have its file format and follow its sections and formatting; only a resume whose text can\'t be read, such as a scan, gets the app\'s standard layout) and the base folder where per-job document folders are created. Call with only the person to just view their current settings. The Anthropic API key is read from the server environment, never stored here.',
   inputSchema: {
     person: personArg,
     resume_path: z.string().optional().describe('Absolute path to the person\'s standard resume file'),

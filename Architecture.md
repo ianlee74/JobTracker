@@ -182,24 +182,30 @@ erDiagram
 Generated documents must look like the user's real resume and must never invent their history.
 The design follows from that:
 
-- **The `.docx` template trick** ([docx-template.ts](src/core/docx-template.ts)):
-  - The template is the person's own standard resume when it is a Word file. The model gets its
-    `document.xml` (without revision ids and spell-check splits) and the styles it uses, and
-    writes a new `document.xml` that formats each kind of element the way the resume does.
-  - That XML is zipped into a copy of the resume file, so styles, numbering, theme, headers and
-    page setup are the person's own.
-  - The root tag and final `sectPr` are copied from the template mechanically. An output that
-    references a relationship, list or style the package lacks is rejected.
-  - A PDF, Markdown or text resume has no formatting that can be copied, so those use the app's
-    neutral template ([skills/templates/resume.docx](skills/templates/resume.docx), built by
-    [scripts/build-resume-template.mjs](scripts/build-resume-template.mjs)) and its named
-    styles. The sections and their order still come from the person's resume.
+- **Same format, same look** ([resume-source.ts](src/core/resume-source.ts)): the new document has
+  the standard resume's own file format. The model gets the resume's source and one set of rules,
+  whatever the format, and writes new content in that source's own terms. Each format only supplies
+  how its source is shown and how the answer is checked and turned back into a file:
+  - **Word:** the model gets `document.xml` (without revision ids and spell-check splits) and the
+    styles it uses. The new XML is zipped into a copy of the resume, so styles, numbering, theme,
+    headers and page setup are the person's own. The root tag and final `sectPr` are copied
+    mechanically, and references to relationships, lists or styles the package lacks are rejected.
+  - **PDF:** a PDF has only placed glyphs, so [pdf-layout.ts](src/core/pdf-layout.ts) reads the
+    text, fonts, colors, boxes and rules with pdf.js, [pdf-content.ts](src/core/pdf-content.ts)
+    finds the paragraphs, bullets, tabs, columns and running headers, and
+    [resume-html.ts](src/core/resume-html.ts) writes them as HTML with one CSS class per look. The
+    model writes a new body with those classes, and [print-pdf.ts](src/main/print-pdf.ts) prints it
+    in a hidden window with no scripts and no network. The plain-Node MCP server asks its Electron
+    parent to print.
+  - **HTML, Markdown and text:** the file itself is the source. A web page keeps its own head.
+  - A resume whose look can't be read (a scan) gets the app's neutral template
+    ([skills/templates/resume.docx](skills/templates/resume.docx), built by
+    [scripts/build-resume-template.mjs](scripts/build-resume-template.mjs)) and its named styles.
   - A skill opts in with `match_resume: true`, so a customized skill written against the app
     template's style names keeps working.
-- **Validation and retries:** Word rejects malformed XML. Each output is checked for
-  well-formedness and for its word budget (the skill's `max_words`, or the length of the person's
-  own Word resume), with up to 3 attempts that feed the
-  problem back.
+- **Validation and retries:** each output is checked for its format's own errors (Word rejects malformed
+  XML), for its word budget (the skill's `max_words`, or the length of the person's own resume) and,
+  for a PDF, for its page count, with up to 3 attempts that feed the problem back.
 - **Facts and injection:**
   - The standard resume is the only source of facts.
   - The posting is framed as data, not instructions.

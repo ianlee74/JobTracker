@@ -202,7 +202,8 @@ JobTracker can write a resume and cover letter tailored to one posting, with the
 provider. The standard resume and documents folder are set **per person** in Settings →
 Resume & documents:
 
-- **Standard resume:** choose a file or drag one in (`.docx`, `.pdf`, `.md` or `.txt`).
+- **Standard resume:** choose a file or drag one in (`.docx`, `.pdf`, `.md`, `.txt` or `.html`). The
+  generated documents have the same file format and the same look.
 - **Documents folder:** optional; the default is `data/documents`.
 
 You can generate from:
@@ -223,17 +224,16 @@ The writing instructions are `skills/tailored-resume/SKILL.md` and
 
 - `model:` — a Claude model for that document type. It applies with the Claude providers;
   other providers use their own model.
-- `match_resume: true` — format the document like your own standard resume. With a Word
-  (`.docx`) resume, the new document is written into a copy of that file, so it keeps your
-  fonts, colors, spacing, bullets, headers and page setup. The sections and their order follow
-  your resume whatever its format.
+- `match_resume: true` — format the document like your own standard resume, in the same file
+  format, following its sections and their order. The rule is the same for every format: a Word or
+  PDF resume keeps its fonts, colors, spacing, bullets, columns, headers and page setup, a Markdown
+  one its heading and list marks, a plain-text one its capitals, rules and indents. A PDF can only
+  use fonts that are installed on your computer; for others the closest standard font is used.
 - `template:` — the app's own `.docx` formatting template, relative to `skills/`
-  (`templates/resume.docx`). It is used when your resume is a PDF, Markdown or text file,
-  which have no formatting that can be copied into a Word document, and when `match_resume`
-  is off.
+  (`templates/resume.docx`). It is used when your resume's look can't be read (a scan, for
+  example), and when `match_resume` is off.
 - `max_words:` — a hard cap on visible words. An over-budget document is regenerated. A
-  resume matched to your own Word file is held to that file's length instead (two pages at
-  most).
+  resume matched to your own is held to that resume's length instead (two pages at most).
 
 To change a skill without editing the installed copy, put your version at
 `%LOCALAPPDATA%\JobTracker\data\skills\<skill-name>\SKILL.md`. It takes precedence.

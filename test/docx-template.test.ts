@@ -135,11 +135,11 @@ describe("generating documents", () => {
     expect(generate.mock.calls[1][0].instruction).toMatch(/# Correction[\s\S]*styles that are not in the template \(RoleHeader\)/);
   });
 
-  test("a resume that isn't a Word file gets the app's template with its own sections", async () => {
+  test("a resume whose look can't be read gets the app's template with its own sections", async () => {
     const { db, gen, person, home } = await open();
-    const md = path.join(home, "resume.md");
-    fs.writeFileSync(md, "# Dana Okafor\n\n## Experience\n\nOperations Manager");
-    const job = withJob(db, person, md);
+    const scan = path.join(home, "resume.html");
+    fs.writeFileSync(scan, "<p>Dana Okafor</p><img src='scan.png'>");
+    const job = withJob(db, person, scan);
     generate.mockResolvedValue(reply('<w:p><w:pPr><w:pStyle w:val="Name"/></w:pPr><w:r><w:t>Dana Okafor</w:t></w:r></w:p>'));
     const out = await gen.generateJobDocuments({ id: job.id });
     const { instruction } = generate.mock.calls[0][0];
