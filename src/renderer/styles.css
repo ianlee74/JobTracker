@@ -136,6 +136,9 @@
 
 * { box-sizing: border-box; }
 
+/* One size everywhere; flex: none stops a long label from squeezing the box. */
+input[type="checkbox"], input[type="radio"] { flex: none; width: 16px; height: 16px; }
+
 body {
   margin: 0;
   font-family: var(--body-font);
@@ -1636,7 +1639,7 @@ tr:hover .referral-summary.referral-empty, .referral-summary.referral-empty:focu
 /* Settings → Job search */
 .settings-subhead { font-family: var(--title-font); font-weight: 400; color: var(--heading); font-size: 18px; margin: 18px 0 6px; }
 .check-line { display: flex; gap: 8px; align-items: flex-start; font-size: 15px; padding-top: 8px; }
-.check-line input { width: auto !important; margin-top: 3px; }
+.check-line input { width: 16px !important; margin-top: 3px; }
 .day-picks { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 10px 0 4px; }
 .day-pick { border: 1px solid var(--border); border-radius: 16px; padding: 4px 11px; font-size: 13px; cursor: pointer; user-select: none; }
 .day-pick input { display: none; }
