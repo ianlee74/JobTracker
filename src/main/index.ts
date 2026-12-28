@@ -11,11 +11,14 @@ import { loadWindowState, saveWindowState } from "./window-state.js";
 import { initTheme, windowBackground } from "./theme.js";
 import { isAllowedNavigation, isAppWindowUrl } from "./window-rules.js";
 import { setSecretResolver } from "../core/secrets.js";
+import { setPdfPrinter } from "../core/pdf-print.js";
+import { printToPdf } from "./print-pdf.js";
 import { secretFile } from "./secrets.js";
 import { handoffData, handoffPersonId, searchArg } from "./search-handoff.js";
 
 // Core reads API keys through this (the --mcp child installs its own, over IPC).
 setSecretResolver((name) => secretFile().get(name));
+setPdfPrinter(printToPdf);
 
 /**
  * Main process. One executable, three modes, chosen by argv:
