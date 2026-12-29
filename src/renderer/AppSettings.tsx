@@ -451,7 +451,7 @@ export function AppSection({ onRunSetup }: { onRunSetup?: () => void }) {
           <span className="settings-hint">Match system follows the light or dark setting in Windows.</span>
         </div>
       </div>
-      {row('keepInTray', 'Tray', 'Keep running in the tray when the window is closed, so scheduled searches run (on by default while a person has a search schedule)')}
+      {row('keepInTray', 'Tray', 'Keep running in the tray when the window is closed, so scheduled searches run and email is checked (on by default while a person has a search schedule or a mailbox)')}
       {row('startAtLogin', 'Start at sign-in', 'Start JobTracker in the tray when you sign in to Windows')}
       {row('catchUp', 'Catch-up searches', 'When JobTracker starts after a scheduled time it missed today, run that search then')}
       {onRunSetup && (

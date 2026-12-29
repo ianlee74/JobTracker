@@ -3,6 +3,7 @@ import { checkResume, fetchSettings, saveSettings } from './api';
 import { desktop } from './desktop';
 import { AiSection, McpSection, SkillsSection, DataSection, AppSection, PageCodeSetting } from './AppSettings';
 import SearchSettings, { searchValuesFrom, searchPayload } from './SearchSettings';
+import EmailSettings from './EmailSettings';
 import SearchWizard from './SearchWizard';
 import { hasSearchBasics } from '../shared/search-criteria';
 import { SEARCH_FIELDS } from '../shared/search-fields';
@@ -431,7 +432,8 @@ export default function SettingsPage({ personId, personName, section: requested,
       </>
     );
   } else {
-    body = section === 'mcp' ? <McpSection />
+    body = section === 'email' ? <EmailSettings personId={personId} personName={shownName} aiReady={aiReady} onOpenSection={onSection} />
+      : section === 'mcp' ? <McpSection />
       : section === 'skills' ? <SkillsSection />
       : section === 'data' ? <DataSection />
       : section === 'app' ? <AppSection onRunSetup={onRunSetup} />

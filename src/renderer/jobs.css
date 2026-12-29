@@ -592,3 +592,30 @@ table .company-mark, .company-header .company-mark {
 .assistant-review { margin-right: auto; font-size: 13px; text-align: left; }
 .tb-assistant { position: relative; }
 .tb-dot { position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--recent); }
+
+/* Employers' emails (JobEmails.tsx) and Settings → Email. The tag's colour is its job status's. */
+.email-tag {
+  display: inline-block; padding: 1px 8px; border-radius: 999px; border: 1px solid currentColor;
+  font-size: 12px; font-weight: 600; line-height: 1.5; white-space: nowrap;
+}
+.email-card { border: 1px solid var(--border); border-radius: 10px; background: var(--card); padding: 14px 16px; margin-bottom: 12px; max-width: 900px; }
+.email-card.pending { border-left: 4px solid var(--recent); }
+.email-card header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 14px; color: var(--text-muted); }
+.email-card header time { margin-left: auto; }
+.email-card h4 { margin: 10px 0 4px; font-size: 16px; color: var(--heading); overflow-wrap: anywhere; }
+.email-card p { margin: 4px 0; overflow-wrap: anywhere; }
+.email-card .email-from { font-size: 14px; color: var(--text-muted); }
+.email-card details { margin: 8px 0; }
+.email-card summary { cursor: pointer; color: var(--accent); }
+.email-card a.clear-btn { text-decoration: none; }
+.email-body { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 420px; overflow: auto; margin-top: 8px; padding: 12px; background: var(--bg); border-radius: 8px; line-height: 1.5; }
+.email-choose { display: flex; gap: 12px; flex-wrap: wrap; margin: 8px 0; }
+.email-choose label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--text-muted); min-width: 0; }
+.email-choose select { max-width: 420px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--control-border); border-radius: 8px; padding: 8px 10px; }
+.emails-page .detail-tabs { border: 0; }
+.email-connect { display: flex; flex-direction: column; gap: 12px; margin: 16px 0; }
+.email-connect a { color: var(--accent); }
+.email-connect summary { cursor: pointer; }
+.email-add { margin: 14px 0; }
+.email-code { display: flex; align-items: center; gap: 12px; }
+.email-code code { font-size: 24px; letter-spacing: 2px; user-select: all; }

@@ -203,3 +203,19 @@ export const fetchUpdateState = () => request('/api/update');
 export const checkForUpdates = () => request('/api/update/check', { method: 'POST' });
 export const fetchWhatsNew = () => request('/api/whats-new');
 export const markWhatsNewSeen = () => request('/api/whats-new/seen', { method: 'POST' });
+
+// ---- Desktop: email monitoring ----
+// { accounts, minutes, minuteChoices, microsoftClientId, signIn }; signIn is an Outlook sign-in under way.
+export const fetchEmailSettings = (personId) => request(`/api/email?person=${personId}`);
+export const saveEmailSettings = (personId, patch) => request(`/api/email?person=${personId}`, { method: 'PUT', body: JSON.stringify(patch) });
+export const connectGmail = (personId, address, password) =>
+  request(`/api/email/gmail?person=${personId}`, { method: 'POST', body: JSON.stringify({ address, password }) });
+export const connectOutlook = (personId) => request(`/api/email/outlook?person=${personId}`, { method: 'POST' });
+export const cancelOutlook = () => request('/api/email/outlook', { method: 'DELETE' });
+export const checkEmail = (accountId, again = false) => request(`/api/email/${accountId}/check`, { method: 'POST', body: JSON.stringify({ again }) });
+export const disconnectEmail = (accountId) => request(`/api/email/${accountId}`, { method: 'DELETE' });
+// query: "job=<id>" for a job's history, "person=<id>" for all of a person's.
+export const fetchJobEmails = (query) => request(`/api/job-emails?${query}`);
+export const verifyEmail = (id, fields) => request(`/api/job-emails/${id}/verify`, { method: 'POST', body: JSON.stringify(fields) });
+export const dismissEmail = (id) => request(`/api/job-emails/${id}/dismiss`, { method: 'POST' });
+export const restoreEmail = (id) => request(`/api/job-emails/${id}/restore`, { method: 'POST' });
