@@ -317,7 +317,7 @@ function Detail({ job, actions }: any) {
     {flaggedCompanies.has(job.company) && <p className="ni-notice">Company marked Not Interested</p>}
     <h2>{posting ? <a href={posting} target="_blank" rel="noopener noreferrer">{job.title}</a> : job.title}</h2>
     <p className="detail-number" title="Job number, for referring to this job when talking to Claude">#{job.id}</p>
-    {job.email_review === 'pending' && <p className="apply-line"><EmailTag job={job} /> <button type="button" className="link-btn" onClick={() => setTab('Emails')}>Read and verify it</button></p>}
+    {job.emails_to_verify > 0 && <p className="apply-line"><EmailTag job={job} /> <button type="button" className="link-btn" onClick={() => setTab('Emails')}>Read and verify it</button></p>}
     {applyTag(applyRow) && <p className="apply-line"><ApplyTag row={applyRow} /> {applyTag(applyRow)?.title}</p>}
     {job.via_recruiter ? <p className="apply-line"><RecruiterTag job={job} /> {RECRUITER_HINT}.</p> : null}
     <dl className="facts">

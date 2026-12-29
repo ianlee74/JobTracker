@@ -447,6 +447,8 @@ What an email says shows as a tag on the job:
 - **Emails** in the sidebar lists what waits for you, with a count, and every email so far. A
   notification tells you when one comes in. **✓ Verify** confirms it and updates the job; the email
   shows when you verified it.
+- While emails wait, the Jobs page says so at the top: **Review emails** opens them, and **Show the
+  jobs** lists only the jobs they are about. **Filter → Only jobs with emails to verify** does the same.
 - If it was sorted wrong, choose what it says or which job it is about first, or press **Not about a
   job**. **Correct it** does the same later, and takes back the status change the email made.
 - A confirmation also waits when it isn't clear which job it is about.
