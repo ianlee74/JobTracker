@@ -1,6 +1,7 @@
 import { decide, filledTabs, guardedLabels, keptAnswers, learnLabels, outcomeLine, type AnswerChoice, type PolicyContext } from "./assistant-policy.js";
 import type { SignIn } from "./claude-account.js";
 import type { InterviewSoFar, InterviewTurn } from "../core/answer-interview.js";
+import type { Report } from "../shared/report.js";
 import { rangeIn, salaryAmounts, salaryProblems, type PayRange } from "../shared/salary.js";
 
 /**
@@ -50,6 +51,8 @@ export interface Pending {
   denyLabel?: string;
   /** An approval to save standard answers: which ones to keep, with the person's changes to them. */
   answers?: AnswerChoice[];
+  /** A bug report or feature request Claude drafted, with the person's changes to it. The panel sends it. */
+  report?: Report;
 }
 
 export interface AssistantState {
@@ -354,6 +357,16 @@ export class AssistantSession {
     this.changed();
   }
 
+  /** Keeps the person's changes to a report. sent: it was filed as this issue, or (null) opened on GitHub for them to submit. */
+  report(id: string, report: Report, sent?: { number: number; url: string } | null) {
+    const pending = this.state.pending.find((p) => p.id === id);
+    if (!pending?.report) return;
+    pending.report = report;
+    if (sent === undefined) return this.changed();
+    this.add({ kind: "note", text: sent ? `Sent to JobTracker's developers as #${sent.number}: ${sent.url}` : "The report was opened on GitHub. Submit it there." });
+    this.settle(id, { behavior: "allow", updatedInput: { ...report, outcome: sent ? `The person sent it. It is issue #${sent.number}: ${sent.url}` : "JobTracker opened GitHub's new-issue page with the report filled in. It isn't sent until the person submits it there." } });
+  }
+
   approve(id: string, allow: boolean) {
     const ask = this.asks.get(id);
     if (!ask) return;
@@ -490,7 +503,7 @@ export class AssistantSession {
     if (d.act === "allow") return this.respond(id, { behavior: "allow", updatedInput: d.input ?? request.input });
     if (d.act === "deny") return this.respond(id, { behavior: "deny", message: d.message });
     this.asks.set(id, { request, sites: d.sites, refusal: d.refusal, input: d.input, salaryKeys: d.salaryKeys, pageCode: d.pageCode });
-    this.state.pending.push({ id, kind: "approval", title: d.title, detail: d.detail, allowLabel: d.allowLabel, denyLabel: d.denyLabel, warning: d.warning, answers: d.answers });
+    this.state.pending.push({ id, kind: "approval", title: d.title, detail: d.detail, allowLabel: d.allowLabel, denyLabel: d.denyLabel, warning: d.warning, answers: d.answers, report: d.report });
   }
 
   private recorded(input: any) {

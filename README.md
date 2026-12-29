@@ -41,6 +41,10 @@ The title bar holds the app's controls:
 - **⇤** collapses the sidebar to icons only (hover an icon for its name and count). **⇥** expands
   it again. JobTracker remembers the sidebar's state.
 - The **person selector** at the top right picks whose jobs you see, or adds a person.
+- The **bug** icon reports a bug or requests a feature, as an issue in JobTracker's public GitHub list. You write
+  and send it in the app. GitHub needs to know who it is from, so the first time you sign in to a (free) GitHub account
+  with a short code. You can also ask the assistant, for example "Report that the salary filter forgets my choice":
+  it drafts the report, and you edit and send it.
 - **⚙** opens **Settings**, a full-window page: **← Back** at the top left and a page per section
   (Profile, Job search, Resume & documents, Applying, Email, AI, MCP connections, Skills, Data, App). The person
   sections share one **Save settings**; switching sections keeps unsaved edits.
@@ -353,7 +357,10 @@ panel's heading says whether it is working or waiting for you.
   form to sign in, pass a CAPTCHA and review. Each question has its own **Answer** button, and
   Claude goes on with other applications while questions wait. **Skip** leaves the field blank.
   Drag the panel's left edge to change its width.
-  **Stop** interrupts what it is doing; **End** closes the conversation. Hiding the panel does neither.
+  **Stop** interrupts what it is doing; hiding the panel doesn't.
+- **Clear** empties the panel and starts a fresh session. While applications are in process (being filled in, ready
+  to submit or waiting for you) it lists them instead: finish them, or cancel them and clear. Cancelling takes them off the queue;
+  the jobs keep their statuses and documents. Jobs not started yet stay in the queue.
 - For a question that wants a written answer ("Walk us through one project you owned"), press
   **Interview me** instead of picking a draft. Claude asks you about it, one question at a time; tell
   it the story in your own words. It asks for what a hiring manager would still want to know, then

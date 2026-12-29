@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { subscriptionEnv } from "../src/providers/cli.js";
-import { assistantArgs, carriesOn, messageIntro, newIntro, readSaved, resumedIntro, startRequest, writeSaved } from "../src/main/assistant.js";
+import { assistantArgs, carriesOn, clearRefusal, messageIntro, newIntro, readSaved, resumedIntro, startRequest, writeSaved } from "../src/main/assistant.js";
 
 // How the app starts Claude Code for the assistant (main/assistant.ts).
 test("only Claude Code's saved sign-in is used, so everything runs on one account", () => {
@@ -66,4 +66,14 @@ test("it has no shell or file writing, and asks the app about everything else", 
 
 test("a conversation that starts with a message doesn't start on the queue by itself", () => {
   expect(messageIntro("QUEUE")).toMatch(/applying to jobs[^]*"QUEUE"[^]*job summaries[^]*take no job from the queue/);
+});
+
+test("the conversation isn't cleared while applications are in process, unless exactly those are cancelled", () => {
+  const queue = [{ job_id: 1, status: "queued" }, { job_id: 2, status: "in_progress" }, { job_id: 3, status: "ready" }, { job_id: 4, status: "needs_you" }, { job_id: 5, status: "applied" }];
+  expect(clearRefusal([queue[0]!, queue[4]!], [], [])).toBe("");
+  expect(clearRefusal(queue, [], [])).toContain("#2, #3, #4 are still in process");
+  expect(clearRefusal(queue, [], [2, 3])).toContain("#4 is still in process");
+  expect(clearRefusal(queue, [], [2, 3, 4])).toBe("");
+  // Whether it went through can't be told, so not even by cancelling.
+  expect(clearRefusal(queue, [3], [2, 3, 4])).toContain("submitting #3");
 });

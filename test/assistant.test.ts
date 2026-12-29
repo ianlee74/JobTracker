@@ -420,3 +420,26 @@ test("an answer combines choices with the person's own words", () => {
   expect(questionAnswer([], " ")).toBe("");
   expect(questionAnswer(["y", "z"], " mine ")).toBe("y, z, mine");
 });
+
+test("a report Claude drafts is edited and sent by the person, and Claude is told how it ended", () => {
+  const sent: any[] = [];
+  const s = new AssistantSession(ctx(), (m) => sent.push(m), () => {});
+  s.receive({ type: "system", subtype: "init", session_id: "x", tools: ["mcp__claude-in-chrome__find"] });
+  const ask = (id: string, input: any) => s.receive({ type: "control_request", request_id: id, request: { subtype: "can_use_tool", tool_name: "mcp__jobtracker__report_issue", input } });
+  const last = () => sent.at(-1).response.response;
+  // Claude can't claim that it was sent.
+  ask("a", { type: "bug", title: "Crash", details: "It closes", outcome: "sent" });
+  expect(s.state.pending).toMatchObject([{ kind: "approval", report: { type: "bug", title: "Crash", details: "It closes" } }]);
+  const edited = { type: "feature" as const, title: "Crash less", details: "Please" };
+  s.report("a", edited);
+  expect(s.state.pending[0]!.report).toEqual(edited);
+  s.report("a", edited, { number: 7, url: "https://github.com/x/7" });
+  expect(last()).toEqual({ behavior: "allow", updatedInput: { ...edited, outcome: expect.stringContaining("#7") } });
+  expect(s.state.pending).toEqual([]);
+
+  ask("b", { type: "bug", title: "Crash", details: "It closes" });
+  s.approve("b", false);
+  expect(last()).toMatchObject({ behavior: "deny", message: expect.stringContaining("not to send") });
+  ask("c", { type: "bug", title: "Crash" });
+  expect(last().behavior).toBe("deny");
+});

@@ -4,6 +4,7 @@ import { RAIL_HIDDEN_KEY, RAIL_MODE_KEY, parseRailHidden, parseRailMode, resolve
 import { TITLEBAR_SLOT_END, TITLEBAR_SLOT_START } from './TitleBar';
 import { clearApplicationQueue, fetchApplicationQueue, startApplications, fetchJobs, fetchStats, fetchCompanies, fetchMissingSkills, fetchPeople, fetchAiStatus, fetchSetup, fetchContacts, fetchJob, addPerson, addJob, updateJob, deleteJob, addCompany, updateCompany, addContact, updateContact, deleteContact, generateDocuments, summarizeJob, uploadJobDocument, deleteJobDocuments } from './api';
 import Assistant from './Assistant';
+import { ReportDialog } from './ReportForm';
 import { ASSISTANT_WIDTH, bulkTargets, canSelect, stillWantsDocs, unfinished, wantsDocs } from './bulk';
 import { apiUrl, callError, desktop, onDbChanged } from './desktop';
 import EmailsPage from './JobEmails';
@@ -355,6 +356,7 @@ export default function App() {
   // The assistant that works through the queue (main/assistant.ts), and whether its panel is open.
   const [assistant, setAssistant] = useState<any>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [reporting, setReporting] = useState(false);
   const assistantRunning = Boolean(assistant && assistant.status !== 'stopped');
   // Stop was pressed: Claude still runs, but takes up no jobs until told to.
   const assistantStopped = assistant?.status === 'idle' && assistantHeld.current.has(personId);
@@ -788,10 +790,13 @@ export default function App() {
   };
   const assistantCall = async (op: string, args: any = {}) => {
     setError(null);
-    if (['stop', 'close'].includes(op)) assistantHeld.current.add(personId);
+    const working = ['starting', 'working'].includes(assistant?.status);
+    if (op === 'stop') assistantHeld.current.add(personId);
     else if (['start', 'reply', 'answer', 'submit'].includes(op)) assistantHeld.current.delete(personId);
     try {
       await askAssistant(personId, op, args);
+      // Cleared while it worked: jobs still waiting for their documents don't start it again.
+      if (op === 'clear' && working) assistantHeld.current.add(personId);
     } catch (err) {
       setError(callError(err));
     }
@@ -1193,6 +1198,11 @@ export default function App() {
           <Icon name="assistant" size={16} />{(assistant?.pending?.length > 0 || assistant?.signIn) && <i className="tb-dot" />}
         </button>
       )}
+      {desktop && (
+        <button type="button" className="tb-icon" aria-label="Report a bug or request a feature" title="Report a bug or request a feature" onClick={() => setReporting(true)}>
+          <Icon name="bug" size={16} />
+        </button>
+      )}
       {isAdmin && (
         <button type="button" className="tb-icon" aria-label="Settings" title="Settings" aria-pressed={settingsOpen}
           onClick={() => navigate('settings')}>
@@ -1538,6 +1548,7 @@ export default function App() {
         onSelect={id => { if (confirmLeaveSettings()) confirmLeaveApplied(() => { showView('jobs'); setSelectedId(id); setDetailOpen(true); }, id); }}
       />}
 
+      {reporting && <ReportDialog onClose={() => setReporting(false)} />}
       {whatsNew.news && <WhatsNewDialog news={whatsNew.news} onClose={whatsNew.close} />}
 
       {generateFor && (

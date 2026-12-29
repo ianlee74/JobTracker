@@ -62,6 +62,9 @@ export function queueSummary(queue: any[]) {
 /** The queue's jobs that aren't finished, including those waiting for the person. */
 export const unfinished = (queue: any[]) => queue.filter(q => ['queued', 'in_progress', 'ready', 'needs_you'].includes(q.status));
 
+/** The applications Claude has started that aren't submitted or given up: the assistant can't be cleared before they are. */
+export const inProcess = (queue: any[]) => queue.filter(q => ['in_progress', 'ready', 'needs_you'].includes(q.status));
+
 /** Says that it carries on with jobs from before, not with the ones ticked in the list. */
 export const resumeLabel = (left: any[]) => `Resume ${left.length} unfinished`;
 

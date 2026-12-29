@@ -25,6 +25,7 @@ const paths = {
   link: 'M5 19 19 5M6 5h13v13',
   table: 'M2 4h20v16H2zM2 9h20M2 14h20M9 9v11',
   assistant: 'M4 4h16v12H11l-5 5v-5H4zM8 9h8M8 12h5',
+  bug: 'M7 11a5 5 0 0 1 10 0v5a5 5 0 0 1-10 0zM9 6.5a3 3 0 0 1 6 0M12 11v10M7 13H2M22 13h-5M7 9 3 6M17 9l4-3M7.5 18 4 21M16.5 18l3.5 3',
   close: 'M5 5l14 14M19 5 5 19',
   back: 'M20 12H4m7-7-7 7 7 7',
   menu: 'M3 5h18M3 12h18M3 19h18',

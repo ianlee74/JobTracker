@@ -277,7 +277,10 @@ outside the posted range ([salary.ts](src/shared/salary.ts)), which `finishAppli
 other session unless the person confirmed it. Recognizing Submit there
 is a safeguard by name, not a guarantee. "Approve and submit" allows it for one job, and only in the tab whose
 form was filled in for that job. For `save_application_answers` the person picks and rewords the answers on the card,
-and the session replaces the call's input with what they kept. The process lives until it is closed or the app quits.
+and the session replaces the call's input with what they kept. The process lives until the conversation is cleared or the app quits.
+**Clear** (`clearAssistant`) stops it and deletes the saved conversation. It refuses while the queue has jobs `in_progress`, `ready` or
+`needs_you`, whose tabs only this conversation can see, unless the call names each of them as cancelled; those leave the queue. It always refuses while
+Claude is pressing an approved Submit.
 
 **One Claude account:** searches, documents and the assistant all use Claude Code's saved sign-in. `subscriptionEnv`
 ([cli.ts](src/providers/cli.ts)) removes `CLAUDE_CODE_OAUTH_TOKEN` along with the API keys: it could belong to another account,
@@ -294,6 +297,16 @@ back; a new conversation can't see them. The first message after a restart tells
 carry on in them (in the message, because Claude Code reuses the system prompt it recorded). Nothing
 is resumed until the person does something. Approvals to submit are never saved. When the transcript is gone a new conversation takes over,
 and when a tab is gone (the browser was closed) its form no longer counts as ready to submit by Claude.
+
+**Bug reports and feature requests** ([feedback.ts](src/main/feedback.ts), [ReportForm.tsx](src/renderer/ReportForm.tsx))
+become issues in this public repository. A token in the app could be taken out and abused, so each person signs in to
+GitHub once with the device flow, and the issue is theirs. The sign-in is kept in `secrets.json`. `GITHUB_CLIENT_ID` names a
+GitHub App that may only write issues, only where it is installed; while it is empty, or with one click when sending
+fails, the app opens GitHub's new-issue page filled in. To set it up: register a GitHub App with **Enable Device
+Flow** on, no webhook, and the repository permission **Issues: Read and write**; let any account install it;
+install it on this repository; and put its client ID in `feedback.ts` (`JOBTRACKER_GITHUB_CLIENT_ID` overrides it for testing).
+The assistant has a `report_issue` tool, which other MCP clients don't get. The call becomes the same form in its panel, holding Claude's draft; the
+panel sends it, and the tool only passes on the outcome.
 
 **Interviews** ([answer-interview.ts](src/core/answer-interview.ts)): instead of answering a question, the
 person can have Claude interview them about it. This doesn't go through the assistant's own process, which may be
