@@ -615,6 +615,8 @@ table .company-mark, .company-header .company-mark {
 .report-code { display: grid; justify-items: start; gap: 8px; padding: 12px; border: 1px solid var(--highlight); border-radius: 8px; }
 .report-code p { margin: 0; }
 .report-code code { font-size: 22px; font-weight: 700; letter-spacing: 2px; user-select: all; }
+.report-discard { align-items: center; font-size: 13px; }
+.report-discard .report-discard-btn { color: var(--danger-text); }
 .modal-backdrop .report-dialog { max-width: 560px; }
 .tb-assistant { position: relative; }
 .tb-dot { position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--recent); }
