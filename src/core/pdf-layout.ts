@@ -1,5 +1,6 @@
 import { crc32, deflateSync } from 'node:zlib';
-import type { Picture } from './resume-html.js';
+import type { FontFace, Picture } from './resume-html.js';
+import { measureStroke, styleByShape, webFaces, type FontUse } from './pdf-fonts.js';
 import { IconSet, dotShape, isIconFont, isSmall, placeIcons, shapeOf, type Shape } from './pdf-icons.js';
 import type { Box, HeaderLine, Look, Page, PdfLayout, Rule, TextLine, Glyph } from './pdf-types.js';
 
@@ -19,6 +20,7 @@ const at = (m: Matrix, x: number, y: number) => ({ x: m[0] * x + m[2] * y + m[4]
 
 export interface FontLook {
   family: string;
+  face?: string;
   bold: boolean;
   italic: boolean;
   /** Line metrics as a share of the font size: single line spacing. */
@@ -112,16 +114,93 @@ export async function readPdfLayout(data: Uint8Array): Promise<PdfLayout> {
   try {
     const pages: Page[] = [];
     const icons = new IconSet();
-    for (let n = 1; n <= pdf.numPages; n++) pages.push(await readPage(await pdf.getPage(n), OPS, icons));
-    return { pages };
+    const drawn: { page: any; ops: any }[] = [];
+    for (let n = 1; n <= pdf.numPages; n++) {
+      const page: any = await pdf.getPage(n);
+      drawn.push({ page, ops: await page.getOperatorList() });
+    }
+    const { fonts, faces } = await readFonts(drawn, OPS);
+    for (const { page, ops } of drawn) pages.push(await readPage(page, ops, OPS, icons, fonts));
+    return { pages, faces };
   } finally {
     await (pdf as any).loadingTask?.destroy?.();
   }
 }
 
-async function readPage(page: any, OPS: Record<string, number>, icons: IconSet): Promise<Page> {
+// pdf.js turns pure black ink into a bluish 2C2E35; every PDF viewer shows this.
+const PRINT_BLACK = '231F20';
+
+interface PdfFont { id: string; icons: boolean; fontMatrix?: number[]; look: FontLook }
+
+/** Every font of the document, looked at together: only side by side do some show their weight. */
+async function readFonts(drawn: { page: any; ops: any }[], OPS: Record<string, number>): Promise<{ fonts: Map<string, PdfFont>; faces: FontFace[] }> {
+  const found = new Map<string, FontUse & { font: any }>();
+  for (const { page, ops } of drawn) {
+    let id = '';
+    const stack: string[] = [];
+    for (let i = 0; i < ops.fnArray.length; i++) {
+      const [op, a] = [ops.fnArray[i], ops.argsArray[i]];
+      if (op === OPS.save || op === OPS.paintFormXObjectBegin) stack.push(id);
+      else if (op === OPS.restore || op === OPS.paintFormXObjectEnd) id = stack.pop() ?? id;
+      else if (op === OPS.setFont) {
+        id = a[0];
+        if (found.has(id)) continue;
+        const store = id.startsWith('g_') ? page.commonObjs : page.objs;
+        const font: any = await new Promise((resolve) => store.get(id, resolve));
+        found.set(id, {
+          id, font, name: (font?.name ?? '').replace(/^[A-Z]{6}\+/, ''), chars: new Map(), pairs: new Map(),
+          outline: (c) => { const key = `${font?.loadedName}_path_${c}`; return store.has(key) ? store.get(key)?.path ?? null : null; },
+        });
+      } else if (op === OPS.showText && found.has(id)) countText(found.get(id)!, a[0]);
+    }
+  }
+  const uses = [...found.values()];
+  const strokes = uses.map(measureStroke);
+  const styles = styleByShape(uses.map((u, i) => ({ name: u.name, stroke: strokes[i] })));
+  const fonts = new Map<string, PdfFont>();
+  const groups: { look: FontLook; name: string; stem: number; uses: FontUse[] }[] = [];
+  uses.forEach((u, i) => {
+    const look = fontLook(u.font ?? {});
+    look.bold ||= styles[i].bold;
+    look.italic ||= styles[i].italic;
+    const icons = isIconFont(u.name);
+    fonts.set(u.id, { id: u.font?.loadedName, icons, fontMatrix: u.font?.fontMatrix, look });
+    if (icons || !u.font?.data) return;
+    const stem = strokes[i]?.stem ?? 0;
+    const alike = groups.filter((g) => g.look.family === look.family && g.look.bold === look.bold && g.look.italic === look.italic);
+    let group = alike.find((g) => g.name === u.name && Math.abs(g.stem - stem) < 0.012);
+    if (!group) {
+      // Fonts that CSS would take for one, such as a medium and a regular, need names of their own.
+      look.face = `${look.family} PDF${alike.length ? ` ${alike.length + 1}` : ''}`;
+      groups.push((group = { look, name: u.name, stem, uses: [] }));
+    }
+    look.face = group.look.face;
+    group.uses.push(u);
+  });
+  const faces = groups.flatMap((g) => webFaces(g.uses, g.look));
+  // A font that couldn't be made into a web font goes by its family name alone.
+  for (const { look } of fonts.values()) if (!faces.some((f) => f.family === look.face)) look.face = undefined;
+  return { fonts, faces };
+}
+
+/** Which characters a font draws, and how far apart it sets each pair. */
+function countText(use: FontUse & { font: any }, items: any[]): void {
+  let before = '';
+  let move = 0;
+  for (const g of items) {
+    if (typeof g === 'number') { move -= g / 1000; continue; }
+    if (!g) continue;
+    const text = cleanText(g.unicode ?? '');
+    const char = [...text].length === 1 ? text : '';
+    if (char && !use.chars.has(char)) use.chars.set(char, { fontChar: g.fontChar, width: (g.width ?? 0) * (use.font.fontMatrix?.[0] ?? 0.001) });
+    if (before && char) use.pairs.set(before + char, [...(use.pairs.get(before + char) ?? []), move]);
+    before = char;
+    move = 0;
+  }
+}
+
+async function readPage(page: any, ops: any, OPS: Record<string, number>, icons: IconSet, fonts: Map<string, PdfFont>): Promise<Page> {
   const viewport = page.getViewport({ scale: 1 });
-  const ops = await page.getOperatorList();
   const links = ((await page.getAnnotations().catch(() => [])) as any[])
     .filter((a) => a.subtype === 'Link' && /^(https?:|mailto:|tel:)/i.test(a.url ?? ''))
     .map((a) => {
@@ -135,7 +214,6 @@ async function readPage(page: any, OPS: Record<string, number>, icons: IconSet):
   const dots: Dot[] = [];
   const pictures: Picture[] = [];
   const shapes: Shape[] = [];
-  const fonts = new Map<string, any>();
   const looks = new Map<string, Look>();
 
   let s = {
@@ -145,7 +223,7 @@ async function readPage(page: any, OPS: Record<string, number>, icons: IconSet):
   const stack: (typeof s)[] = [];
   let tm: Matrix = [1, 0, 0, 1, 0, 0];
   let line: Matrix = tm;
-  const color = (v: any) => (typeof v === 'string' && /^#[0-9a-f]{6}/i.test(v) ? v.slice(1, 7).toUpperCase() : null);
+  const color = (v: any) => (typeof v === 'string' && /^#[0-9a-f]{6}/i.test(v) ? v.slice(1, 7).toUpperCase().replace('2C2E35', PRINT_BLACK) : null);
   const moveLine = (x: number, y: number) => { line = mul(line, [1, 0, 0, 1, x, y]); tm = line; };
 
   // A character of an icon font as its outline: what it is called in the font says nothing.
@@ -179,9 +257,9 @@ async function readPage(page: any, OPS: Record<string, number>, icons: IconSet):
         const fill = s.mode === 1 ? s.stroke : s.fill;
         const icon = iconGlyph(g, m, fill);
         if (icon) shapes.push(icon);
-        const key = `${f.family}|${f.bold}|${f.italic}|${Math.round(size * 2)}|${fill}`;
+        const key = `${f.face ?? f.family}|${f.bold}|${f.italic}|${Math.round(size * 2)}|${fill}`;
         let look = looks.get(key);
-        if (!look) looks.set(key, (look = { key, family: f.family, bold: f.bold, italic: f.italic, size: Math.round(size * 2) / 2, color: fill, ascent: f.ascent, descent: f.descent, generic: f.generic }));
+        if (!look) looks.set(key, (look = { key, family: f.family, face: f.face, bold: f.bold, italic: f.italic, size: Math.round(size * 2) / 2, color: fill, ascent: f.ascent, descent: f.descent, generic: f.generic }));
         if (!icon) glyphs.push({ text: cleanText(g.unicode ?? ''), x0: from.x, x1: to.x, y: from.y, look, tracking: 0 });
       }
       tm = mul(tm, [1, 0, 0, 1, (width + s.charSpace + (g.isSpace ? s.wordSpace : 0)) * s.hScale, 0]);
@@ -223,11 +301,6 @@ async function readPage(page: any, OPS: Record<string, number>, icons: IconSet):
       case OPS.setTextRenderingMode: s.mode = a[0]; break;
       case OPS.setFont: {
         const [id, size] = a as [string, number];
-        if (!fonts.has(id)) {
-          const store = id.startsWith('g_') ? page.commonObjs : page.objs;
-          const font: any = await new Promise((resolve) => store.get(id, resolve));
-          fonts.set(id, { id: font?.loadedName, icons: isIconFont(font?.name ?? ''), fontMatrix: font?.fontMatrix, look: fontLook(font ?? {}) });
-        }
         s.font = fonts.get(id);
         s.size = size;
         break;

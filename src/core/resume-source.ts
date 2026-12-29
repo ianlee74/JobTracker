@@ -7,7 +7,7 @@ import { adoptTemplateFrame, loadResumeTemplate, referenceProblem, visibleWordCo
 import { ICON } from './pdf-icons.js';
 import { pdfToContent } from './pdf-content.js';
 import { printPdf } from './pdf-print.js';
-import { contentToHtml, escapeHtml } from './resume-html.js';
+import { contentToHtml, escapeHtml, fontCss } from './resume-html.js';
 
 /**
  * What a generated document is modelled on, in any file format. The rule is the same for all of
@@ -260,6 +260,7 @@ async function pdfSource(data: Buffer): Promise<ResumeSource> {
     syntax: [
       ...HTML_SYNTAX,
       'A class with a ::before rule draws the bullet itself, so type no bullet character. Classes that differ only in the space above mark the first of a group and the ones after it; use them the same way. In a line with a <span class="right">, that span holds the text set against the right margin.',
+      ...(/break-before:page/.test(page.head) ? ['The class with break-before:page starts a new page, as the resume does. Use it once, in the same place, and keep what comes before it short enough for the pages it has in the resume.'] : []),
       ...(/<img\b/.test(body) ? ["An <img> is one of the resume's own icons or pictures. Copy its whole tag, src included, wherever the same kind of item appears (the phone icon by the phone number), and never use it for anything else or put text or an emoji in its place."] : []),
     ],
     letterSyntax: `Set each of these paragraphs as <p class="letter">, a class in the style sheet that is the resume's ordinary text with paragraph spacing.${columns ? ' Keep the columns: contact details stay in the column the resume has them in, and the letter goes in the wide one.' : ''}`,
@@ -274,7 +275,7 @@ async function pdfSource(data: Buffer): Promise<ResumeSource> {
       const problem = !words ? 'it has no text' : htmlProblem(inner) ?? (unknown.length ? `it uses classes that are not in the style sheet (${unknown.slice(0, 5).join(', ')})` : undefined);
       if (problem) return { problem, words, checked: inner };
       const title = escapeHtml(text.split('\n')[0].slice(0, 80));
-      const html = page.head.replace('</head>', () => `<title>${title}</title>\n</head>`) + showImages(inner, images) + page.tail;
+      const html = page.head.replace('</head>', () => `<title>${title}</title>\n<style>${fontCss(content.faces)}</style>\n</head>`) + showImages(inner, images) + page.tail;
       const pdf = await printPdf({ html, header: page.header, footer: page.footer });
       const pages = await pdfPageCount(pdf);
       return { data: pdf, text, words, checked: inner, overPages: pages > limits.pages ? pages : undefined };

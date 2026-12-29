@@ -200,7 +200,8 @@ The design follows from that:
   - **PDF:** a PDF has only placed glyphs, so [pdf-layout.ts](src/core/pdf-layout.ts) reads the
     text, fonts, colors, boxes and rules with pdf.js, [pdf-icons.ts](src/core/pdf-icons.ts) turns
     its icons (outlines, icon-font characters, small images) into SVGs that sit in the text like
-    characters, [pdf-content.ts](src/core/pdf-content.ts)
+    characters, [pdf-fonts.ts](src/core/pdf-fonts.ts) makes web fonts of its embedded ones and tells
+    bold and italic apart by their shapes when the names don't, [pdf-content.ts](src/core/pdf-content.ts)
     finds the paragraphs, bullets, tabs, columns and running headers, and
     [resume-html.ts](src/core/resume-html.ts) writes them as HTML with one CSS class per look. The
     model writes a new body with those classes, and [print-pdf.ts](src/main/print-pdf.ts) prints it

@@ -250,7 +250,8 @@ The writing instructions are `skills/tailored-resume/SKILL.md` and
   format, following its sections and their order. The rule is the same for every format: a Word or
   PDF resume keeps its fonts, colors, spacing, bullets, icons, columns, headers and page setup, a
   Markdown one its heading and list marks, a plain-text one its capitals, rules and indents. A PDF
-  can only use fonts that are installed on your computer; for others the closest standard font is used.
+  brings its own fonts along. It only holds the letters it uses, so any others come from the same
+  font on your computer, or from the closest one.
 - `template:` — the app's own `.docx` formatting template, relative to `skills/`
   (`templates/resume.docx`). It is used when your resume's look can't be read (a scan, for
   example), and when `match_resume` is off.
