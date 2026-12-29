@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import { checkResume, draftFromResume, fetchProviders, fetchSettings, importData, runSearchNow, saveProviderKey, saveProviders, saveSettings, saveSetup } from './api';
+import { checkResume, fetchProviders, fetchSettings, importData, runSearchNow, saveProviderKey, saveProviders, saveSettings, saveSetup } from './api';
 import { isValidEmail } from './chrome';
 import { desktop } from './desktop';
-import { MUST_HAVES, SETUP_STEPS, WIZARD_FIELDS, addLine, applyDraft, realName, scheduleLabel, type WizardField, type WizardFields } from './setup';
+import { SEARCH_FIELDS } from '../shared/search-fields';
+import { searchValuesFrom } from './SearchSettings';
+import SearchWizard, { FIRST_QUESTION, REVIEW } from './SearchWizard';
+import { SETUP_STEPS, realName, scheduleLabel } from './setup';
 
+const SEARCH = 3;
 const FINISH = SETUP_STEPS.length - 1;
 // Subscriptions first: most people have one, and it needs no key.
 const PROVIDER_ORDER = ['claude-code', 'codex', 'anthropic', 'openai'];
 const KEY_URLS = { anthropic: 'https://console.anthropic.com/settings/keys', openai: 'https://platform.openai.com/api-keys' };
 const tray = desktop?.platform === 'darwin' ? 'menu bar' : 'tray';
-
-const pickFields = (s): WizardFields => Object.fromEntries(WIZARD_FIELDS.map(k => [k, s[k] ?? ''])) as WizardFields;
 
 function ProviderOption({ row, selected, onSelect, onKey }) {
   const [key, setKey] = useState('');
@@ -68,30 +70,26 @@ export default function SetupWizard({ personId, firstRun, startStep, onDone }: {
   const [email, setEmail] = useState('');
   const [resume, setResume] = useState('');
   const [resumeError, setResumeError] = useState('');
-  const [fields, setFields] = useState<WizardFields>({ search_profile: '', search_roles: '', search_requirements: '' });
+  const [search, setSearch] = useState<any>(null);
   const [schedule, setSchedule] = useState(false);
   const [wantDraft, setWantDraft] = useState(true);
-  const [draft, setDraft] = useState<{ status: 'idle' | 'busy' | 'done' | 'failed'; error?: string }>({ status: 'idle' });
+  // How the job search questions open: at the first one, or at the answers when coming back to them.
+  const [searchStart, setSearchStart] = useState({ at: FIRST_QUESTION, draft: false });
   const [ai, setAi] = useState<any>(null);
   const [checking, setChecking] = useState(false);
   const [provider, setProvider] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const touched = useRef(new Set<string>());
-  // Bumped to drop a draft that is still running when its step is left.
-  const draftRun = useRef(0);
   const heading = useRef<HTMLHeadingElement>(null);
-  const mustHaves = useRef<HTMLTextAreaElement>(null);
 
   const load = (s) => {
     setSettings(s);
     setName(realName(s.person_name));
     setEmail(s.email);
     setResume(s.resume_path);
-    setFields(pickFields(s));
+    setSearch(searchValuesFrom(s));
   };
   useEffect(() => { fetchSettings(personId).then(s => { load(s); setSchedule(s.search_enabled); }).catch(err => setError(err.message)); }, [personId]);
-  useEffect(() => () => { draftRun.current++; }, []);
 
   const loadAi = async (fresh: boolean) => {
     setChecking(true);
@@ -116,7 +114,7 @@ export default function SetupWizard({ personId, firstRun, startStep, onDone }: {
     return () => { window.removeEventListener('focus', onFocus); off?.(); };
   }, [step]);
   // A new step is read out from its heading; Welcome starts in the name box.
-  useEffect(() => { if (settings && step > 0) heading.current?.focus(); }, [step, !settings]);
+  useEffect(() => { if (settings && step > 0 && step !== SEARCH) heading.current?.focus(); }, [step, !settings]);
 
   const rows = PROVIDER_ORDER.map(id => ai?.providers.find(p => p.id === id)).filter(Boolean);
   const active = rows.find(r => r.id === ai?.active);
@@ -165,31 +163,16 @@ export default function SetupWizard({ personId, firstRun, startStep, onDone }: {
     filters: [{ name: 'Resume', extensions: ['pdf', 'docx', 'md', 'markdown', 'txt', 'html', 'htm'] }]
   }));
 
-  const startDraft = async () => {
-    const run = ++draftRun.current;
-    setDraft({ status: 'busy' });
-    try {
-      const r = await draftFromResume(personId);
-      if (run !== draftRun.current) return;
-      setFields(f => applyDraft(f, r.fields, touched.current));
-      setDraft({ status: 'done' });
-    } catch (err) {
-      if (run === draftRun.current) setDraft({ status: 'failed', error: err.message });
-    }
-  };
-  const editField = (key: WizardField, value: string) => {
-    touched.current.add(key);
-    setFields(f => ({ ...f, [key]: value }));
-  };
-
   const problem = step === 0 && !name.trim() ? 'Enter your name.'
     : step === 0 && !isValidEmail(email) ? 'Enter a valid email address, or leave it blank.' : '';
 
+  const searchAnswers = () => Object.fromEntries([...SEARCH_FIELDS.map(f => f.key), 'search_criteria'].map(k => [k, search[k]]));
+
   /** What this step would save, or null when nothing changed. */
   const stepChanges = () => {
-    const edits = step === 0 ? { name: name.trim(), email: email.trim() } : step === 2 ? { resume_path: resume } : step === 3 ? fields : {};
+    const edits = step === 0 ? { name: name.trim(), email: email.trim() } : step === 2 ? { resume_path: resume } : step === SEARCH ? searchAnswers() : {};
     const now = { ...settings, name: settings.person_name };
-    const changed = Object.entries(edits).filter(([k, v]) => v !== now[k]);
+    const changed = Object.entries(edits).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(now[k]));
     return changed.length ? Object.fromEntries(changed) : null;
   };
 
@@ -205,14 +188,31 @@ export default function SetupWizard({ personId, firstRun, startStep, onDone }: {
       // Skip puts the step back to what is saved.
       if (changes || !save) load(saved);
       if (firstRun) await saveSetup({ step: to });
-      draftRun.current++;
-      if (draft.status === 'busy') setDraft({ status: 'idle' });
-      const draftNow = save && step === 2 && to === 3 && wantDraft && aiReady && saved.resume_path && draft.status !== 'done' && (!saved.search_profile || !saved.search_roles);
+      if (to === SEARCH) {
+        setSearchStart({
+          at: step === FINISH && !saved.search_blocker ? REVIEW : FIRST_QUESTION,
+          draft: save && step === 2 && wantDraft && aiReady && Boolean(saved.resume_path) && (!saved.search_profile || !saved.search_roles),
+        });
+      }
       setStep(to);
       setSeen(s => Math.max(s, to));
-      if (draftNow) startDraft();
     } catch (err) {
       setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Saves the job search answers so far. The inputs stay as they are, since a draft may be landing. */
+  const saveSearch = async () => {
+    setError('');
+    setBusy(true);
+    try {
+      setSettings(await saveSettings(personId, searchAnswers()));
+      return true;
+    } catch (err) {
+      setError(err.message);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -251,14 +251,6 @@ export default function SetupWizard({ personId, firstRun, startStep, onDone }: {
   const complete = [Boolean(settings && realName(settings.person_name)), aiReady, Boolean(settings?.resume_path), Boolean(hasSearch), false];
   const fileName = (p) => p.split(/[\\/]/).pop();
   const title = (text) => <h1 ref={heading} tabIndex={-1}>{text}</h1>;
-
-  const area = (key: WizardField, label, rowsCount, placeholder) => (
-    <div className="setup-field">
-      <label htmlFor={`setup-${key}`}>{label}</label>
-      <textarea id={`setup-${key}`} ref={key === 'search_requirements' ? mustHaves : undefined} rows={rowsCount} placeholder={placeholder}
-        value={fields[key]} onChange={e => editField(key, e.target.value)} />
-    </div>
-  );
 
   let body: any = null;
   if (settings && step === 0) {
@@ -304,42 +296,16 @@ export default function SetupWizard({ personId, firstRun, startStep, onDone }: {
         {resumeError && <div className="error-banner" role="alert">{resumeError}</div>}
         {resume && aiReady && (!settings.search_profile || !settings.search_roles) && (
           <label className="setup-check"><input type="checkbox" checked={wantDraft} onChange={e => setWantDraft(e.target.checked)} />
-            <span>Draft my job search from this resume<span className="setup-hint">{active.title} reads it and suggests what to look for. You check it next.</span></span></label>
+            <span>Draft my job search from this resume<span className="setup-hint">{active.title} reads it and suggests answers to the next questions, for you to check. Searches never get the resume itself.</span></span></label>
         )}
         <p className="setup-hint">JobTracker reads this file where it is. If you move it, choose it again in Settings.</p>
-      </>
-    );
-  } else if (settings && step === 3) {
-    const canDraft = aiReady && settings.resume_path && (!fields.search_profile.trim() || !fields.search_roles.trim());
-    body = (
-      <>
-        {title('What are you looking for?')}
-        <div role="status">
-          {draft.status === 'busy' ? 'Reading your resume… You can start on your must-haves.'
-            : draft.status === 'failed' ? <p className="setup-notice">Couldn't draft from your resume: {draft.error} <button type="button" className="link-btn" onClick={startDraft}>Try again</button>, or fill these in yourself.</p>
-            : draft.status === 'done' ? <span className="settings-ok">Drafted from your resume. Check it before you go on.</span>
-            : <>Your searches use this to pick jobs and explain why they fit. {canDraft && <button type="button" className="link-btn" onClick={() => { touched.current.clear(); startDraft(); }}>Draft from my resume</button>}</>}
-        </div>
-        {area('search_profile', 'About you', 5, 'Your background, location, education and skills')}
-        {area('search_roles', 'Roles to look for', 4, 'Most important first')}
-        {area('search_requirements', 'Must-haves', 4, 'What every job must have, one per line')}
-        <div className="setup-chips">
-          {Object.entries(MUST_HAVES).map(([label, line]) => (
-            <button type="button" key={label} onClick={() => {
-              editField('search_requirements', addLine(fields.search_requirements, line));
-              // After the new value renders, so typing goes on at its end.
-              requestAnimationFrame(() => { const el = mustHaves.current; el?.focus(); el?.setSelectionRange(el.value.length, el.value.length); });
-            }}>+ {label}</button>
-          ))}
-        </div>
-        <p className="setup-hint">Settings has more: industries and what to avoid. Star a company in Companies to have every search check it first.</p>
       </>
     );
   } else if (settings) {
     const summary = [
       { label: 'AI', value: active?.title, step: 1 },
       { label: 'Resume', value: settings.resume_path && fileName(settings.resume_path), step: 2 },
-      { label: 'Job search', value: hasSearch && (settings.search_requirements.trim() ? 'Must-haves set' : 'No must-haves yet'), step: 3 },
+      { label: 'Job search', value: hasSearch && 'Set up', step: SEARCH },
     ];
     body = (
       <>
@@ -357,7 +323,7 @@ export default function SetupWizard({ personId, firstRun, startStep, onDone }: {
             <p className="setup-hint">A search adds up to {settings.search_max_jobs} jobs and can take up to {settings.search_max_minutes} minutes. It uses your {active.title}.</p>
           </>
         ) : (
-          <p className="setup-notice">{!aiReady ? 'Job searches need an AI provider. You can add jobs yourself in the meantime.' : 'A job search needs something in About you or Must-haves.'}</p>
+          <p className="setup-notice">{!aiReady ? 'Job searches need an AI provider. You can add jobs yourself in the meantime.' : 'A job search needs to know something about you or the job you want.'}</p>
         )}
         <p className="setup-hint">Later, in Settings: connect Claude to your jobs, choose a documents folder, or run searches while JobTracker is closed.</p>
       </>
@@ -384,24 +350,44 @@ export default function SetupWizard({ personId, firstRun, startStep, onDone }: {
         </ol>
         {step < FINISH && <button type="button" className="link-btn setup-skip" disabled={busy} onClick={() => leave('jobs')}>{firstRun ? 'Skip setup' : 'Close setup'}</button>}
       </nav>
-      <form className="setup-pane" noValidate onSubmit={e => { e.preventDefault(); if (step < FINISH) go(step + 1); }}>
-        <div className="setup-scroll" key={step}>
-          <div className="setup-body">
-            {error && <div className="error-banner" role="alert">{error}</div>}
-            {body}
+      {settings && step === SEARCH ? (
+        <SearchWizard
+          personId={personId}
+          value={search}
+          onChange={setSearch}
+          start={searchStart.at}
+          autoDraft={searchStart.draft}
+          aiReady={aiReady}
+          resumePath={settings.resume_path}
+          onNext={saveSearch}
+          onBack={() => go(SEARCH - 1)}
+          onFinish={() => go(FINISH)}
+          finishLabel="Next"
+          onClose={() => go(FINISH, false)}
+          closeLabel="Skip the rest"
+          busy={busy}
+          error={error}
+        />
+      ) : (
+        <form className="setup-pane" noValidate onSubmit={e => { e.preventDefault(); if (step < FINISH) go(step + 1); }}>
+          <div className="setup-scroll" key={step}>
+            <div className="setup-body">
+              {error && <div className="error-banner" role="alert">{error}</div>}
+              {body}
+            </div>
           </div>
-        </div>
-        <footer>
-          {step > 0 && <button type="button" className="clear-btn" disabled={busy} onClick={() => go(step - 1)}>Back</button>}
-          <span className="setup-gap" />
-          {step > 0 && step < FINISH && !noAi && <button type="button" className="link-btn" disabled={busy} onClick={() => go(step + 1, false)}>Skip this step</button>}
-          {step < FINISH && (
-            <button type="submit" className="primary-btn" disabled={busy || !settings || (step === 0 && !name.trim()) || (step === 2 && !resume)}>{noAi ? 'Continue without AI' : 'Next'}</button>
-          )}
-          {step === FINISH && <button type="button" className={canSearch ? 'clear-btn' : 'primary-btn'} disabled={busy || !settings} onClick={() => leave('jobs')}>Open JobTracker</button>}
-          {step === FINISH && canSearch && <button type="button" className="primary-btn" disabled={busy} onClick={() => leave('searches')}>{busy ? 'Starting…' : 'Find my first jobs'}</button>}
-        </footer>
-      </form>
+          <footer>
+            {step > 0 && <button type="button" className="clear-btn" disabled={busy} onClick={() => go(step - 1)}>Back</button>}
+            <span className="setup-gap" />
+            {step > 0 && step < FINISH && !noAi && <button type="button" className="link-btn" disabled={busy} onClick={() => go(step + 1, false)}>Skip this step</button>}
+            {step < FINISH && (
+              <button type="submit" className="primary-btn" disabled={busy || !settings || (step === 0 && !name.trim()) || (step === 2 && !resume)}>{noAi ? 'Continue without AI' : 'Next'}</button>
+            )}
+            {step === FINISH && <button type="button" className={canSearch ? 'clear-btn' : 'primary-btn'} disabled={busy || !settings} onClick={() => leave('jobs')}>Open JobTracker</button>}
+            {step === FINISH && canSearch && <button type="button" className="primary-btn" disabled={busy} onClick={() => leave('searches')}>{busy ? 'Starting…' : 'Find my first jobs'}</button>}
+          </footer>
+        </form>
+      )}
     </div>
   );
 }

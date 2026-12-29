@@ -22,7 +22,7 @@ you had.
 ### First start
 
 A setup wizard asks for your name, an AI provider, your resume and what you're looking for. With an
-AI provider ready, it can draft your profile and the roles to look for from your resume. It ends by
+AI provider ready, it can suggest answers about your job search from your resume. It ends by
 starting your first job search, if you want one. You can skip any step, or all of it: the empty Jobs
 page then offers **Finish setting up**. **Settings → App → Run setup again** opens it for the
 selected person.
@@ -74,8 +74,17 @@ Each provider has a model setting; leave it on the default unless you have a rea
 
 Each person's **Settings → Job search** describes what to look for:
 
-- **Fields:** candidate profile, hard requirements, role categories, industries, roles to
-  avoid, and extras for the report.
+- **A wizard:** while a person's job search is blank, the page asks the questions one at a time.
+  **Walk me through it** runs it again.
+- **Start from my resume:** the AI reads the resume once and suggests a profile, roles, industries,
+  job categories and home area for you to check. **Update from resume…** does the same later, beside
+  what you have now. Searches use the saved answers and never get the resume.
+- **Requirements:** remote, hybrid or on-site, commute and travel, minimum pay, job type, and
+  benefits as must have or nice to have, plus your own. A job whose posting doesn't mention a
+  must-have benefit is kept with a note to check it.
+- **Job categories:** the labels a search puts on the jobs it adds, shown in the Category column.
+- **Also tell me about:** anything else each search's report should mention. Click a search in
+  **Searches** to read its report.
 - **Favorite companies:** star a company in **Companies** and every search checks its job boards
   first, before searching anywhere else. The report says how each one went.
 - **Special instructions:** anything else, in free text.

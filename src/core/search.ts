@@ -13,6 +13,7 @@ import { bundledSkillsDir, dataDir, userSkillsDir } from "./paths.js";
 
 export { SEARCH_FIELDS } from "../shared/search-fields.js";
 import { SEARCH_FIELDS } from "../shared/search-fields.js";
+import { criteriaLines, hasSearchBasics, normalizeCriteria } from "../shared/search-criteria.js";
 
 export interface Schedule {
   days: number[]; // 1 = Monday … 7 = Sunday
@@ -33,8 +34,8 @@ export function parseSchedule(raw: unknown): Schedule | null {
 /** Why a person's search can't run, or null. The old skills had the same rule: never guess. */
 export function searchBlocker(person: any): string | null {
   if (!person) return "No such person.";
-  if (!person.search_profile?.trim() && !person.search_requirements?.trim()) {
-    return `${person.name}'s search has no candidate profile or hard requirements yet. Fill them in under Settings → Job search.`;
+  if (!hasSearchBasics(person)) {
+    return `${person.name}'s search has no candidate profile or requirements yet. Fill them in under Settings → Job search.`;
   }
   return null;
 }
@@ -55,10 +56,28 @@ function renderFavorites(personId: number | undefined): string[] {
   ];
 }
 
+/** The structured requirements with the free-text ones after them, then what only ranks a job higher. */
+function renderRequirements(person: any): string[] {
+  const { must, nice } = criteriaLines(normalizeCriteria(person.search_criteria));
+  const other = String(person.search_requirements ?? "").trim();
+  const parts: string[] = [];
+  if (must.length || other) {
+    parts.push("", "## Hard requirements", "", ...must.map((l) => `- ${l}`));
+    if (must.length) parts.push("", "When a posting doesn't mention something required here, such as a benefit, keep the job and say in its fit text what to check. Skip it when the posting rules the requirement out. A rule above about missing information wins over this one.");
+    if (other) parts.push(...(must.length ? [""] : []), other);
+  }
+  if (nice.length) parts.push("", "## Nice to have", "", "Rank jobs that offer these higher. Never drop a job for lacking one.", "", ...nice.map((l) => `- ${l}`));
+  return parts;
+}
+
 /** The person section of the search prompt, with fixed headings. Empty fields are left out. */
 export function renderPersonSection(person: any): string {
   const parts = [`# Person: ${person.name}`, "", `Pass \`person: "${person.name}"\` to every JobTracker tool that takes one.`];
   for (const f of SEARCH_FIELDS) {
+    if (f.key === "search_requirements") {
+      parts.push(...renderRequirements(person));
+      continue;
+    }
     const v = String(person[f.key] ?? "").trim();
     if (!v) continue;
     parts.push("", `## ${f.heading}`, "");
@@ -76,6 +95,7 @@ export function searchConfig(person: any) {
     person: person.name,
     person_id: person.id,
     fields,
+    criteria: normalizeCriteria(person.search_criteria),
     favorite_companies: favoriteCompanies(person.id),
     ready: !searchBlocker(person),
     blocker: searchBlocker(person),

@@ -53,6 +53,8 @@ resumes there.
 - With AI ready, a ticked box: **Draft my job search from this resume**. Next then starts the draft.
 
 ### 4. Job search
+> Replaced by the job search wizard: see [the decision](../../decisions/job-search-wizard.md).
+
 Three of the nine Settings fields. The other six stay in Settings.
 
 | Field | Label in the wizard | Filled by |

@@ -6,6 +6,7 @@ import { composeInterestedEmail } from './email.js';
 import { researchCompany, findNewCompanyLogo } from './research.js';
 import { generateInterviewQuestions } from './interview.js';
 import { getRun, runAllowance, countRunJobs, searchConfig, SEARCH_FIELDS } from './search.js';
+import { normalizeCriteria } from '../shared/search-criteria.js';
 import { answersPath, addAnswers, applicationProfile } from './application.js';
 import { ensureAvailable, RECHECK_HOURS } from './availability.js';
 import { answersForReview, changeAnswers } from './answers-review.js';
@@ -97,6 +98,25 @@ function ok(data) {
   return { content: [{ type: 'text' as const, text: JSON.stringify(data, null, 2) }] };
 }
 
+// Location, pay, job type and benefits. A call changes only the parts it names.
+const searchCriteriaArg = z.object({
+  workplace: z.array(z.enum(['remote', 'hybrid', 'onsite'])).optional().describe('The acceptable arrangements (empty = any)'),
+  area: z.string().optional().describe('Home area, e.g. "Nashville, TN"'),
+  distance: z.number().positive().nullable().optional().describe('Miles from the area that hybrid or on-site work may be'),
+  travel: z.enum(['', 'none', '10', '25', '50']).optional().describe('The most travel accepted, in percent ("" = no limit)'),
+  salary_min: z.number().positive().nullable().optional().describe('The least acceptable pay, in dollars per salary_period'),
+  salary_period: z.enum(['year', 'hour']).optional(),
+  salary_unlisted: z.enum(['flag', 'skip']).optional().describe('What to do with a posting that states no pay'),
+  employment: z.array(z.enum(['full-time', 'part-time', 'contract', 'internship'])).optional().describe('The acceptable employment types (empty = any)'),
+  benefits: z.record(z.enum(['health', 'dental_vision', 'retirement', 'match', 'pto']), z.enum(['', 'nice', 'must'])).optional().describe('How much each benefit matters ("" = not at all)'),
+  extras: z.array(z.object({ text: z.string(), level: z.enum(['nice', 'must']) })).optional().describe('Anything else wanted; replaces the whole list')
+}).optional().describe('The structured requirements: location, pay, employment type and benefits. Only the parts given change. Set these here, not in search_requirements.');
+
+const mergeCriteria = (person, patch) => {
+  const now = normalizeCriteria(person.search_criteria);
+  return { ...now, ...patch, benefits: { ...now.benefits, ...patch.benefits } };
+};
+
 // The structured search configuration fields (optional on add_person and update_person).
 const searchFieldArgs = Object.fromEntries(
   SEARCH_FIELDS.filter(f => f.key !== 'search_instructions').map(f => [f.key, z.string().optional().describe(`${f.label}: ${f.hint} Replaces the existing value (empty string to clear).`)])
@@ -104,7 +124,7 @@ const searchFieldArgs = Object.fromEntries(
 
 server.registerTool('list_people', {
   title: 'List people',
-  description: 'List the people (candidates) whose job searches are tracked, with each person\'s job count, preferred_name (the name their generated cover letters are signed with), document-generation config (standard resume path, documents folder), their job-search configuration (search_profile, search_requirements, search_roles, search_industries, search_avoid, search_categories, search_report_extras, and search_instructions = special instructions), and their search schedule and limits. Before searching for jobs for a person, call get_search_config and follow it.',
+  description: 'List the people (candidates) whose job searches are tracked, with each person\'s job count, preferred_name (the name their generated cover letters are signed with), document-generation config (standard resume path, documents folder), their job-search configuration (search_criteria = location, pay, employment type and benefits as JSON, search_profile, search_requirements = any other requirements, search_roles, search_industries, search_avoid, search_categories, search_report_extras, and search_instructions = special instructions), and their search schedule and limits. Before searching for jobs for a person, call get_search_config and follow it.',
   inputSchema: {}
 }, async () => ok(listPeople()));
 
@@ -113,6 +133,7 @@ server.registerTool('add_person', {
   description: 'Add a new person (candidate) to track jobs for. Their standard resume and documents folder can then be set with configure_document_generation.',
   inputSchema: {
     name: z.string().describe('The person\'s name (must be unique)'),
+    search_criteria: searchCriteriaArg,
     ...searchFieldArgs
   }
 }, async ({ name, ...search }) => {
@@ -129,6 +150,7 @@ server.registerTool('update_person', {
     preferred_name: z.string().optional().describe('The name to sign generated cover letters with, e.g. "Ian Lee" when the resume says "Richard Ian Lee". Empty string to clear, which signs with the name on the resume.'),
     email: z.string().optional().describe('The person\'s email address (empty string to clear)'),
     search_instructions: z.string().optional().describe('Special instructions for this person\'s job search: anything the structured search fields don\'t cover. They add to the hard requirements, never override them. Replaces the existing instructions (empty string to clear).'),
+    search_criteria: searchCriteriaArg,
     ...searchFieldArgs
   }
 }, async ({ person, new_name, preferred_name, email, search_instructions, ...search }) => {
@@ -138,6 +160,7 @@ server.registerTool('update_person', {
   if (email !== undefined) fields.email = email;
   if (search_instructions !== undefined) fields.search_instructions = search_instructions;
   for (const [k, v] of Object.entries(search)) if (v !== undefined) fields[k] = v;
+  if (fields.search_criteria) fields.search_criteria = mergeCriteria(getPerson(resolvePerson(person).id), fields.search_criteria);
   if (!Object.keys(fields).length) throw new Error('Provide new_name, preferred_name, email, search_instructions, and/or a search field');
   return ok(updatePerson(resolvePerson(person).id, fields));
 });
