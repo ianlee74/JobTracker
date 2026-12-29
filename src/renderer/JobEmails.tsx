@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { dismissEmail, fetchJobEmails, restoreEmail, verifyEmail } from './api';
+import { checkEmail, dismissEmail, fetchEmailSettings, fetchJobEmails, restoreEmail, verifyEmail } from './api';
 import { STATUS_COLORS } from './constants';
-import { onDbChanged } from './desktop';
+import { desktop, onDbChanged } from './desktop';
 import { EMAIL_KINDS, INCOMING_KINDS, statusFor, type EmailKind } from '../shared/email-kinds';
 
 // Employers' emails about jobs: a job's Emails tab, the Emails page, and the tag in the job lists.
@@ -88,13 +88,53 @@ function useEmails(query) {
   return { emails, error };
 }
 
+/** The person's monitored mailboxes; null until they are known. */
+function useMailboxes(personId) {
+  const [mailboxes, setMailboxes] = useState<any[] | null>(null);
+  const [error, setError] = useState('');
+  const load = useCallback(() => fetchEmailSettings(personId).then(d => { setMailboxes(d.accounts); setError(''); }).catch(err => setError(err.message)), [personId]);
+  useEffect(() => { load(); return desktop?.on('mail.changed', load); }, [load]);
+  return { mailboxes, error, reload: load };
+}
+
+/** Reads the mailboxes now instead of at their next time, and says how the last check went. */
+function MailCheck({ mailboxes, reload, onOpenSettings }: any) {
+  const [error, setError] = useState('');
+  const [starting, setStarting] = useState(false);
+  if (!mailboxes?.length) return null;
+  const ready = mailboxes.filter(m => !m.needs_sign_in);
+  const checking = starting || mailboxes.some(m => m.checking);
+  // The one checked longest ago, so the time holds for all of them.
+  const last = ready.some(m => !m.last_checked_at) ? '' : ready.map(m => m.last_checked_at).sort()[0];
+  const check = async () => {
+    setStarting(true);
+    setError('');
+    try {
+      await Promise.all(ready.map(m => checkEmail(m.id)));
+      await reload();
+    } catch (err) { setError(err.message); } finally { setStarting(false); }
+  };
+  return <div className="mail-check">
+    {ready.length > 0 && <>
+      <button type="button" className="clear-btn" disabled={checking} onClick={check}>Check now</button>
+      <span className="hint" role="status">{checking ? 'Checking for new email…' : last ? `Last checked ${when(last)}` : 'Not checked yet'}</span>
+    </>}
+    {error && <p role="alert" className="settings-warn">{error}</p>}
+    {!checking && mailboxes.filter(m => m.needs_sign_in || m.last_error).map(m => <p key={m.id} className="settings-warn">
+      ⚠ {m.address}: {m.needs_sign_in ? <>can't be checked until you <button type="button" className="link-btn" onClick={() => onOpenSettings('email')}>connect it again</button>.</> : m.last_error}</p>)}
+  </div>;
+}
+
 /** The job details' Emails tab: everything the employer wrote about this job, and the replies. */
-export function JobEmails({ job, jobs }: any) {
+export function JobEmails({ job, jobs, personId, onOpenSettings }: any) {
   const { emails, error } = useEmails(`job=${job.id}`);
+  const { mailboxes, error: mailboxError, reload } = useMailboxes(personId);
   return <section className="detail-section">
     {error && <p role="alert">{error}</p>}
+    {mailboxError && <p role="alert">{mailboxError}</p>}
+    <MailCheck mailboxes={mailboxes} reload={reload} onOpenSettings={onOpenSettings} />
     {!emails && !error && <p>Loading emails…</p>}
-    {emails?.length === 0 && <p>No emails about this job yet. Connect a mailbox in Settings → Email to have them collected here.</p>}
+    {emails?.length === 0 && <p>No emails about this job yet.{mailboxes?.length === 0 && <> Connect a mailbox in <button type="button" className="link-btn" onClick={() => onOpenSettings('email')}>Settings → Email</button> to have them collected here.</>}</p>}
     {emails?.map(e => <Email key={e.id} email={e} jobs={jobs} />)}
   </section>;
 }
@@ -103,6 +143,7 @@ export function JobEmails({ job, jobs }: any) {
 export default function EmailsPage({ personId, jobs, onOpenJob, onOpenSettings }: any) {
   const [all, setAll] = useState(false);
   const { emails, error } = useEmails(`person=${personId}`);
+  const { mailboxes, error: mailboxError, reload } = useMailboxes(personId);
   const pending = emails?.filter(e => e.review === 'pending') ?? [];
   const shown = all ? emails ?? [] : pending;
   return <div className="companies-page emails-page">
@@ -113,7 +154,8 @@ export default function EmailsPage({ personId, jobs, onOpenJob, onOpenSettings }
       </div>
       <span className="hint">Mailboxes are in <button type="button" className="link-btn" onClick={() => onOpenSettings('email')}>Settings → Email</button>.</span>
     </div>
-    {error && <div className="error-banner">{error}</div>}
+    <MailCheck mailboxes={mailboxes} reload={reload} onOpenSettings={onOpenSettings} />
+    {(error || mailboxError) && <div className="error-banner">{error || mailboxError}</div>}
     {emails && !shown.length && <p>{all || !emails.length ? 'No emails from employers yet.' : 'Nothing to verify.'}</p>}
     {shown.map(e => <Email key={e.id} email={e} jobs={jobs} showJob onOpenJob={onOpenJob} />)}
   </div>;
