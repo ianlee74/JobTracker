@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { fetchMcpStatus, fetchDesktopPreview, connectMcp, fetchProviders, saveProviders, saveProviderKey, fetchProviderModels, fetchAppSettings, saveAppSettings, fetchDataInfo, openDataFolder, backupData, importData, fillLogos, fetchSkills, customizeSkill, resetSkill, fetchUpdateState, checkForUpdates } from './api';
 import { desktop } from './desktop';
 import { updateButton } from './chrome';
+import ConfirmButton, { InlineConfirm } from './InlineConfirm';
 
 // Settings that apply to the whole app rather than the selected person. Each section is a page
 // of its own in Settings (SettingsPage.tsx), keeps the Settings look (settings-section /
@@ -278,6 +279,7 @@ export function DataSection() {
   const [msg, setMsg] = useState<any>(null);
   const [error, setError] = useState<any>(null);
   const [logos, setLogos] = useState<any>(null);
+  const [importFrom, setImportFrom] = useState(''); // chosen, waiting for a yes
   const [busy, setBusy] = useState('');
   const load = () => fetchDataInfo().then(setInfo).catch(err => setError(err.message));
   useEffect(() => { load(); }, []);
@@ -285,6 +287,12 @@ export function DataSection() {
     setBusy(name); setError(null); setMsg(null);
     try { await fn(); } catch (err) { setError(err.message); } finally { setBusy(''); }
   };
+  const runImport = (confirmed?: string) => act('import', async () => {
+    setImportFrom('');
+    const r = await importData(confirmed);
+    if (r.confirm) setImportFrom(r.confirm);
+    if (r.restarting) setMsg('Restarting to import…');
+  });
   return (
     <section className="settings-section" aria-labelledby="settings-data">
       <h2 id="settings-data">Data</h2>
@@ -304,8 +312,10 @@ export function DataSection() {
         <div className="settings-label">Import</div>
         <div className="settings-field">
           <div className="settings-actions-inline">
-            <button type="button" className="clear-btn" disabled={!!busy} onClick={() => act('import', async () => { const r = await importData(); if (r.restarting) setMsg('Restarting to import…'); })}>Import from another folder…</button>
+            <button type="button" className="clear-btn" disabled={!!busy} onClick={() => runImport()}>Import from another folder…</button>
           </div>
+          {importFrom && <InlineConfirm ask={`Replace JobTracker's data with ${importFrom}? The current database is kept in data\\backups. JobTracker restarts to import.`}
+            yes="Import and restart" no="Cancel" disabled={!!busy} onNo={() => setImportFrom('')} onYes={() => runImport(importFrom)} />}
           <span className="settings-hint">Replaces this data with another JobTracker data folder (such as the old web app's). The current database is kept as a backup.</span>
           {info?.lastImport && <span className="settings-hint">Last import: {info.lastImport.jobs} jobs from {info.lastImport.from} on {new Date(info.lastImport.at).toLocaleDateString()}.</span>}
         </div>
@@ -358,9 +368,7 @@ export function SkillsSection() {
   const act = async (fn) => { setError(null); try { const r = await fn(); if (r?.error) setError(r.error); } catch (err) { setError(err.message); } load(); };
   const label = (sk) => SKILL_LABELS[sk.name] || sk.name;
   const mine = data?.skills.filter(sk => sk.customized) ?? [];
-  const reset = (list, question) => {
-    if (confirm(`${question} ${list.length === 1 ? 'Your copy is' : 'Your copies are'} kept as SKILL.md.bak.`)) act(async () => { for (const sk of list) await resetSkill(sk.name); });
-  };
+  const reset = (list) => act(async () => { for (const sk of list) await resetSkill(sk.name); });
   return (
     <section className="settings-section" aria-labelledby="settings-skills">
       <h2 id="settings-skills">Skills</h2>
@@ -373,16 +381,18 @@ export function SkillsSection() {
             <div className="settings-actions-inline">
               <span className="settings-value">{sk.customized ? 'Your copy' : 'Default'}</span>
               <button type="button" className="clear-btn" onClick={() => act(() => customizeSkill(sk.name))}>{sk.customized ? 'Edit' : 'Customize…'}</button>
-              <button type="button" className="clear-btn" disabled={!sk.customized} aria-label={`Reset ${label(sk)} to default`}
-                title={sk.customized ? undefined : 'You haven\'t customized this skill'} onClick={() => reset([sk], `Reset "${label(sk)}" to the default?`)}>Reset to default</button>
+              <ConfirmButton className="clear-btn" disabled={!sk.customized} aria-label={`Reset ${label(sk)} to default`}
+                title={sk.customized ? undefined : 'You haven\'t customized this skill'}
+                ask={`Reset "${label(sk)}" to the default? Your copy is kept as SKILL.md.bak.`} yes="Reset" onConfirm={() => reset([sk])}>Reset to default</ConfirmButton>
             </div>
           </div>
         </div>
       ))}
       {data && (
         <div className="settings-actions-inline">
-          <button type="button" className="clear-btn" disabled={!mine.length} title={mine.length ? undefined : 'You haven\'t customized any skill'}
-            onClick={() => reset(mine, `Reset ${mine.map(label).join(', ')} to the default?`)}>Reset all to defaults</button>
+          <ConfirmButton className="clear-btn" disabled={!mine.length} title={mine.length ? undefined : 'You haven\'t customized any skill'}
+            ask={`Reset ${mine.map(label).join(', ')} to the default? ${mine.length === 1 ? 'Your copy is' : 'Your copies are'} kept as SKILL.md.bak.`}
+            yes="Reset" onConfirm={() => reset(mine)}>Reset all to defaults</ConfirmButton>
         </div>
       )}
       {data && <span className="settings-hint">Your copies are in <code>{data.dir}</code>.</span>}

@@ -71,6 +71,8 @@ function runWindow(headless: boolean) {
   let win: BrowserWindow | null = null;
   let quitting = false;
   let started = false;
+  /** Windows whose close, quit or reload waits for the person, over unsaved settings. */
+  const heldBack = new WeakMap<BrowserWindow, { why: "close" | "quit" | "reload"; leaving: boolean }>();
   // A headless search on macOS stays out of the Dock until a window opens.
   if (headless) app.dock?.hide();
 
@@ -190,18 +192,22 @@ function runWindow(headless: boolean) {
       if (isMainFrame && errorCode !== -3) recover(`load failed: ${errorDescription} (${errorCode})`);
     });
 
-    // A page's beforeunload (Settings with unsaved edits) would otherwise cancel the close
-    // silently. Ask instead; preventDefault lets the unload go ahead.
+    // A page's beforeunload (Settings with unsaved edits) cancels a close or a reload silently.
+    // Settings then asks in the page, and Leave comes back as the "leave" window call.
     w.webContents.on("will-prevent-unload", (e) => {
-      const choice = dialog.showMessageBoxSync(w, {
-        type: "question",
-        buttons: ["Leave", "Stay"],
-        defaultId: 1,
-        cancelId: 1,
-        message: "You have unsaved changes in Settings. Leave without saving?",
-      });
-      if (choice === 0) e.preventDefault();
+      if (heldBack.get(w)?.leaving) return e.preventDefault(); // lets the unload go ahead
+      heldBack.set(w, { why: quitting ? "quit" : closing ? "close" : "reload", leaving: false });
+      closing = false;
+      quitting = false; // the quit was cancelled; Leave starts it again
+      if (w.isMinimized()) w.restore();
+      w.show();
+      w.webContents.send("jt:topic", "window.unsaved");
     });
+    let closing = false; // "close" comes before the page's beforeunload
+    w.on("close", () => {
+      closing = true;
+    });
+    w.webContents.on("did-finish-load", () => heldBack.delete(w));
 
     // F11 toggles full screen even when the page is broken. preventDefault stops the default
     // menu's own F11 accelerator, so one press toggles exactly once.
@@ -275,6 +281,14 @@ function runWindow(headless: boolean) {
       w.setFullScreen(next);
       return { maximized: w.isMaximized(), fullScreen: next };
     } else if (op === "close") w.close();
+    else if (op === "leave") {
+      const why = heldBack.get(w)?.why ?? "close";
+      heldBack.set(w, { why, leaving: true });
+      if (why === "quit") app.quit();
+      else if (why === "reload") w.webContents.reload();
+      else w.close();
+      return null;
+    }
     return windowState(w);
   });
 

@@ -4,7 +4,7 @@ import { COMPANY_TYPES, EMPLOYEE_COUNTS, tickerHref } from './constants';
 
 const EMPTY_FORM = { name: '', website: '', ticker: '', company_type: '', employee_count: '', gross_revenue: '' };
 
-// Modal for adding a company that has no tracked jobs yet, so it can be
+// The panel for adding a company that has no tracked jobs yet, so it can be
 // browsed and researched first. Only the name is required; everything else
 // can be filled in (or researched) on the company page afterwards.
 function AddCompanyForm({ companies, onSubmit, onClose }: any) {
@@ -31,57 +31,52 @@ function AddCompanyForm({ companies, onSubmit, onClose }: any) {
   };
 
   return (
-    <div
-      className="modal-backdrop"
-      onClick={e => { if (e.target === e.currentTarget) onClose(); }}
-    >
-      <form className="add-job-form company-form" onSubmit={handleSubmit}>
-        <div className="form-title">Add company</div>
-        {error && <div className="error-banner">{error}</div>}
-        <div className="form-grid">
-          <label className="span-2">
-            Name *
-            <input autoFocus required value={form.name} onChange={set('name')} placeholder="Acme Corp" />
-            {duplicate
-              ? <span className="settings-hint settings-warn">“{duplicate.name}” is already tracked.</span>
-              : <span className="settings-hint">Spell it the way its job postings will — jobs are matched to companies by name.</span>}
-          </label>
-          <label className="span-2">
-            Website
-            <input value={form.website} onChange={set('website')} placeholder="https://..." />
-          </label>
-          <label>
-            Company Type
-            <select value={form.company_type} onChange={set('company_type')}>
-              <option value="">Unknown</option>
-              {COMPANY_TYPES.map(o => <option key={o} value={o}>{o}</option>)}
-            </select>
-          </label>
-          <label>
-            Employee Count
-            <select value={form.employee_count} onChange={set('employee_count')}>
-              <option value="">Unknown</option>
-              {EMPLOYEE_COUNTS.map(o => <option key={o} value={o}>{o}</option>)}
-            </select>
-          </label>
-          <label>
-            Ticker Symbol
-            <input value={form.ticker} onChange={set('ticker')} placeholder="MSFT (if publicly traded)" />
-          </label>
-          <label>
-            Gross Revenue
-            <input value={form.gross_revenue} onChange={set('gross_revenue')} placeholder="$245.1B (FY2024)" />
-          </label>
-        </div>
-        <div className="form-actions">
-          <button type="submit" className="primary-btn" disabled={saving || !name || Boolean(duplicate)}>
-            {saving ? 'Adding…' : 'Add company'}
-          </button>
-          <button type="button" className="clear-btn" onClick={onClose}>Cancel</button>
-          <span className="hint">Opens the company's page, where ✨ Research with Claude can fill in the rest.</span>
-        </div>
-      </form>
-    </div>
+    <form className="add-job-form company-form" onSubmit={handleSubmit}>
+      <div className="form-title">Add company</div>
+      {error && <div className="error-banner">{error}</div>}
+      <div className="form-grid">
+        <label className="span-2">
+          Name *
+          <input autoFocus required value={form.name} onChange={set('name')} placeholder="Acme Corp" />
+          {duplicate
+            ? <span className="settings-hint settings-warn">“{duplicate.name}” is already tracked.</span>
+            : <span className="settings-hint">Spell it the way its job postings will — jobs are matched to companies by name.</span>}
+        </label>
+        <label className="span-2">
+          Website
+          <input value={form.website} onChange={set('website')} placeholder="https://..." />
+        </label>
+        <label>
+          Company Type
+          <select value={form.company_type} onChange={set('company_type')}>
+            <option value="">Unknown</option>
+            {COMPANY_TYPES.map(o => <option key={o} value={o}>{o}</option>)}
+          </select>
+        </label>
+        <label>
+          Employee Count
+          <select value={form.employee_count} onChange={set('employee_count')}>
+            <option value="">Unknown</option>
+            {EMPLOYEE_COUNTS.map(o => <option key={o} value={o}>{o}</option>)}
+          </select>
+        </label>
+        <label>
+          Ticker Symbol
+          <input value={form.ticker} onChange={set('ticker')} placeholder="MSFT (if publicly traded)" />
+        </label>
+        <label>
+          Gross Revenue
+          <input value={form.gross_revenue} onChange={set('gross_revenue')} placeholder="$245.1B (FY2024)" />
+        </label>
+      </div>
+      <div className="form-actions">
+        <button type="submit" className="primary-btn" disabled={saving || !name || Boolean(duplicate)}>
+          {saving ? 'Adding…' : 'Add company'}
+        </button>
+        <button type="button" className="clear-btn" onClick={onClose}>Cancel</button>
+        <span className="hint">Opens the company's page, where ✨ Research with Claude can fill in the rest.</span>
+      </div>
+    </form>
   );
 }
 
@@ -172,6 +167,14 @@ export default function CompaniesPage({ companies, jobs, personName, isAdmin = t
         )}
       </div>
 
+      {adding && (
+        <AddCompanyForm
+          companies={companies}
+          onSubmit={async (fields) => { await onAdd(fields); setAdding(false); }}
+          onClose={() => setAdding(false)}
+        />
+      )}
+
       <div className="table-wrap">
         <table className="companies-table">
           <thead>
@@ -226,14 +229,6 @@ export default function CompaniesPage({ companies, jobs, personName, isAdmin = t
           </tbody>
         </table>
       </div>
-
-      {adding && (
-        <AddCompanyForm
-          companies={companies}
-          onSubmit={async (fields) => { await onAdd(fields); setAdding(false); }}
-          onClose={() => setAdding(false)}
-        />
-      )}
     </div>
   );
 }

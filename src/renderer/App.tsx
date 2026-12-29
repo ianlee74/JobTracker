@@ -4,7 +4,7 @@ import { RAIL_HIDDEN_KEY, RAIL_MODE_KEY, parseRailHidden, parseRailMode, resolve
 import { TITLEBAR_SLOT_END, TITLEBAR_SLOT_START } from './TitleBar';
 import { clearApplicationQueue, fetchApplicationQueue, startApplications, fetchJobs, fetchStats, fetchCompanies, fetchMissingSkills, fetchPeople, fetchAiStatus, fetchSetup, fetchContacts, fetchJob, addPerson, addJob, updateJob, deleteJob, addCompany, updateCompany, addContact, updateContact, deleteContact, generateDocuments, summarizeJob, uploadJobDocument, deleteJobDocuments } from './api';
 import Assistant from './Assistant';
-import { ReportDialog } from './ReportForm';
+import { ReportPanel } from './ReportForm';
 import { ASSISTANT_WIDTH, bulkTargets, canSelect, stillWantsDocs, unfinished, wantsDocs } from './bulk';
 import { apiUrl, callError, desktop, onDbChanged } from './desktop';
 import EmailsPage from './JobEmails';
@@ -20,8 +20,8 @@ import InterviewsPage from './InterviewsPage';
 import SettingsPage from './SettingsPage';
 import SetupWizard from './SetupWizard';
 import { firstMissingStep } from './setup';
-import GenerateDialog from './GenerateDialog';
-import WhatsNewDialog, { useWhatsNew } from './WhatsNewDialog';
+import GenerateForm from './GenerateForm';
+import WhatsNew, { useWhatsNew } from './WhatsNew';
 import { ApplicationQueue, BulkBar, BulkGeneration } from './BulkApply';
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
@@ -195,7 +195,7 @@ function FilterFlyout({
   );
 }
 
-// Small modal for adding a candidate to track jobs for; their resume and
+// The panel for adding a candidate to track jobs for; their resume and
 // documents folder are configured afterwards in Settings.
 function AddPersonForm({ onSubmit, onClose }: any) {
   const [name, setName] = useState('');
@@ -216,35 +216,30 @@ function AddPersonForm({ onSubmit, onClose }: any) {
   };
 
   return (
-    <div
-      className="modal-backdrop"
-      onClick={e => { if (e.target === e.currentTarget) onClose(); }}
-    >
-      <form className="add-job-form person-form" onSubmit={handleSubmit}>
-        <div className="form-title">Add person</div>
-        {error && <div className="error-banner">{error}</div>}
-        <div className="form-grid">
-          <label className="span-2">
-            Name
-            <input
-              autoFocus
-              value={name}
-              onChange={e => setName(e.target.value)}
-              placeholder="Who to track jobs for"
-            />
-            <span className="settings-hint">
-              Each person has their own job list, standard resume, and documents folder (set in Settings ⚙ once they're selected).
-            </span>
-          </label>
-        </div>
-        <div className="form-actions">
-          <button type="submit" className="primary-btn" disabled={saving || !name.trim()}>
-            {saving ? 'Adding…' : 'Add person'}
-          </button>
-          <button type="button" className="clear-btn" onClick={onClose}>Cancel</button>
-        </div>
-      </form>
-    </div>
+    <form className="add-job-form person-form" onSubmit={handleSubmit}>
+      <div className="form-title">Add person</div>
+      {error && <div className="error-banner">{error}</div>}
+      <div className="form-grid">
+        <label className="span-2">
+          Name
+          <input
+            autoFocus
+            value={name}
+            onChange={e => setName(e.target.value)}
+            placeholder="Who to track jobs for"
+          />
+          <span className="settings-hint">
+            Each person has their own job list, standard resume, and documents folder (set in Settings ⚙ once they're selected).
+          </span>
+        </label>
+      </div>
+      <div className="form-actions">
+        <button type="submit" className="primary-btn" disabled={saving || !name.trim()}>
+          {saving ? 'Adding…' : 'Add person'}
+        </button>
+        <button type="button" className="clear-btn" onClick={onClose}>Cancel</button>
+      </div>
+    </form>
   );
 }
 
@@ -304,6 +299,9 @@ export default function App() {
   const [view, setView] = useState('jobs'); // jobs | companies | contacts | emails | searches | settings
   // Whether the Settings page holds unsaved edits; leaving it then asks first.
   const [settingsDirty, setSettingsDirty] = useState(false);
+  // Leaving Settings with unsaved changes: what to do once the person says so (see confirmLeaveSettings).
+  const [leavingSettings, setLeavingSettings] = useState<{ proceed: () => void } | null>(null);
+  useEffect(() => { if (!settingsDirty) setLeavingSettings(null); }, [settingsDirty]);
   // The Settings page's current section (chrome.ts SETTINGS_SECTIONS).
   const [settingsSection, setSettingsSection] = useState<string>('profile');
   const [activeCompany, setActiveCompany] = useState<any>(null);
@@ -339,7 +337,7 @@ export default function App() {
   const [editingJob, setEditingJob] = useState<any>(null);
   const [generatingIds, setGeneratingIds] = useState(new Set<any>()); // jobs with a generation in flight
   const [summarizingIds, setSummarizingIds] = useState(new Set<any>()); // jobs whose posting is being read
-  const [generateFor, setGenerateFor] = useState<any>(null); // job whose special-instructions dialog is open
+  const [generateFor, setGenerateFor] = useState<any>(null); // job whose special-instructions form is open in the table
   // Applying to several jobs: the ticked jobs, "Generate docs" progress, and the queue Claude works through.
   const [checkedIds, setCheckedIds] = useState(new Set<any>());
   const [bulkGeneration, setBulkGeneration] = useState<any>(null);
@@ -434,6 +432,11 @@ export default function App() {
     if (isChildWindow) return;
     fetchSetup().then(s => setWizard(s.status === 'pending' ? { firstRun: true, step: s.step } : null)).catch(() => setWizard(null));
   }, []);
+
+  // Closing or reloading the window with unsaved settings: main holds it back, and Settings asks (main/index.ts).
+  useEffect(() => desktop?.on('window.unsaved', () => {
+    setLeavingSettings({ proceed: () => { void desktop!.window('leave'); } });
+  }), []);
 
   // A notification's click opens what it is about: Searches, or Emails for the person they are for.
   useEffect(() => desktop?.on('app.navigate', (d: any) => {
@@ -532,13 +535,14 @@ export default function App() {
     else {
       // The select is controlled by personId, so a cancelled leave keeps it
       // on the current person.
-      if (!confirmLeaveSettings()) return;
-      confirmLeaveApplied(() => {
+      confirmLeaveSettings(() => confirmLeaveApplied(() => {
         setSelectedId(null);
         setDetailOpen(false);
         setCheckedIds(new Set());
+        setEditingJob(null);
+        setGenerateFor(null);
         setPersonId(Number(value));
-      });
+      }));
     }
   };
 
@@ -698,7 +702,7 @@ export default function App() {
   };
 
   // Generate one job's missing documents with the candidate's special
-  // instructions. The table view's ✨ asks for them through GenerateDialog;
+  // instructions. The table view's ✨ asks for them in GenerateForm;
   // the job detail's Documents tab asks inline and calls this directly.
   const handleGenerateOne = async (job, instructions = '') => {
     setError(null);
@@ -955,6 +959,9 @@ export default function App() {
   const showView = (next) => {
     setActiveCompany(null);
     setAddingJob(false);
+    setEditingJob(null);
+    setGenerateFor(null);
+    setLeaveCheck(null);
     setInterviewJobId(null);
     if (editJobPage) {
       window.history.replaceState(null, '', window.location.pathname);
@@ -967,22 +974,23 @@ export default function App() {
 
   // Every user-triggered way off the Settings page checks this exactly once,
   // first, so unsaved settings are never dropped silently (showView itself
-  // stays unguarded).
-  const confirmLeaveSettings = () => {
-    if (view !== 'settings' || !settingsDirty) return true;
-    return window.confirm('You have unsaved changes in Settings. Leave without saving?');
+  // stays unguarded). The Settings page asks, at its top.
+  const confirmLeaveSettings = (proceed: () => void) => {
+    if (view !== 'settings' || !settingsDirty) proceed();
+    else setLeavingSettings({ proceed });
   };
 
   // Rail navigation, the ⚙ and the Settings page's back button. Entering
   // Settings isn't leaving it, so it doesn't ask; the ⚙ does nothing while
   // Settings is open (Back leaves it). section picks the Settings page to open.
   const navigate = (next, section?) => {
-    if (next !== 'settings' && !confirmLeaveSettings()) return;
     if (next === 'settings' && view === 'settings' && !section) return;
-    confirmLeaveApplied(() => {
+    const go = () => confirmLeaveApplied(() => {
       if (next === 'settings') setSettingsSection(resolveSettingsSection(section, personId != null));
       showView(next);
     });
+    if (next === 'settings') go();
+    else confirmLeaveSettings(go);
   };
 
   // Jobs just marked Applied whose application questions are still open (Done not
@@ -994,6 +1002,10 @@ export default function App() {
     if (open.length) setLeaveCheck({ jobs: open, proceed });
     else proceed();
   };
+  // Done was pressed on the job itself, or its status changed: nothing left to ask.
+  useEffect(() => {
+    setLeaveCheck(check => (check && !check.jobs.some(j => pinnedIds.has(j.id)) ? null : check));
+  }, [pinnedIds]);
   const finishLeaveCheck = (done) => {
     const check = leaveCheck;
     setLeaveCheck(null);
@@ -1137,13 +1149,10 @@ export default function App() {
     return (
       <button key={stage} aria-pressed={statusFilters.includes(stage)}
         title={railTip(label, tileCounts[stage])} aria-label={railTip(label, tileCounts[stage])}
-        onClick={() => {
-          if (!confirmLeaveSettings()) return; // before the filter changes
-          confirmLeaveApplied(() => {
-            toggleStatus(stage);
-            showView('jobs');
-          });
-        }}>
+        onClick={() => confirmLeaveSettings(() => confirmLeaveApplied(() => {
+          toggleStatus(stage);
+          showView('jobs');
+        }))}>
         <Icon name={stage} /><span className="rail-label">{label}</span><span className="rail-count">{tileCounts[stage]}</span>
       </button>
     );
@@ -1236,6 +1245,28 @@ export default function App() {
     <div className={shellClass} style={{ '--assistant-set': assistantWidth + 'px' } as React.CSSProperties}>
       {!isChildWindow && slots.start && createPortal(startControls, slots.start)}
       {!isChildWindow && slots.end && createPortal(endControls, slots.end)}
+      {/* What the app shows or asks from anywhere, above the page and the rail. The page under it stays usable. */}
+      {(reporting || whatsNew.news || addPersonOpen || leaveCheck) && <div className="page-notices" key="notices">
+        {leaveCheck && (
+          <section className="add-job-form leave-check" aria-labelledby="leave-check-title"
+            onKeyDown={e => { if (e.key === 'Escape') finishLeaveCheck(false); }}>
+            <div className="form-title" id="leave-check-title">Are you done with this application?</div>
+            <p>
+              {leaveCheck.jobs.length === 1
+                ? <><b>{leaveCheck.jobs[0].title}</b> at {leaveCheck.jobs[0].company} is marked Applied, but you haven't pressed Done on its application questions.</>
+                : <>{leaveCheck.jobs.length} jobs are marked Applied, but you haven't pressed Done on their application questions.</>}
+            </p>
+            <p className="settings-hint">Press Done if you've answered everything you need to. Choose Not yet to go back and finish.</p>
+            <div className="form-actions">
+              <button type="button" className="primary-btn" autoFocus onClick={() => finishLeaveCheck(true)}>Done</button>
+              <button type="button" className="clear-btn" onClick={() => finishLeaveCheck(false)}>Not yet</button>
+            </div>
+          </section>
+        )}
+        {addPersonOpen && <AddPersonForm onSubmit={handleAddPerson} onClose={() => setAddPersonOpen(false)} />}
+        {reporting && <ReportPanel onClose={() => setReporting(false)} />}
+        {whatsNew.news && <WhatsNew news={whatsNew.news} onClose={whatsNew.close} />}
+      </div>}
       <datalist id={CUSTOM_REASONS_LIST_ID}>
         {customReasons.map(r => <option key={r} value={r} />)}
       </datalist>
@@ -1258,7 +1289,7 @@ export default function App() {
           <h2>Stages</h2>
           <button title={railTip('All jobs', allCount) ?? (stats?.lastFound ? 'Latest found ' + stats.lastFound : undefined)}
             aria-label={railTip('All jobs', allCount)}
-            onClick={() => { if (!confirmLeaveSettings()) return; confirmLeaveApplied(() => { clearFilters(); showView('jobs'); }); }}>
+            onClick={() => confirmLeaveSettings(() => confirmLeaveApplied(() => { clearFilters(); showView('jobs'); }))}>
             <Icon name="layers" /><span className="rail-label">All jobs</span><span className="rail-count">{allCount}</span>
           </button>
           {MAIN_STAGES.map(stageButton)}
@@ -1285,12 +1316,14 @@ export default function App() {
           onOpenSearches={() => navigate('searches')}
           onReviewAnswers={desktop && reviewAnswers}
           canReviewAnswers={canReviewAnswers}
-          onRunSetup={() => { if (confirmLeaveSettings()) setWizard({ firstRun: false, step: 0 }); }}
+          onRunSetup={() => confirmLeaveSettings(() => setWizard({ firstRun: false, step: 0 }))}
+          onLeave={leavingSettings && (() => { setLeavingSettings(null); leavingSettings.proceed(); })}
+          onStay={() => setLeavingSettings(null)}
         />
       )}
       {settingsOpen && <div role="status" className={savedFlash ? 'saved-flash visible' : 'saved-flash'}>{savedFlash && '✓ Saved'}</div>}
       {!settingsOpen && (
-      <main inert={menuOpen ? true : undefined} className={jobsView ? 'workspace' : 'secondary'}>
+      <main inert={menuOpen ? true : undefined} className={jobsView && !editingJob ? 'workspace' : 'secondary'}>
       <div role="status" className={savedFlash ? 'saved-flash visible' : 'saved-flash'}>{savedFlash && '✓ Saved'}</div>
       {error && <div className="error-banner">{error} <button type="button" className="link-btn" onClick={() => setError(null)}>Dismiss</button></div>}
 
@@ -1393,7 +1426,28 @@ export default function App() {
         <SearchesPage personId={personId} personName={personName} aiReady={aiReady} onOpenSettings={section => navigate('settings', section)} />
       )}
 
+      {jobsView && editingJob && (
+        <div className="company-page add-job-page">
+          <button className="clear-btn back-btn" onClick={() => setEditingJob(null)}>← Back to jobs</button>
+          <JobForm
+            key={editingJob.id}
+            jobs={jobs}
+            job={editingJob}
+            companies={companies}
+            knownSkills={skillOptions}
+            personId={personId}
+            canParse={aiReady}
+            title={`Edit: ${editingJob.title}`}
+            submitLabel="Save changes"
+            onSubmit={handleEditSave}
+            onClose={() => setEditingJob(null)}
+          />
+        </div>
+      )}
+
+      {/* Hidden, not removed, while a job is edited: the table or split view, the tab and the scrolling stay. */}
       {jobsView && (
+        <div style={{ display: editingJob ? 'none' : 'contents' }}>
         <JobBrowser
           key={personId}
           total={jobs.length}
@@ -1516,6 +1570,18 @@ export default function App() {
           onOpenCompany={company => confirmLeaveApplied(() => setActiveCompany(company))}
           onOpenInterviews={(job) => confirmLeaveApplied(() => setInterviewJobId(job.id))}
           onGenerate={setGenerateFor}
+          generateForm={generateFor && {
+            jobId: generateFor.id,
+            form: <GenerateForm
+              key={generateFor.id}
+              job={jobs.find(j => j.id === generateFor.id) || generateFor}
+              onClose={() => setGenerateFor(null)}
+              onGenerate={(instructions) => {
+                setGenerateFor(null);
+                handleGenerateOne(generateFor, instructions);
+              }}
+            />,
+          }}
           docsWaiting={new Set(bulkGeneration?.waiting)}
           onGenerateNow={handleGenerateOne}
           onUploadDocument={handleUploadDocument}
@@ -1530,6 +1596,7 @@ export default function App() {
           companyReferrals={companyReferrals}
           isAdmin={isAdmin}
         />
+        </div>
       )}
 
       </main>
@@ -1547,72 +1614,8 @@ export default function App() {
         onReview={reviewAnswers}
         canReview={canReviewAnswers}
         onHide={() => setAssistantOpen(false)}
-        onSelect={id => { if (confirmLeaveSettings()) confirmLeaveApplied(() => { showView('jobs'); setSelectedId(id); setDetailOpen(true); }, id); }}
+        onSelect={id => confirmLeaveSettings(() => confirmLeaveApplied(() => { showView('jobs'); setSelectedId(id); setDetailOpen(true); }, id))}
       />}
-
-      {reporting && <ReportDialog onClose={() => setReporting(false)} />}
-      {whatsNew.news && <WhatsNewDialog news={whatsNew.news} onClose={whatsNew.close} />}
-
-      {generateFor && (
-        <GenerateDialog
-          job={jobs.find(j => j.id === generateFor.id) || generateFor}
-          onClose={() => setGenerateFor(null)}
-          onGenerate={(instructions) => {
-            const job = generateFor;
-            setGenerateFor(null);
-            handleGenerateOne(job, instructions);
-          }}
-        />
-      )}
-
-      {addPersonOpen && (
-        <AddPersonForm
-          onSubmit={handleAddPerson}
-          onClose={() => setAddPersonOpen(false)}
-        />
-      )}
-
-      {editingJob && (
-        <div
-          className="modal-backdrop"
-          onClick={e => { if (e.target === e.currentTarget) setEditingJob(null); }}
-        >
-          <JobForm
-            jobs={jobs}
-            job={editingJob}
-            companies={companies}
-            knownSkills={skillOptions}
-            personId={personId}
-            canParse={aiReady}
-            title={`Edit: ${editingJob.title}`}
-            submitLabel="Save changes"
-            onSubmit={handleEditSave}
-            onClose={() => setEditingJob(null)}
-          />
-        </div>
-      )}
-
-      {leaveCheck && (
-        <div
-          className="modal-backdrop"
-          onClick={e => { if (e.target === e.currentTarget) finishLeaveCheck(false); }}
-          onKeyDown={e => { if (e.key === 'Escape') finishLeaveCheck(false); }}
-        >
-          <div className="add-job-form leave-check" role="dialog" aria-modal="true" aria-labelledby="leave-check-title">
-            <div className="form-title" id="leave-check-title">Are you done with this application?</div>
-            <p>
-              {leaveCheck.jobs.length === 1
-                ? <><b>{leaveCheck.jobs[0].title}</b> at {leaveCheck.jobs[0].company} is marked Applied, but you haven't pressed Done on its application questions.</>
-                : <>{leaveCheck.jobs.length} jobs are marked Applied, but you haven't pressed Done on their application questions.</>}
-            </p>
-            <p className="settings-hint">Press Done if you've answered everything you need to. Choose Not yet to go back and finish.</p>
-            <div className="form-actions">
-              <button type="button" className="primary-btn" autoFocus onClick={() => finishLeaveCheck(true)}>Done</button>
-              <button type="button" className="clear-btn" onClick={() => finishLeaveCheck(false)}>Not yet</button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

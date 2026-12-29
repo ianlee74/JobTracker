@@ -3,6 +3,7 @@ import { INTERVIEW_TYPES, STATUS_COLORS, formatDollars, formatSalaryRange, forma
 import { documentUrl, fetchJobInterviews, fetchInterview, updateContact, addInterview, updateInterview, deleteInterview, addInterviewJob, removeInterviewJob, addInterviewAttendee, removeInterviewAttendee, addInterviewQuestions, reorderInterviewQuestions, updateInterviewQuestion, deleteInterviewQuestion, generateInterviewQuestions } from './api';
 import { renderMarkdown } from './markdown';
 import { ContactForm, ContactAvatar } from './ContactsPage';
+import ConfirmButton from './InlineConfirm';
 
 // Autosave helper: returns [value, setValue, flush] for a text field whose
 // saves are debounced while typing and flushed on blur/unmount. `stored` is
@@ -168,7 +169,8 @@ function Attendees({ interview, contacts, job, companies, onChange, onContactsCh
   const [adding, setAdding] = useState(false);
   const [text, setText] = useState('');
   const [creating, setCreating] = useState<any>(null); // name for the new-contact form
-  const [editing, setEditing] = useState<any>(null); // the attendee whose contact card is open
+  const [editing, setEditing] = useState<any[]>([]); // the attendees whose contact cards are open
+  const closeCard = (id) => setEditing(now => now.filter(c => c.id !== id));
   const attending = new Set(interview.attendees.map(c => c.id));
   const q = text.trim().toLowerCase();
   const matches = useMemo(() => {
@@ -202,7 +204,7 @@ function Attendees({ interview, contacts, job, companies, onChange, onContactsCh
           <span key={c.id} className="attendee-chip attendee-chip-contact">
             <button
               className="attendee-name"
-              onClick={() => setEditing(c)}
+              onClick={() => setEditing(now => (now.some(x => x.id === c.id) ? now : [...now, c]))}
               title={`${[c.title, c.company, c.email, c.phone].filter(Boolean).join(' · ') || c.name}\n\nClick to edit this contact`}
             >
               <ContactAvatar contact={c} size={22} />
@@ -252,6 +254,7 @@ function Attendees({ interview, contacts, job, companies, onChange, onContactsCh
       )}
       {creating != null && (
         <ContactForm
+          key={creating}
           contact={null}
           initial={{ name: creating, company: job.company }}
           companies={companies}
@@ -266,21 +269,22 @@ function Attendees({ interview, contacts, job, companies, onChange, onContactsCh
           onClose={() => setCreating(null)}
         />
       )}
-      {editing && (
+      {editing.map(contact => (
         <ContactForm
-          contact={editing}
+          key={contact.id}
+          contact={contact}
           companies={companies}
           onSubmit={async (fields) => {
             // Contacts are shared: the saved card shows on every interview
             // and on the Contacts page, so refresh both.
-            await updateContact(editing.id, fields);
+            await updateContact(contact.id, fields);
             onChange(await fetchInterview(interview.id));
             onContactsChanged();
-            setEditing(null);
+            closeCard(contact.id);
           }}
-          onClose={() => setEditing(null)}
+          onClose={() => closeCard(contact.id)}
         />
-      )}
+      ))}
     </div>
   );
 }
@@ -628,17 +632,18 @@ function InterviewPanel({ interview, job, jobs, types, contacts, companies, canG
           When
           <input type="datetime-local" value={interview.scheduled_at} onChange={e => save({ scheduled_at: e.target.value })} />
         </label>
-        <button
+        <ConfirmButton
+          key={interview.id}
           className="clear-btn interview-delete"
-          onClick={() => {
-            if (window.confirm(`Delete this ${interview.type ? interview.type + ' ' : ''}interview and its notes and questions?`)) onDelete(interview);
-          }}
+          ask={`Delete this ${interview.type ? interview.type + ' ' : ''}interview and its notes and questions?`}
+          yes="Delete"
+          onConfirm={() => onDelete(interview)}
         >
           Delete interview
-        </button>
+        </ConfirmButton>
       </div>
       <InterviewJobs interview={interview} job={job} jobs={jobs} onChange={onChange} onError={onError} />
-      <Attendees interview={interview} contacts={contacts} job={job} companies={companies} onChange={onChange} onContactsChanged={onContactsChanged} onError={onError} />
+      <Attendees key={`attendees-${interview.id}`} interview={interview} contacts={contacts} job={job} companies={companies} onChange={onChange} onContactsChanged={onContactsChanged} onError={onError} />
       <div className="interview-columns">
         <Notes key={interview.id} interview={interview} onSave={save} />
         <QuestionsSection interview={interview} canGenerate={canGenerate} onChange={onChange} onError={onError} />

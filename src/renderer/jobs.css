@@ -61,7 +61,7 @@
 }
 .workspace { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .secondary, .table-view { padding: var(--gutter); }
-.secondary h1, .secondary h2, .shell .modal-backdrop h2 { font-family: var(--title-font); font-weight: 400; color: var(--heading); }
+.secondary h1, .secondary h2 { font-family: var(--title-font); font-weight: 400; color: var(--heading); }
 .secondary h1 { font-size: 34px; }
 .split { display: grid; grid-template-columns: clamp(365px, 39.6%, 660px) minmax(0,1fr); flex: 1; min-height: 0; }
 
@@ -506,7 +506,7 @@ table .company-mark, .company-header .company-mark {
 .bulk-count .link-btn { margin-left: 8px; }
 .bulk-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .bulk-actions button { font-size: 13px; padding: 7px 10px; }
-.bulk-panel-head { display: flex; justify-content: space-between; gap: 12px; }
+.bulk-panel-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
 .bulk-panel > .clear-btn { align-self: flex-start; }
 .bulk-panel p { margin: 0; }
 .bulk-hint { margin: 12px 0; color: var(--text-muted); font-size: 14px; }
@@ -615,7 +615,7 @@ table .company-mark, .company-header .company-mark {
 .report-code { display: grid; justify-items: start; gap: 8px; padding: 12px; border: 1px solid var(--highlight); border-radius: 8px; }
 .report-code p { margin: 0; }
 .report-code code { font-size: 22px; font-weight: 700; letter-spacing: 2px; user-select: all; }
-.modal-backdrop .report-dialog { max-width: 560px; }
+.report-panel { max-width: 560px; }
 .tb-assistant { position: relative; }
 .tb-dot { position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--recent); }
 
@@ -647,3 +647,34 @@ table .company-mark, .company-header .company-mark {
 .email-add { margin: 14px 0; }
 .email-code { display: flex; align-items: center; gap: 12px; }
 .email-code code { font-size: 24px; letter-spacing: 2px; user-select: all; }
+
+/* A question asked in place, instead of a pop-up (InlineConfirm.tsx). */
+.inline-confirm { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; line-height: 1.4; text-align: left; white-space: normal; }
+.inline-confirm > span { min-width: 0; overflow-wrap: anywhere; }
+.inline-confirm > .inline-confirm-buttons { display: flex; flex: none; gap: 8px; }
+.inline-confirm .inline-confirm-yes { color: var(--danger-text); }
+.doc-menu .inline-confirm { max-width: 236px; padding: 6px 10px; }
+.job-menu .inline-confirm { display: flex; color: var(--text); }
+.job-menu .inline-confirm button { width: auto; border: 1px solid var(--border); }
+.job-menu .inline-confirm button:not(.inline-confirm-yes) { color: var(--text-muted); }
+.cell-actions .inline-confirm { width: 150px; margin: 4px auto 0; }
+.interview-panel-head .inline-confirm, .form-actions .inline-confirm { margin-left: auto; }
+.form-actions:has(.inline-confirm) { flex-wrap: wrap; align-items: center; }
+.assistant-option .inline-confirm { margin: 4px 0 0 29px; }
+.settings-leave {
+  position: sticky; top: 0; z-index: 3; padding: 10px 14px; font-size: 15px;
+  background: var(--card); border: 1px solid var(--highlight); border-radius: 8px;
+}
+
+/* Panels in the page, where there used to be dialogs: the app's own above everything (App.tsx),
+   a row's form under that row. */
+.page-notices {
+  grid-column: 1 / -1; flex: none; min-width: 0; max-height: 65vh; overflow: auto;
+  display: flex; flex-direction: column; gap: 12px; padding: 12px var(--gutter);
+  background: var(--list-bg); border-bottom: 1px solid var(--line);
+}
+.page-notices > .add-job-form { flex: none; margin: 0; border-color: var(--highlight); }
+.shell:not(.settings-mode):has(> .page-notices) { grid-template-rows: auto minmax(0,1fr); }
+.form-row > td { padding: 12px; }
+.form-row .add-job-form { position: sticky; left: 12px; margin: 0; }
+.attendees .add-job-form, .settings-section .fill-panel { margin: 0; }

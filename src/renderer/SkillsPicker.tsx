@@ -6,7 +6,7 @@ import { parseSkills } from './constants';
 // previously recorded. Type freely in the box, or open ▾ and tick skills; the
 // two stay in sync. The menu is rendered in a portal at fixed viewport
 // coordinates so neither the table wrapper's scroll clipping nor the edit
-// modal can misplace it. onChange(text, source) tells the caller whether the
+// form can misplace it. onChange(text, source) tells the caller whether the
 // change was typed ("type") or picked from the menu ("pick"); onCommit fires
 // when editing ends (focus leaves the control, or the menu closes).
 export default function SkillsPicker({ value, onChange, knownSkills = [], inputClassName = '', placeholder, title, onCommit }: any) {

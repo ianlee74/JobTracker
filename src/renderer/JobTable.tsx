@@ -6,6 +6,7 @@ import { documentUrl } from './api';
 import { ApplyTag } from './BulkApply';
 import { applyTag, canSelect } from './bulk';
 import SkillsPicker from './SkillsPicker';
+import ConfirmButton from './InlineConfirm';
 
 // Autosaving textarea bound to one of a job's note fields: `note` (the
 // admin's) or `user_note` (the candidate's own).
@@ -15,7 +16,7 @@ export function NoteInput({ job, field = 'note', placeholder = 'Add a note...', 
   const latest = useRef(value);
   const box = useRef<any>(null);
 
-  // Sync external note changes (edit modal, MCP refresh) — but never while the
+  // Sync external note changes (edit form, MCP refresh) — but never while the
   // user is typing here, so in-flight keystrokes aren't clobbered.
   useEffect(() => {
     if (document.activeElement !== box.current) {
@@ -73,7 +74,7 @@ function MissingSkillsInput({ job, knownSkills, onUpdate, onDone }: any) {
   const latest = useRef(stored);
   const editing = useRef(false); // true between the first change and the commit
 
-  // Sync external changes (edit modal, MCP refresh) — but never mid-edit, so
+  // Sync external changes (edit form, MCP refresh) — but never mid-edit, so
   // in-flight keystrokes aren't clobbered.
   useEffect(() => {
     if (!editing.current) {
@@ -205,7 +206,7 @@ export function AppliedDetails({ job, prompt, onUpdate, onDone }: any) {
 
   useEffect(() => { if (prompt) setOpen(true); }, [prompt]);
 
-  // Sync external changes (edit modal, MCP refresh) — but never while the
+  // Sync external changes (edit form, MCP refresh) — but never while the
   // user is typing here, so in-flight keystrokes aren't clobbered.
   useEffect(() => {
     if (!wrap.current?.contains(document.activeElement)) {
@@ -415,8 +416,8 @@ function usePopupMenu(wrapRef) {
     // (clientWidth/Height exclude the scrollbars, which fixed positioning
     // also excludes; window.inner* would leave the menu short by that much.)
     const { clientWidth: vw, clientHeight: vh } = document.documentElement;
-    const flip = r.bottom + 150 > vh;
-    const alignRight = r.left + 200 > vw;
+    const flip = r.bottom + 240 > vh; // with Delete's question showing
+    const alignRight = r.left + 260 > vw;
     setMenuPos({
       ...(alignRight ? { right: vw - r.right } : { left: r.left }),
       ...(flip ? { bottom: vh - r.top + 4 } : { top: r.bottom + 4 })
@@ -481,18 +482,14 @@ function DocMenu({ job, kind, onUpload, onDelete }: any) {
           >
             Upload replacement…
           </button>
-          <button
-            type="button"
+          <ConfirmButton
             className="doc-menu-item doc-menu-danger"
-            onClick={() => {
-              closeMenu();
-              if (window.confirm(`Delete the ${label.toLowerCase()} for "${job.title}" at ${job.company}?\n\nYou can then generate a fresh one with ✨.`)) {
-                onDelete(job, kind);
-              }
-            }}
+            ask={`Delete this ${label.toLowerCase()}? You can then generate a fresh one with ✨.`}
+            yes="Delete"
+            onConfirm={() => { closeMenu(); onDelete(job, kind); }}
           >
             Delete
-          </button>
+          </ConfirmButton>
         </div>
       )}
       <input
@@ -750,15 +747,9 @@ function JobRow({ job, selected, onToggleSelect, logo, wide, isAdmin, knownSkill
           </button>
         )}
         {isAdmin && (
-          <button
-            className="delete-btn"
-            title="Delete this job"
-            onClick={() => {
-              if (window.confirm(`Delete "${job.title}" at ${job.company}?`)) onDelete(job.id);
-            }}
-          >
+          <ConfirmButton className="delete-btn" title="Delete this job" ask="Delete this job?" yes="Delete" onConfirm={() => onDelete(job.id)}>
             ✕
-          </button>
+          </ConfirmButton>
         )}
       </td>
     </tr>
@@ -808,7 +799,7 @@ function SortableHeader({ label, sortKey, sort, onSort, width }: any) {
 // prompt (rejection reason, application details) hasn't been completed yet.
 // companyReferrals: company name -> names of past referrers, for the
 // Referred-by drop-down.
-export default function JobTable({ selectedIds = new Set(), onToggleSelect = () => {}, jobs, logos, sort, onSort, knownSkills = [], promptIds = new Set(), onUpdate, onPromptDone, onStatusFocus = () => {}, onStatusBlur = () => {}, onDelete, onEdit, onOpenCompany, onOpenInterviews, onGenerate, onUploadDocument, onDeleteDocuments, generatingIds, flaggedCompanies, favoriteCompanies, companyReferrals = new Map(), applyRows = new Map(), isAdmin = true }: any) {
+export default function JobTable({ selectedIds = new Set(), onToggleSelect = () => {}, jobs, logos, sort, onSort, knownSkills = [], promptIds = new Set(), onUpdate, onPromptDone, onStatusFocus = () => {}, onStatusBlur = () => {}, onDelete, onEdit, onOpenCompany, onOpenInterviews, onGenerate, generateForm, onUploadDocument, onDeleteDocuments, generatingIds, flaggedCompanies, favoriteCompanies, companyReferrals = new Map(), applyRows = new Map(), isAdmin = true }: any) {
   const wide = useWideLayout();
   if (!jobs.length) {
     return <div className="empty-state">No jobs match the current filters.</div>;
@@ -832,8 +823,8 @@ export default function JobTable({ selectedIds = new Set(), onToggleSelect = () 
         </thead>
         <tbody>
           {jobs.map(job => (
+            <React.Fragment key={job.id}>
             <JobRow
-              key={job.id}
               job={job}
               selected={selectedIds.has(job.id)}
               onToggleSelect={onToggleSelect}
@@ -859,6 +850,8 @@ export default function JobTable({ selectedIds = new Set(), onToggleSelect = () 
               companyNotInterested={flaggedCompanies.has(job.company)}
               companyFavorite={favoriteCompanies.has(job.company)}
             />
+            {generateForm?.jobId === job.id && <tr className="form-row"><td colSpan={wide ? 9 : 10}>{generateForm.form}</td></tr>}
+            </React.Fragment>
           ))}
         </tbody>
       </table>

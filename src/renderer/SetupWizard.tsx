@@ -6,6 +6,7 @@ import { SEARCH_FIELDS } from '../shared/search-fields';
 import { searchValuesFrom } from './SearchSettings';
 import SearchWizard, { FIRST_QUESTION, REVIEW } from './SearchWizard';
 import { SETUP_STEPS, realName, scheduleLabel } from './setup';
+import { InlineConfirm } from './InlineConfirm';
 
 const SEARCH = 3;
 const FINISH = SETUP_STEPS.length - 1;
@@ -238,11 +239,14 @@ export default function SetupWizard({ personId, firstRun, startStep, onDone }: {
     }
   };
 
-  const handleImport = async () => {
+  const [importFrom, setImportFrom] = useState(''); // a chosen folder that would replace data, waiting for a yes
+  const handleImport = async (confirmed?: string) => {
     setError('');
+    setImportFrom('');
     setBusy(true);
     try {
-      const r = await importData();
+      const r = await importData(confirmed);
+      if (r.confirm) setImportFrom(r.confirm);
       if (!r.restarting) setBusy(false);
     } catch (err) {
       setError(err.message);
@@ -268,8 +272,10 @@ export default function SetupWizard({ personId, firstRun, startStep, onDone }: {
         <p className="setup-hint">Tracking jobs for someone else too? Add them later from the person menu.</p>
         {firstRun && (
           <div>
-            <button type="button" className="link-btn" disabled={busy} onClick={handleImport}>I already have JobTracker data…</button>
+            <button type="button" className="link-btn" disabled={busy} onClick={() => handleImport()}>I already have JobTracker data…</button>
             <p className="setup-hint">Choose its data folder. JobTracker restarts to import it.</p>
+            {importFrom && <InlineConfirm ask={`Replace JobTracker's data with ${importFrom}? The current database is kept in data\\backups. JobTracker restarts to import.`}
+              yes="Import and restart" no="Cancel" disabled={busy} onNo={() => setImportFrom('')} onYes={() => handleImport(importFrom)} />}
           </div>
         )}
       </>

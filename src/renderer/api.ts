@@ -195,7 +195,8 @@ export const saveAppSettings = (patch) => request('/api/app-settings', { method:
 export const fetchDataInfo = () => request('/api/data');
 export const openDataFolder = () => request('/api/data/open', { method: 'POST' });
 export const backupData = () => request('/api/data/backup', { method: 'POST' });
-export const importData = () => request('/api/data/import', { method: 'POST' });
+// Returns { confirm: folder } when it would replace data: ask, then call again with that folder.
+export const importData = (confirmed?: string) => request('/api/data/import', { method: 'POST', body: JSON.stringify({ confirmed }) });
 export const fillLogos = (apply) => request('/api/data/logos', { method: 'POST', body: JSON.stringify({ apply }) });
 
 // ---- Desktop: skills and updates ----

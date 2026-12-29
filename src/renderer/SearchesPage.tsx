@@ -64,6 +64,8 @@ export function Markdown({ text }) {
 
 function RunDetail({ run, active, onCancel }) {
   const [jobs, setJobs] = useState<any[] | null>(null);
+  const [transcriptError, setTranscriptError] = useState('');
+  useEffect(() => setTranscriptError(''), [run.id]);
   useEffect(() => {
     let off = false;
     if (!run.jobs_added) { setJobs([]); return undefined; }
@@ -109,8 +111,9 @@ function RunDetail({ run, active, onCancel }) {
         </>
       )}
       {run.transcript_path && (
-        <button type="button" className="link-btn search-transcript" onClick={() => openSearchTranscript(run.id).catch(err => alert(err.message))}>Open transcript</button>
+        <button type="button" className="link-btn search-transcript" onClick={() => { setTranscriptError(''); openSearchTranscript(run.id).catch(err => setTranscriptError(err.message)); }}>Open transcript</button>
       )}
+      {transcriptError && <div className="error-banner" role="alert">{transcriptError}</div>}
     </div>
   );
 }
