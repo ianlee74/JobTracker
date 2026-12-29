@@ -1,6 +1,7 @@
 import { getJob, getPerson, listJobs, normalizeWorkMode, parseQuestions, updateJob } from './db.js';
 import { generateDocument, loadSkill, postingContext, resumeContentBlock } from './generate.js';
 import { aiReady } from '../providers/index.js';
+import { criteriaLines, normalizeCriteria } from '../shared/search-criteria.js';
 
 // A job's summary: what it is in a sentence or two, the expectations that are unusual or don't
 // match the person, whether it is remote, hybrid or on-site, and its travel. A search fills these
@@ -42,6 +43,8 @@ async function write(job) {
       console.error(`[summary] job ${job.id}: ${err.message}`);
     }
   }
+  const { must } = criteriaLines(normalizeCriteria(person.search_criteria));
+  const requirements = [...must.map(line => `- ${line}`), person.search_requirements?.trim()].filter(Boolean).join('\n');
   const skill = await loadSkill(SKILL);
   const text = await generateDocument({
     contextBlocks: blocks,
@@ -53,7 +56,7 @@ async function write(job) {
       `Company: ${job.company}`,
       `Posting URL: ${job.url}`,
       person.search_profile?.trim() && `\n# The person's profile\n\n${person.search_profile.trim()}`,
-      person.search_requirements?.trim() && `\n# The person's hard requirements\n\n${person.search_requirements.trim()}`
+      requirements && `\n# The person's hard requirements\n\n${requirements}`
     ].filter(Boolean).join('\n'),
     what: 'to summarize this job'
   });

@@ -2,6 +2,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 // Job summaries (core/summary.ts), on a copy of the legacy fixture with the AI provider faked.
 const generate = vi.fn();
@@ -21,7 +22,7 @@ const person = (name: string) => db.listPeople().find((p: any) => p.name === nam
 const ann = person("Ann Example");
 const resume = path.join(home, "resume.md");
 fs.writeFileSync(resume, "# Ann Example, Rust developer");
-db.updatePerson(ann.id, { resume_path: resume, search_profile: "Backend engineer in Nashville" });
+db.updatePerson(ann.id, { resume_path: resume, search_profile: "Backend engineer in Nashville", search_criteria: { travel: "10" }, search_requirements: "No clearance" });
 
 const reply = { readable: true, problem: "", summary: "Builds  billing.", expectations: ["- On-call weekly", "On-call weekly", "Needs Go"], work_mode: "on site", travel: "Up to 25%" };
 const says = (o: object) => generate.mockResolvedValue({ text: "```json\n" + JSON.stringify(o) + "\n```" });
@@ -41,6 +42,7 @@ test("reads the posting against the person's profile and resume, and saves only 
   expect(job).toMatchObject({ summary: "Builds billing.", expectations: "On-call weekly\nNeeds Go", work_mode: "On-site", travel: "Up to 25%", fit: "Good match", note: "mine", status: "Interested" });
   const req = generate.mock.calls[0]![0];
   expect(req.instruction).toContain("Backend engineer in Nashville");
+  expect(req.instruction).toContain("- Travel of no more than 10%\nNo clearance");
   expect(JSON.stringify(req.blocks)).toContain("Rust developer");
   expect(req.web).toBe("search");
 });
@@ -51,7 +53,7 @@ test("a posting that can't be read changes nothing", async () => {
   await expect(s.summarizeJob(id)).rejects.toThrow("The site wants a sign-in.");
   generate.mockResolvedValue({ text: "Sorry" });
   await expect(s.summarizeJob(id)).rejects.toThrow(/expected format/);
-  await expect(s.summarizeJob(addJob({ url: "file:///nowhere/posting.md" }))).rejects.toThrow(/cannot be read/);
+  await expect(s.summarizeJob(addJob({ url: pathToFileURL(path.join(home, "missing.md")).href }))).rejects.toThrow(/cannot be read/);
   expect(db.getJob({ id })).toMatchObject({ summary: "Old", work_mode: "Remote" });
 });
 
