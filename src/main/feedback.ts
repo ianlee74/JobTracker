@@ -7,7 +7,7 @@ import type { Report } from "../shared/report.js";
  * The client id names JobTracker's GitHub App, which may only write issues in this repository. It
  * is public, not a secret. Without one, the app opens GitHub's own form, filled in.
  */
-export const GITHUB_CLIENT_ID = "";
+export const GITHUB_CLIENT_ID = "Iv23liIP2dFqP3G9rwZw";
 
 const REPO = "ianlee74/JobTracker";
 const LABELS = { bug: "bug", feature: "enhancement" };
