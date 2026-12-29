@@ -154,10 +154,11 @@ function transaction<T>(fn: () => T): T {
   }
 }
 
-/** Moves the email's job on, and notes on the email what it changed. */
-function applyEmail(email: { id: number; job_id: number | null; kind: EmailKind }) {
+/** Moves the email's job on, and notes on the email what it changed. to: the person's choice of status, null to leave the job as it is. */
+function applyEmail(email: { id: number; job_id: number | null; kind: EmailKind }, to?: string | null) {
   const job = email.job_id == null ? null : getJob({ id: email.job_id });
-  const status = job && statusFor(email.kind, job.status);
+  const next = job && (to === undefined ? statusFor(email.kind, job.status) : to);
+  const status = next === job?.status ? null : next;
   if (status) updateJob({ id: job.id }, { status });
   db.prepare('UPDATE job_emails SET status_before = ?, status_after = ? WHERE id = ?').run(status ? job.status : '', status || '', email.id);
 }
@@ -216,8 +217,11 @@ function emailOrThrow(id: number) {
   return email;
 }
 
-/** The person's word on an email, with corrections if it was sorted wrong. Updates the job's status. */
-export function verifyEmail(id: number, { kind, job_id }: { kind?: string; job_id?: number } = {}) {
+/**
+ * The person's word on an email, with corrections if it was sorted wrong. Updates the job's status:
+ * to the one given, not at all when it is null, or to the kind's own when it is left out.
+ */
+export function verifyEmail(id: number, { kind, job_id, status }: { kind?: string; job_id?: number; status?: string | null } = {}) {
   return transaction(() => {
     const email = emailOrThrow(id);
     const as = kind ?? email.kind;
@@ -227,7 +231,7 @@ export function verifyEmail(id: number, { kind, job_id }: { kind?: string; job_i
     if (getJob({ id: jobId })?.person_id !== email.person_id) throw new Error('No such job for this person');
     undoEmail(email);
     db.prepare("UPDATE job_emails SET kind = ?, job_id = ?, review = 'verified', verified_at = ? WHERE id = ?").run(as, jobId, new Date().toISOString(), id);
-    applyEmail({ id, job_id: jobId, kind: as });
+    applyEmail({ id, job_id: jobId, kind: as }, status);
     return getJobEmail(id);
   });
 }

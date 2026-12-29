@@ -64,6 +64,21 @@ describe("without an AI provider", () => {
     expect((db.getStats({ personId: person }) as any).emailsToVerify).toBe(0);
   });
 
+  test("the person says where a next step moves the job, or that it stays", async () => {
+    const { take, status, emails } = await open();
+    await take({ body: ACK });
+    const { id } = await take({ body: INVITE });
+    expect(() => emails.verifyEmail(id, { status: "Nowhere" })).toThrow(/Invalid status/);
+    expect(emails.getJobEmail(id).review).toBe("pending");
+    expect(emails.verifyEmail(id, { status: null })).toMatchObject({ review: "verified", status_before: "", status_after: "" });
+    expect(status()).toBe("Applied");
+    expect(emails.verifyEmail(id, { status: "Withdrew" })).toMatchObject({ status_before: "Applied", status_after: "Withdrew" });
+    expect(status()).toBe("Withdrew");
+    // Changed their mind: what the email did is taken back, and the job stays there.
+    expect(emails.verifyEmail(id, { status: null })).toMatchObject({ status_before: "", status_after: "" });
+    expect(status()).toBe("Applied");
+  });
+
   test("a job counts its emails to verify, also one behind a later email", async () => {
     const { take, emails, db, person } = await open();
     const listed = () => (db.listJobs({ personId: person }) as any[])[0];
