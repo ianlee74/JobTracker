@@ -202,6 +202,14 @@ export async function extraRoutes(req: Request, url: URL, _parts: string[]): Pro
       if (!person) return json(404, { error: "No such person." });
       return json(200, await draftFromResume(person, current));
     }
+    if (url.pathname === "/api/searches/analyze" && method === "POST") {
+      const { analyzeSearch } = await import("../search/analyze.js");
+      const { getPerson } = await import("../core/db.js");
+      const { person_id, current } = await body();
+      const person = getPerson(Number(person_id));
+      if (!person) return json(404, { error: "No such person." });
+      return json(200, await analyzeSearch(person, current));
+    }
   } catch (err) {
     return json(400, { error: err.message });
   }

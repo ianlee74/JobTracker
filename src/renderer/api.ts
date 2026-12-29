@@ -178,6 +178,9 @@ export const fillSearchFields = (text) =>
 /** current: the answers on screen, which may not be saved yet, for the AI to improve on. */
 export const draftFromResume = (personId, current) =>
   request('/api/searches/draft-from-resume', { method: 'POST', body: JSON.stringify({ person_id: personId, current }) });
+/** Conflicts among the answers on screen (current) and with the saved resume (slow). Nothing is saved. */
+export const analyzeSearch = (personId, current) =>
+  request('/api/searches/analyze', { method: 'POST', body: JSON.stringify({ person_id: personId, current }) });
 
 // ---- Desktop: the setup wizard ----
 export const fetchSetup = () => request('/api/setup');
