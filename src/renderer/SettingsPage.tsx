@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { fetchSettings, saveSettings } from './api';
+import { checkResume, fetchSettings, saveSettings } from './api';
 import { desktop } from './desktop';
 import { AiSection, McpSection, SkillsSection, DataSection, AppSection, PageCodeSetting } from './AppSettings';
 import SearchSettings, { searchValuesFrom, searchPayload } from './SearchSettings';
+import SearchWizard from './SearchWizard';
+import { serializeCriteria } from '../shared/search-criteria';
+import { SEARCH_FIELDS } from '../shared/search-fields';
 import { isValidEmail, resolveSettingsSection, settingsSectionsFor, type SettingsSectionId } from './chrome';
 import Icon from './Icon';
 
@@ -25,6 +28,9 @@ const valuesFrom = (s) => ({
   answersPath: s.answers_path ?? '',
   applyMaxOpen: s.apply_max_open ?? 3
 });
+
+// Nobody has filled in this person's job search yet.
+const searchIsBlank = (v) => SEARCH_FIELDS.every(f => !v[f.key].trim()) && !serializeCriteria(v.search_criteria);
 
 // Which form values each person section edits (for its unsaved dot).
 const SECTION_FIELDS = {
@@ -57,6 +63,8 @@ export default function SettingsPage({ personId, personName, section: requested,
   const [applyMaxOpen, setApplyMaxOpen] = useState<any>(3);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<any>(null);
+  // The job search wizard: null shows it only while the saved search is blank.
+  const [wizard, setWizard] = useState<boolean | null>(null);
   // Set when Save stopped on a bad email: focus the field once Profile has mounted.
   const focusEmail = useRef(false);
 
@@ -141,9 +149,10 @@ export default function SettingsPage({ personId, personName, section: requested,
   // depend on the saved state update at once, and they become the new baseline.
   // The form is noValidate (the Email field may not be mounted), so the email
   // is checked here first.
-  const handleSave = async (e) => {
-    e.preventDefault();
-    if (!dirty || saving) return;
+  // Returns whether everything is saved.
+  const save = async () => {
+    if (saving) return false;
+    if (!dirty) return true;
     if (!isValidEmail(email)) {
       setError('Enter a valid email address, or leave it blank.');
       if (section === 'profile') document.getElementById('settings-email')?.focus();
@@ -151,7 +160,7 @@ export default function SettingsPage({ personId, personName, section: requested,
         focusEmail.current = true;
         onSection?.('profile');
       }
-      return;
+      return false;
     }
     setSaving(true);
     setError(null);
@@ -165,8 +174,46 @@ export default function SettingsPage({ personId, personName, section: requested,
       setSettings(s);
       setBaseline(values);
       fill(values);
+      return true;
     } catch (err) {
       setError(err.message);
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSave = (e) => { e.preventDefault(); save(); };
+
+  // The wizard's resume: one it can't read is refused, and only the path is saved before the AI reads it.
+  const chooseWizardResume = async () => {
+    setError(null);
+    try {
+      const picked = await desktop?.call('pickFile', {
+        title: 'Choose your resume',
+        filters: [{ name: 'Resume', extensions: ['docx', 'pdf', 'md', 'markdown', 'txt', 'html', 'htm'] }]
+      });
+      if (!picked) return;
+      const { problem } = await checkResume(picked);
+      if (problem) setError(problem);
+      else setResumePath(picked);
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+  const saveWizardResume = async () => {
+    const resume_path = cleanPath(resumePath);
+    setError(null);
+    if (resume_path === baseline.resumePath) return true;
+    setSaving(true);
+    try {
+      setSettings(await saveSettings(personId, { resume_path }));
+      setResumePath(resume_path);
+      setBaseline(b => ({ ...b, resumePath: resume_path }));
+      return true;
+    } catch (err) {
+      setError(err.message);
+      return false;
     } finally {
       setSaving(false);
     }
@@ -341,6 +388,7 @@ export default function SettingsPage({ personId, personName, section: requested,
     </section>
   );
 
+  const showWizard = section === 'job-search' && Boolean(settings && search) && (wizard ?? searchIsBlank(baseline.search));
   const personSection = SECTION_FIELDS[section] !== undefined;
 
   let body;
@@ -362,6 +410,8 @@ export default function SettingsPage({ personId, personName, section: requested,
                 aiReady={aiReady}
                 onOpenSearches={onOpenSearches}
                 onOpenSection={onSection}
+                onWalkThrough={() => { setError(null); setWizard(true); }}
+                hasResume={settings.resume_exists}
                 intro={intro}
               />
             )}
@@ -421,9 +471,32 @@ export default function SettingsPage({ personId, personName, section: requested,
           ))}
         </div>
       </nav>
-      <main className="secondary settings-main">
-        <div className="settings-page">{body}</div>
-      </main>
+      {showWizard ? (
+        <main className="settings-main setup setup-embed">
+          <SearchWizard
+            personId={personId}
+            value={search}
+            onChange={setSearch}
+            start={0}
+            aiReady={aiReady}
+            resumePath={resumePath}
+            onChooseResume={chooseWizardResume}
+            onUseResume={saveWizardResume}
+            onOpenAi={() => onSection?.('ai')}
+            onFinish={async () => { if (await save()) setWizard(false); }}
+            finishLabel="Save my job search"
+            onClose={() => { setError(null); setWizard(false); }}
+            closeLabel="See all settings"
+            busy={saving}
+            error={error}
+            schedule
+          />
+        </main>
+      ) : (
+        <main className="secondary settings-main">
+          <div className="settings-page">{body}</div>
+        </main>
+      )}
     </div>
   );
 }

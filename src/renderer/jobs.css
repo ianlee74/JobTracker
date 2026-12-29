@@ -347,8 +347,9 @@ table .company-mark, .company-header .company-mark {
 .settings-page .clear-btn, .settings-page .primary-btn { font-size: 15px; padding: 9px 16px; }
 .settings-users-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; font-size: 15px; }
 .settings-actions {
-  position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; gap: 10px;
-  padding: 14px 0; background: var(--bg); border-top: 1px solid var(--line);
+  /* The scroll area's bottom padding would otherwise show the page below the bar. */
+  position: sticky; bottom: calc(-1 * var(--gutter)); margin-bottom: calc(-1 * var(--gutter)); z-index: 2;
+  display: flex; align-items: center; gap: 10px; padding: 14px 0; background: var(--bg); border-top: 1px solid var(--line);
 }
 .settings-dirty { margin-left: auto; color: var(--text-muted); font-size: 15px; display: inline-flex; align-items: center; gap: 8px; }
 .settings-dirty::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--highlight); }
@@ -359,7 +360,7 @@ table .company-mark, .company-header .company-mark {
   .settings-page .url-row { flex-wrap: wrap; }
   .settings-page .url-row input { flex: 1 1 100%; }
   .settings-page .url-row .browse-btn { width: 100%; }
-  .settings-actions { position: static; flex-direction: column; align-items: stretch; }
+  .settings-actions { position: static; margin-bottom: 0; flex-direction: column; align-items: stretch; }
   .settings-actions button { width: 100%; }
   .settings-dirty { margin-left: 0; justify-content: center; order: -1; }
 }
@@ -428,14 +429,53 @@ table .company-mark, .company-header .company-mark {
 .setup-check { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
 .setup-check input { margin-top: 3px; }
 .setup-check .setup-hint { display: block; }
-.setup-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: -10px; }
-.setup-chips button { padding: 5px 12px; border: 1px solid var(--control-border); border-radius: 99px; background: none; color: var(--text); font: inherit; font-size: 14px; }
-.setup-chips button:hover { background: var(--hover-bg); }
 .setup-summary { border: 1px solid var(--border); border-radius: 9px; background: var(--card); }
 .setup-summary > div { display: grid; grid-template-columns: 105px minmax(0,1fr) auto; gap: 12px; padding: 11px 14px; overflow-wrap: anywhere; }
 .setup-summary > div + div { border-top: 1px solid var(--border); }
 .setup-pane footer { flex: none; display: flex; align-items: center; gap: 14px; padding: 14px 40px; border-top: 1px solid var(--border); background: var(--card); }
 .setup-gap { flex: 1; }
+/* The job search wizard inside Settings, whose own section list stays on the left. */
+.setup-embed { display: flex; flex-direction: column; }
+.setup-embed .setup-pane { flex: 1; }
+
+/* The job search questions (SearchQuestions.tsx), in Settings and the wizard. */
+.q { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; font-size: 15px; }
+.q-label { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.q-label, .q legend { color: var(--heading); padding: 0; }
+.q legend { margin-bottom: 8px; }
+.q-hint { color: var(--text-muted); font-size: 14px; line-height: 1.5; }
+.q-drafted { border: 1px solid var(--accent); color: var(--accent); border-radius: 99px; padding: 1px 9px; font-size: 12.5px; }
+.q textarea, .q input[type=text], .q input[type=number] {
+  min-width: 0; padding: 9px 12px; border: 1px solid var(--control-border); border-radius: 8px;
+  background: var(--bg); color: var(--text); font: var(--body-weight) 15px/1.5 var(--body-font);
+}
+.setup .q textarea, .setup .q input[type=text], .setup .q input[type=number] { background: var(--card); }
+.q textarea { width: 100%; resize: vertical; }
+.q ::placeholder { color: var(--text-muted); opacity: .75; }
+.q input[type=number] { width: 84px; }
+.q input.q-pay { width: 130px; }
+.q-line { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; }
+.q-line input[type=text] { flex: 1 1 220px; }
+.q-inline { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.q-picks { display: flex; flex-wrap: wrap; gap: 8px; }
+.q-pick { position: relative; cursor: pointer; }
+.q-pick input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.q-pick span { display: block; padding: 6px 13px; border: 1px solid var(--control-border); border-radius: 99px; font-size: 14px; }
+.q-pick:hover span { background: var(--hover-bg); }
+.q-pick input:checked + span { border-color: var(--primary); background: var(--primary); color: #fff; }
+.q-pick input:focus-visible + span { outline: 2px solid var(--highlight); outline-offset: 2px; }
+.q-levels { display: grid; }
+.q-levels > div { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; padding: 10px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+/* A long benefit name wraps, so the choices stay lined up. */
+.q-levels > div > span { flex: 1 1 170px; }
+.q-cards { display: grid; gap: 10px; }
+.q-card { display: flex; gap: 12px; padding: 14px; border: 1px solid var(--border); border-radius: 9px; background: var(--card); cursor: pointer; }
+.q-card.on { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+.q-card input { flex: none; width: 17px; height: 17px; margin: 3px 0 0; accent-color: var(--primary); }
+.q-card .setup-hint { display: block; }
+.q-status:empty { display: none; }
+.q-answer { white-space: pre-line; max-height: 130px; overflow-y: auto; }
+.q-link { align-self: flex-start; margin-top: -8px; }
 
 /* Applying to several jobs: checkboxes, the bulk actions and the application queue. */
 .job-row { display: flex; align-items: stretch; }

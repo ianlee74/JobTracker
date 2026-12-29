@@ -1,0 +1,96 @@
+// Goes through Settings → Job search for a person who never filled it in, with the AI stubbed.
+// Usage: node e2e/smoke.mjs <empty home> <out.png> e2e/search-wizard.mjs
+// Screenshots go next to the home folder's files, as search-*.png.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { stubAi } from './setup-wizard.mjs';
+
+export default async (page, app) => {
+  const home = path.dirname(await app.evaluate(({ app: a }) => a.getPath('userData')));
+  const resume = path.join(home, 'Resume.md');
+  fs.writeFileSync(resume, '# Sam Rivera\n\nProject coordinator.');
+  await app.evaluate(({ dialog, BrowserWindow }, f) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] });
+    const w = BrowserWindow.getAllWindows()[0]; w.unmaximize(); w.setSize(1200, 800);
+  }, resume);
+  await page.addInitScript(stubAi);
+  await page.addInitScript(() => { window.stub.ready = true; });
+  await page.reload();
+
+  const next = page.locator('.setup-pane footer button[type=submit]');
+  const heading = (text) => page.locator('.setup h1', { hasText: text }).waitFor({ timeout: 10_000 });
+  const settings = () => page.evaluate(() => fetch('/api/settings').then(r => r.json()));
+  const shot = async (name) => {
+    for (const t of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: t });
+      await page.screenshot({ path: path.join(home, `search-${name}-${t}.png`) });
+    }
+  };
+  const open = async () => {
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.locator('.settings-nav-sections button', { hasText: 'Job search' }).click();
+  };
+
+  // Blank: the wizard opens by itself, and offers to read the resume.
+  await open();
+  await heading('Set up your job search');
+  assert.ok(await next.isDisabled(), 'reading a resume needs one');
+  await page.getByRole('button', { name: 'Choose file…' }).click();
+  await page.getByText('✓ Resume.md').waitFor();
+  await shot('0-start');
+  await next.click();
+  await heading('About you');
+  await page.getByText('Your resume filled in some answers.').waitFor();
+  assert.equal(await page.getByLabel('Your background').inputValue(), 'Drafted profile');
+  await shot('1-about');
+  // Only the resume's path is saved so far.
+  let s = await settings();
+  assert.equal(s.resume_path, resume);
+  assert.equal(s.search_profile, '');
+
+  for (const h of ['What roles', 'Where do you want', 'Pay and job type', 'Which benefits', 'Anything to avoid', 'Optional extras', 'Check your answers']) {
+    await next.click();
+    await heading(h);
+    if (h.startsWith('Where')) { await page.getByLabel('Hybrid').check(); await page.getByLabel('Commute up to').fill('25'); }
+    if (h.startsWith('Pay')) await page.getByLabel("What's the least").fill('150000');
+  }
+  await shot('8-review');
+  await next.click();
+
+  // Saved: the page takes the wizard's place, with the same answers.
+  await page.getByRole('button', { name: 'Walk me through it' }).waitFor();
+  s = await settings();
+  assert.equal(s.search_profile, 'Drafted profile');
+  assert.deepEqual([s.search_criteria.workplace, s.search_criteria.distance, s.search_criteria.area, s.search_criteria.salary_min], [['hybrid'], 25, 'Nashville, TN', 150000]);
+  assert.ok(await page.getByLabel('Hybrid').isChecked());
+  assert.ok(await page.getByRole('button', { name: 'Save settings' }).isDisabled(), 'nothing left to save');
+
+  // The save bar reaches the bottom of the page wherever it is scrolled, so nothing shows below it.
+  for (const at of [0, 0.5, 1]) {
+    const gap = await page.evaluate(f => {
+      const m = document.querySelector('.settings-main');
+      m.scrollTop = (m.scrollHeight - m.clientHeight) * f;
+      return m.getBoundingClientRect().bottom - document.querySelector('.settings-actions').getBoundingClientRect().bottom;
+    }, at);
+    assert.ok(Math.abs(gap) < 1, `save bar gap at ${at}: ${gap}`);
+    await shot(`page-${at}`);
+  }
+
+  // Update from resume: proposals beside the current text, applied only when ticked.
+  await page.getByLabel('Candidate profile').fill('Mine');
+  await page.getByRole('button', { name: 'Update from resume…' }).click();
+  await page.getByRole('button', { name: 'Fill ticked fields' }).waitFor();
+  await shot('update');
+  await page.getByRole('button', { name: 'Fill ticked fields' }).click();
+  assert.equal(await page.getByLabel('Candidate profile').inputValue(), 'Drafted profile');
+
+  // Filled in, so it opens on the page; the wizard is still there to run again.
+  await page.reload();
+  await open();
+  await page.getByRole('button', { name: 'Walk me through it' }).click();
+  await heading('Set up your job search');
+  await page.getByRole('button', { name: 'See all settings' }).click();
+  await page.getByRole('button', { name: 'Walk me through it' }).waitFor();
+  console.log('search wizard: all passed');
+};

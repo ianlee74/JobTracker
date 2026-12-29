@@ -18,6 +18,7 @@ This skill is the engine. Everything about the person comes from their **search 
 | **Person** | The exact `person` value to pass to every jobtracker tool (e.g. `"Ian"`). |
 | **Candidate profile** | Background, location, education, stack/skills — used for fit-scoring and the `fit` rationale. |
 | **Hard requirements** | Filters a posting must pass before it can be logged (remote/location, employment type, salary floor, benefits, seniority ceiling, etc.). |
+| **Nice to have** | Benefits and other things the person would like. They rank a job higher and never disqualify one. |
 | **Favorite companies** | The companies the person starred, each with its saved job boards. Searched first, every run. |
 | **Role categories, industries, avoid** | The search targets: role categories in priority order, industries to favor, and known false-positive patterns to deprioritize. |
 | **Selection policy** | `limits.max_jobs`: the curated top N (default 10). |
@@ -73,7 +74,7 @@ Make a genuine effort to include at least one posting from a company not yet in 
 
 ## Step 2 — Select
 
-Curate a **top N**, where N is the selection policy's max jobs (10 unless the configuration says otherwise). Compare verified candidates across every category and agent, and keep only the best. Rank by fit against Step 0 preferences, the configuration's role category order, salary confidence, and level appropriateness. Cross-category comparison decides the list, not per-category quotas — drop weak entries even if one category turned up more than its share, and return fewer than N if fewer truly qualify. Don't pad.
+Curate a **top N**, where N is the selection policy's max jobs (10 unless the configuration says otherwise). Compare verified candidates across every category and agent, and keep only the best. Rank by fit against Step 0 preferences, the configuration's role category order, its nice-to-haves, salary confidence, and level appropriateness. Cross-category comparison decides the list, not per-category quotas — drop weak entries even if one category turned up more than its share, and return fewer than N if fewer truly qualify. Don't pad.
 
 A posting that fails a hard requirement is never logged, no matter how good the company; skip clear mismatches entirely rather than logging rejects. Hold strong-but-disqualified leads for the Step 4 summary so a human can decide on exceptions.
 

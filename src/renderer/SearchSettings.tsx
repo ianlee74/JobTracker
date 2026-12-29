@@ -1,7 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { normalizeCriteria, type SearchCriteria } from '../shared/search-criteria';
 import { SEARCH_FIELDS } from '../shared/search-fields';
-import { fillSearchFields, runSearchNow } from './api';
+import { draftFromResume, fillSearchFields, runSearchNow } from './api';
 import { desktop } from './desktop';
+import { BenefitQuestions, LocationQuestions, PayQuestions, TextQuestion } from './SearchQuestions';
+import { DRAFT_KEYS } from './setup';
 
 // Settings → Job search for one person: the structured search configuration (Special
 // instructions last), "Fill fields from text…", the schedule, and the run limits. The values
@@ -13,6 +16,7 @@ const DAYS = [
 
 export const searchValuesFrom = (s) => ({
   ...Object.fromEntries(SEARCH_FIELDS.map(f => [f.key, s[f.key] || ''])),
+  search_criteria: normalizeCriteria(s.search_criteria),
   search_enabled: !!s.search_enabled,
   days: s.search_schedule?.days ?? [1, 2, 3, 4, 5],
   time: s.search_schedule?.time ?? '07:00',
@@ -24,6 +28,7 @@ export const searchValuesFrom = (s) => ({
 // What Save settings sends.
 export const searchPayload = (v) => ({
   ...Object.fromEntries(SEARCH_FIELDS.map(f => [f.key, v[f.key]])),
+  search_criteria: v.search_criteria,
   search_enabled: v.search_enabled,
   search_schedule: { days: v.days, time: v.time },
   search_use_windows_task: v.search_use_windows_task,
@@ -31,7 +36,13 @@ export const searchPayload = (v) => ({
   search_max_minutes: Number(v.search_max_minutes) || 30
 });
 
-function FillDialog({ current, onApply, onClose }) {
+// The fields a dialog row can fill; the home area sits inside the structured requirements.
+const AREA = { key: 'area', label: 'Where you live' };
+const valueOf = (v, key) => (key === 'area' ? v.search_criteria.area : v[key]);
+
+/** The AI's proposals next to the current values, from pasted text or (resumeOf = person id) their resume. */
+function FillDialog({ current, resumeOf, onApply, onClose }: any) {
+  const rows = resumeOf ? [...SEARCH_FIELDS.filter(f => (DRAFT_KEYS as readonly string[]).includes(f.key)), AREA] : SEARCH_FIELDS;
   const [text, setText] = useState(current.search_instructions || '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<any>(null);
@@ -42,9 +53,9 @@ function FillDialog({ current, onApply, onClose }) {
     setBusy(true);
     setError(null);
     try {
-      const r = await fillSearchFields(text);
+      const r = resumeOf ? await draftFromResume(resumeOf) : await fillSearchFields(text);
       setProposal(r.fields);
-      setPicked(Object.fromEntries(SEARCH_FIELDS.map(f => [f.key, !!r.fields[f.key] && r.fields[f.key] !== current[f.key]])));
+      setPicked(Object.fromEntries(rows.map(f => [f.key, !!r.fields[f.key] && r.fields[f.key] !== valueOf(current, f.key)])));
     } catch (err) {
       setError(err.message);
     } finally {
@@ -52,16 +63,29 @@ function FillDialog({ current, onApply, onClose }) {
     }
   };
 
+  // The resume needs no text first: read it as the dialog opens.
+  const asked = useRef(false);
+  useEffect(() => { if (resumeOf && !asked.current) { asked.current = true; propose(); } }, []);
+
   const apply = () => {
-    onApply(Object.fromEntries(SEARCH_FIELDS.filter(f => picked[f.key]).map(f => [f.key, proposal[f.key]])));
+    const { area, ...fields } = Object.fromEntries(rows.filter(f => picked[f.key]).map(f => [f.key, proposal[f.key]]));
+    onApply(area ? { ...fields, search_criteria: { ...current.search_criteria, area } } : fields);
     onClose();
   };
 
   return (
     <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget && !busy) onClose(); }}>
       <div className="add-job-form fill-dialog" role="dialog" aria-modal="true" aria-labelledby="fill-title">
-        <div className="form-title" id="fill-title">Fill fields from text</div>
-        {!proposal ? (
+        <div className="form-title" id="fill-title">{resumeOf ? 'Update from your resume' : 'Fill fields from text'}</div>
+        {!proposal && resumeOf ? (
+          <>
+            {error ? <div className="error-banner">{error}</div> : <p role="status"><span className="spinner" aria-hidden="true" /> Reading your resume…</p>}
+            <div className="settings-actions-inline">
+              {error && <button type="button" className="primary-btn" onClick={propose} disabled={busy}>Try again</button>}
+              <button type="button" className="clear-btn" onClick={onClose}>Cancel</button>
+            </div>
+          </>
+        ) : !proposal ? (
           <>
             <p className="settings-hint">Paste anything that describes this search: an old search skill, notes, or a resume summary. The AI proposes a value for each field; you choose what to keep. Nothing is saved until you save settings.</p>
             <textarea className="fill-text" rows={14} value={text} onChange={e => setText(e.target.value)} disabled={busy} autoFocus />
@@ -73,9 +97,9 @@ function FillDialog({ current, onApply, onClose }) {
           </>
         ) : (
           <>
-            <p className="settings-hint">Tick the fields to fill. Unticked fields keep their current value.</p>
+            <p className="settings-hint">Tick the fields to fill. Unticked fields keep their current value. Nothing is saved until you save settings.</p>
             <div className="fill-proposals">
-              {SEARCH_FIELDS.map(f => (
+              {rows.map(f => (
                 <label key={f.key} className={`fill-row${proposal[f.key] ? '' : ' empty'}`}>
                   <input type="checkbox" checked={!!picked[f.key]} disabled={!proposal[f.key]} onChange={e => setPicked(p => ({ ...p, [f.key]: e.target.checked }))} />
                   <span className="fill-label">{f.label}</span>
@@ -85,14 +109,14 @@ function FillDialog({ current, onApply, onClose }) {
                   </span>
                   <span className="fill-col">
                     <span className="fill-head">Now</span>
-                    <span className="fill-value">{current[f.key] || '—'}</span>
+                    <span className="fill-value">{valueOf(current, f.key) || '—'}</span>
                   </span>
                 </label>
               ))}
             </div>
             <div className="settings-actions-inline">
               <button type="button" className="primary-btn" onClick={apply} disabled={!Object.values(picked).some(Boolean)}>Fill ticked fields</button>
-              <button type="button" className="clear-btn" onClick={() => setProposal(null)}>Back</button>
+              {!resumeOf && <button type="button" className="clear-btn" onClick={() => setProposal(null)}>Back</button>}
               <button type="button" className="clear-btn" onClick={onClose}>Cancel</button>
             </div>
           </>
@@ -102,11 +126,47 @@ function FillDialog({ current, onApply, onClose }) {
   );
 }
 
-export default function SearchSettings({ personId, value, onChange, blocker, dirty, aiReady, onOpenSearches, onOpenSection, intro }: any) {
-  const [fillOpen, setFillOpen] = useState(false);
+/** Whether and when searches run by themselves. */
+export function ScheduleFields({ value, onChange: set }) {
+  return (
+    <>
+      <label className="check-line">
+        <input type="checkbox" checked={value.search_enabled} onChange={e => set({ search_enabled: e.target.checked })} />
+        Run this search on a schedule
+      </label>
+      {value.search_enabled && (
+        <>
+          <div className="day-picks" role="group" aria-label="Days">
+            {DAYS.map(([d, label]) => (
+              <label key={d} className={`day-pick${value.days.includes(d) ? ' on' : ''}`}>
+                <input type="checkbox" checked={value.days.includes(d)} onChange={e => set({ days: e.target.checked ? [...value.days, d].sort() : value.days.filter(x => x !== d) })} />
+                {label}
+              </label>
+            ))}
+            <input type="time" className="time-pick" value={value.time} onChange={e => set({ time: e.target.value })} aria-label="Time" />
+          </div>
+          {!value.days.length && <span className="settings-warn">⚠ Pick at least one day.</span>}
+          <label className="check-line">
+            <input type="checkbox" checked={value.search_use_windows_task} onChange={e => set({ search_use_windows_task: e.target.checked })} />
+            {desktop?.platform === 'darwin'
+              ? 'Also run when JobTracker is closed (a macOS launch agent; you need to be logged in to your Mac)'
+              : 'Also run when JobTracker is closed (a Windows scheduled task; you need to be signed in to Windows)'}
+          </label>
+          <span className="settings-hint">While JobTracker is open (or in the tray) it runs the search at this time; if it was closed then, it catches up when it starts.</span>
+        </>
+      )}
+    </>
+  );
+}
+
+export default function SearchSettings({ personId, value, onChange, blocker, dirty, aiReady, onOpenSearches, onOpenSection, onWalkThrough, hasResume, intro }: any) {
+  const [fillOpen, setFillOpen] = useState<false | 'text' | 'resume'>(false);
   const [running, setRunning] = useState(false);
   const [msg, setMsg] = useState<any>(null);
   const set = (patch) => onChange({ ...value, ...patch });
+  const setCriteria = (patch: Partial<SearchCriteria>) => set({ search_criteria: { ...value.search_criteria, ...patch } });
+  const criteria = { value: value.search_criteria, onChange: setCriteria };
+  const text = (field: string, rows = 3) => <TextQuestion field={field} rows={rows} value={value[field]} onChange={v => set({ [field]: v })} />;
 
   const runNow = async () => {
     setRunning(true);
@@ -133,53 +193,37 @@ export default function SearchSettings({ personId, value, onChange, blocker, dir
       {intro}
       <p className="settings-hint">
         Everything the AI needs to search for this person's jobs. JobTracker's own searches and searches run from Claude (get_search_config) both use it.
-        {' '}<button type="button" className="link-btn" onClick={() => setFillOpen(true)}>Fill fields from text…</button>
       </p>
+      <div className="settings-actions-inline">
+        <button type="button" className="clear-btn" onClick={onWalkThrough}>Walk me through it</button>
+        <button type="button" className="clear-btn" disabled={!aiReady || !hasResume} title={!hasResume ? 'Choose a resume in Resume & documents first' : !aiReady ? 'Set up a provider in AI first' : undefined} onClick={() => setFillOpen('resume')}>Update from resume…</button>
+        <button type="button" className="link-btn" onClick={() => setFillOpen('text')}>Fill fields from text…</button>
+      </div>
       <p className="settings-hint">Every search checks this person's favorite companies first, then searches everywhere else. To add one, click its ★ in Companies.</p>
-      {SEARCH_FIELDS.map(f => (
-        <div className="settings-row stacked" key={f.key}>
-          <label htmlFor={`settings-${f.key}`}>{f.label}</label>
-          <div className="settings-field">
-            <textarea
-              id={`settings-${f.key}`}
-              rows={f.key === 'search_profile' || f.key === 'search_requirements' || f.key === 'search_instructions' ? 5 : 3}
-              value={value[f.key]}
-              onChange={e => set({ [f.key]: e.target.value })}
-            />
-            <span className="settings-hint">{f.hint}</span>
-          </div>
-        </div>
-      ))}
+      <h3 className="settings-subhead">You and the work</h3>
+      {text('search_profile', 5)}
+      {text('search_roles')}
+      {text('search_industries')}
+      <h3 className="settings-subhead">Location</h3>
+      <LocationQuestions {...criteria} />
+      <h3 className="settings-subhead">Pay and job type</h3>
+      <PayQuestions {...criteria} />
+      <h3 className="settings-subhead">Benefits</h3>
+      <BenefitQuestions {...criteria} />
+      <h3 className="settings-subhead">Avoid or insist on</h3>
+      {text('search_avoid')}
+      {text('search_requirements', 5)}
+      <h3 className="settings-subhead">Optional extras</h3>
+      {text('search_categories')}
+      {text('search_report_extras')}
+      <button type="button" className="link-btn q-link" onClick={onOpenSearches}>See past reports in Searches</button>
+      {text('search_instructions', 5)}
 
       <h3 className="settings-subhead">Schedule and limits</h3>
       <div className="settings-row">
         <div className="settings-label">Automatic search</div>
         <div className="settings-field">
-          <label className="check-line">
-            <input type="checkbox" checked={value.search_enabled} onChange={e => set({ search_enabled: e.target.checked })} />
-            Run this search on a schedule
-          </label>
-          {value.search_enabled && (
-            <>
-              <div className="day-picks" role="group" aria-label="Days">
-                {DAYS.map(([d, label]) => (
-                  <label key={d} className={`day-pick${value.days.includes(d) ? ' on' : ''}`}>
-                    <input type="checkbox" checked={value.days.includes(d)} onChange={e => set({ days: e.target.checked ? [...value.days, d].sort() : value.days.filter(x => x !== d) })} />
-                    {label}
-                  </label>
-                ))}
-                <input type="time" className="time-pick" value={value.time} onChange={e => set({ time: e.target.value })} aria-label="Time" />
-              </div>
-              {!value.days.length && <span className="settings-warn">⚠ Pick at least one day.</span>}
-              <label className="check-line">
-                <input type="checkbox" checked={value.search_use_windows_task} onChange={e => set({ search_use_windows_task: e.target.checked })} />
-                {desktop?.platform === 'darwin'
-                  ? 'Also run when JobTracker is closed (a macOS launch agent; you need to be logged in to your Mac)'
-                  : 'Also run when JobTracker is closed (a Windows scheduled task; you need to be signed in to Windows)'}
-              </label>
-              <span className="settings-hint">While JobTracker is open (or in the tray) it runs the search at this time; if it was closed then, it catches up when it starts.</span>
-            </>
-          )}
+          <ScheduleFields value={value} onChange={set} />
         </div>
       </div>
       <div className="settings-row">
@@ -200,7 +244,7 @@ export default function SearchSettings({ personId, value, onChange, blocker, dir
           {msg && <span className={msg.ok ? 'settings-ok' : 'settings-warn'}>{msg.text}</span>}
         </div>
       </div>
-      {fillOpen && <FillDialog current={value} onApply={(patch) => set(patch)} onClose={() => setFillOpen(false)} />}
+      {fillOpen && <FillDialog current={value} resumeOf={fillOpen === 'resume' ? personId : null} onApply={(patch) => set(patch)} onClose={() => setFillOpen(false)} />}
     </section>
   );
 }

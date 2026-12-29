@@ -14,7 +14,7 @@ export interface SetupState {
 /** The wizard's last step (Finish). */
 export const LAST_STEP = 4;
 
-const BLANK_FIELDS = ["preferred_name", "email", "resume_path", "documents_dir", "answers_path", ...SEARCH_FIELDS.map((f) => f.key)];
+const BLANK_FIELDS = ["preferred_name", "email", "resume_path", "documents_dir", "answers_path", "search_criteria", ...SEARCH_FIELDS.map((f) => f.key)];
 
 /** No jobs, companies, contacts or search runs yet. */
 export function hasNoRecords(): boolean {

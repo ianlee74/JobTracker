@@ -6,6 +6,7 @@ import path from 'node:path';
 import { dataDir, files } from './paths.js';
 import { prepareHome } from './private-copy.js';
 import { parseSalary } from '../shared/salary.js';
+import { serializeCriteria } from '../shared/search-criteria.js';
 
 prepareHome();
 const DATA_DIR = dataDir();
@@ -839,6 +840,8 @@ export const SEARCH_TEXT_FIELDS = [
   const cols = db.prepare('PRAGMA table_info(people)').all().map(c => c.name);
   const add = (name, def) => { if (!cols.includes(name)) db.exec(`ALTER TABLE people ADD COLUMN ${name} ${def}`); };
   for (const f of SEARCH_TEXT_FIELDS) add(f, "TEXT NOT NULL DEFAULT ''");
+  // Location, pay, job type and benefits as JSON (shared/search-criteria.ts); '' = not answered.
+  add('search_criteria', "TEXT NOT NULL DEFAULT ''");
   add('search_enabled', 'INTEGER NOT NULL DEFAULT 0');
   add('search_schedule', "TEXT NOT NULL DEFAULT ''");
   add('search_use_windows_task', 'INTEGER NOT NULL DEFAULT 0');
@@ -983,7 +986,7 @@ export function addPerson(name) {
   return getPerson(info.lastInsertRowid);
 }
 
-const PERSON_FIELDS = ['name', 'preferred_name', 'resume_path', 'documents_dir', 'answers_path', 'email', 'search_instructions', ...SEARCH_TEXT_FIELDS, 'search_schedule'];
+const PERSON_FIELDS = ['name', 'preferred_name', 'resume_path', 'documents_dir', 'answers_path', 'email', 'search_instructions', ...SEARCH_TEXT_FIELDS, 'search_criteria', 'search_schedule'];
 // Settings stored as integers: on/off flags, and limits with a floor of 1.
 const PERSON_FLAGS = ['search_enabled', 'search_use_windows_task'];
 const PERSON_LIMITS = { search_max_jobs: [1, 100], search_max_minutes: [1, 240], apply_max_open: [1, 10] };
@@ -995,6 +998,7 @@ function personValue(k, v) {
     if (!Number.isFinite(n)) throw new Error(`${k} must be a number`);
     return Math.min(PERSON_LIMITS[k][1], Math.max(PERSON_LIMITS[k][0], n));
   }
+  if (k === 'search_criteria') return serializeCriteria(v);
   if (k === 'search_schedule' && typeof v === 'object' && v) return JSON.stringify(v);
   return String(v ?? '').trim();
 }
