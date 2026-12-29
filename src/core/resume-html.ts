@@ -1,3 +1,5 @@
+import { ICON } from './pdf-icons.js';
+
 /**
  * A PDF resume's look as an HTML page. The page is what the AI model copies the formatting from
  * and writes the new resume in, and printing it gives the new PDF. All measures are points.
@@ -17,12 +19,16 @@ export interface Run {
   /** The font's single line height, as a multiple of its size. */
   lineHeight: number;
   generic: Generic;
+  /** Drawn where the text has the character ICON. */
+  icon?: Icon;
 }
+/** A small drawing among the text; `drop` is how far it reaches below the baseline. */
+export interface Icon { src: string; width: number; height: number; drop: number }
 export type Generic = 'serif' | 'sans-serif' | 'monospace';
 /** `out*`: how far it reaches past the text column on each side. */
 export interface Border { width: number; space: number; color: string; outLeft: number; outRight: number }
 export interface Shade { color: string; outLeft: number; outRight: number; padTop: number; padBottom: number }
-export interface Bullet { char: string; font: string; size: number; color: string; hanging: number }
+export interface Bullet { char: string; icon?: Icon; font: string; size: number; color: string; hanging: number }
 export interface Para {
   kind: 'para';
   /** A tab in the text moves to the next of `tabs`. */
@@ -83,6 +89,9 @@ class Classes {
   }
 }
 
+// An icon takes no height, so that one taller than the text doesn't push the lines apart.
+const iconCss = (i: Icon) => `height:${pt(i.height)};margin-top:${pt(-i.height)};position:relative;top:${pt(i.drop)}`;
+
 const mainRun = (p: Para): Run => p.runs.reduce((a, b) => (b.text.length > a.text.length ? b : a));
 
 function runCss(r: Run, main: Run, line: number): string {
@@ -123,12 +132,13 @@ function paraCss(p: Para): string {
   if (p.bullet) {
     const b = p.bullet;
     css.push(`text-indent:${pt(-b.hanging)}`);
-    css.push(`||content:${cssString(b.char)};display:inline-block;width:${pt(b.hanging)};text-indent:0;font:400 ${pt(b.size)}/1 ${family(b.font, 'sans-serif')};color:#${b.color}`);
+    if (b.icon) css.push(`||content:"";display:inline-block;width:${pt(b.hanging)};text-indent:0;${iconCss(b.icon)};background:url("${b.icon.src}") 0 0/${pt(b.icon.width)} ${pt(b.icon.height)} no-repeat`);
+    else css.push(`||content:${cssString(b.char)};display:inline-block;width:${pt(b.hanging)};text-indent:0;font:400 ${pt(b.size)}/1 ${family(b.font, 'sans-serif')};color:#${b.color}`);
   }
   return css.join(';').replace(';||', '||');
 }
 
-export function paraHtml(p: Para, paras: Classes, runs: Classes, tabs: Classes): string {
+export function paraHtml(p: Para, paras: Classes, runs: Classes, tabs: Classes, icons: Classes): string {
   const main = mainRun(p);
   // The text between tabs, each a list of runs.
   const parts: string[] = [''];
@@ -136,8 +146,9 @@ export function paraHtml(p: Para, paras: Classes, runs: Classes, tabs: Classes):
     r.text.split('\t').forEach((text, i) => {
       if (i) parts.push('');
       if (!text) return;
-      const css = runCss(r, main, p.line);
+      const css = r.icon ? '' : runCss(r, main, p.line);
       let html = escapeHtml(text);
+      if (r.icon) html = html.replace(ICON, `<img class="${icons.name(`width:${pt(r.icon.width)};${iconCss(r.icon)}`)}" src="${r.icon.src}" alt="">`);
       if (css) html = `<span class="${runs.name(css)}">${html}</span>`;
       if (r.link) html = `<a href="${escapeHtml(r.link)}">${html}</a>`;
       parts[parts.length - 1] += html;
@@ -161,10 +172,10 @@ export function paraHtml(p: Para, paras: Classes, runs: Classes, tabs: Classes):
 /** Page numbers in a running header or footer, as the PDF printer fills them in. */
 function runningHtml(list: Para[], c: PageContent, where: 'header' | 'footer'): string {
   if (!list.length) return '<span></span>';
-  const [paras, runs, tabs] = [new Classes('p'), new Classes('r'), new Classes('t')];
-  const html = list.map((p) => paraHtml(p, paras, runs, tabs)).join('')
+  const [paras, runs, tabs, icons] = [new Classes('p'), new Classes('r'), new Classes('t'), new Classes('i')];
+  const html = list.map((p) => paraHtml(p, paras, runs, tabs, icons)).join('')
     .replace(/\{PAGE\}/g, '<span class="pageNumber"></span>').replace(/\{NUMPAGES\}/g, '<span class="totalPages"></span>');
-  return `<style>p{margin:0}.right{margin-left:auto}\n${[paras, runs, tabs].map((x) => x.rules()).join('\n')}</style>` +
+  return `<style>p{margin:0}.right{margin-left:auto}\n${[paras, runs, tabs, icons].map((x) => x.rules()).filter(Boolean).join('\n')}</style>` +
     `<div style="width:100%;padding:0 ${pt(c.page.right)} 0 ${pt(c.page.left)};${where === 'footer' ? 'margin-bottom' : 'margin-top'}:4pt;-webkit-print-color-adjust:exact">${html}</div>`;
 }
 
@@ -188,8 +199,8 @@ function plainRun(blocks: Block[]): (Run & { line: number }) | undefined {
 }
 
 export function contentToHtml(c: PageContent): ResumeHtml {
-  const [paras, runs, tabs] = [new Classes('p'), new Classes('r'), new Classes('t')];
-  const block = (b: Block): string => b.kind === 'para' ? paraHtml(b, paras, runs, tabs)
+  const [paras, runs, tabs, icons] = [new Classes('p'), new Classes('r'), new Classes('t'), new Classes('i')];
+  const block = (b: Block): string => b.kind === 'para' ? paraHtml(b, paras, runs, tabs, icons)
     : `<div class="columns${b.before ? ` ${tabs.name(`margin-top:${pt(b.before)}`)}` : ''}">\n${b.cells.map((cell) => `<div class="${tabs.name(`flex:0 0 ${pt(cell.width)};min-width:0;box-sizing:border-box;padding-right:${pt(cell.gap)}`)}">\n${cell.blocks.map(block).join('\n')}\n</div>`).join('\n')}\n</div>`;
   const framed = c.panels.length > 0;
   // The frame's head repeats on every page, so a deeper first page is made up inside the body.
@@ -210,7 +221,7 @@ p{margin:0;orphans:2;widows:2;white-space:pre-wrap}
 a{color:inherit;text-decoration:inherit}
 ${plain ? `.letter{font-family:${family(plain.font, plain.generic)};font-size:${pt(plain.size)};line-height:${(plain.lineHeight * plain.line).toFixed(3)};color:#${plain.color};margin:10pt 0}\n` : ''}.right{margin-left:auto}
 ${framed ? `.sheet{width:100%;border-collapse:collapse}.sheet>*>tr>td{padding:0}.sheet>thead td{height:${pt(frameTop)}}.sheet>tfoot td{height:${pt(page.bottom)}}.sheet>tbody>tr>td{padding:${pt(extraTop)} ${pt(page.right)} 0 ${pt(page.left)};position:relative}\n` : ''}.columns{display:flex;align-items:flex-start}
-${[paras, runs, tabs].map((x) => x.rules()).join('\n')}`;
+${[paras, runs, tabs, icons].map((x) => x.rules()).filter(Boolean).join('\n')}`;
   return {
     head: `<!DOCTYPE html>\n<html>\n<head>\n<meta charset="utf-8">\n<style>\n${css}\n</style>\n</head>\n<body>${panels}${framed ? '<table class="sheet"><thead><tr><td></td></tr></thead><tfoot><tr><td></td></tr></tfoot><tbody><tr><td>' : ''}`,
     body,

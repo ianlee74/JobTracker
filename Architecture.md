@@ -198,7 +198,9 @@ The design follows from that:
     headers and page setup are the person's own. The root tag and final `sectPr` are copied
     mechanically, and references to relationships, lists or styles the package lacks are rejected.
   - **PDF:** a PDF has only placed glyphs, so [pdf-layout.ts](src/core/pdf-layout.ts) reads the
-    text, fonts, colors, boxes and rules with pdf.js, [pdf-content.ts](src/core/pdf-content.ts)
+    text, fonts, colors, boxes and rules with pdf.js, [pdf-icons.ts](src/core/pdf-icons.ts) turns
+    its icons (outlines, icon-font characters, small images) into SVGs that sit in the text like
+    characters, [pdf-content.ts](src/core/pdf-content.ts)
     finds the paragraphs, bullets, tabs, columns and running headers, and
     [resume-html.ts](src/core/resume-html.ts) writes them as HTML with one CSS class per look. The
     model writes a new body with those classes, and [print-pdf.ts](src/main/print-pdf.ts) prints it

@@ -1,4 +1,5 @@
-import type { Block, Border, PageContent, Para, Run } from './resume-html.js';
+import type { Block, Border, Icon, PageContent, Para, Run } from './resume-html.js';
+import { ICON } from './pdf-icons.js';
 import { readPdfLayout, takeHeaders, toLines } from './pdf-layout.js';
 import type { Box, Glyph, HeaderLine, Look, Page, PdfLayout, Rule, TextLine } from './pdf-types.js';
 
@@ -14,13 +15,13 @@ export async function pdfToContent(data: Uint8Array): Promise<PageContent> {
 /** Where a block starts or ends. */
 interface Spot { page: number; y: number }
 interface Region { left: number; right: number }
-interface Piece { text: string; look: Look; x0: number; x1: number; link?: string; underline?: boolean; shade?: Box; tracking: number }
+interface Piece { text: string; look: Look; x0: number; x1: number; link?: string; underline?: boolean; shade?: Box; tracking: number; icon?: Icon }
 interface Row {
   page: number; y: number; x0: number; x1: number;
   /** The baseline it ends on, when a date wrapped onto a line of its own. */
   end?: number;
   pieces: Piece[];
-  bullet?: { char: string; look: Look; x: number };
+  bullet?: { char: string; look: Look; x: number; icon?: Icon };
   /** Tab stops, in the order the tabs appear in the text. */
   tabs: { x: number; align: 'left' | 'right' }[];
   shade?: Box;
@@ -200,7 +201,22 @@ class Context {
   private used = new Set<Rule>();
   private pitches: Map<string, number> | null = null;
 
-  constructor(private layout: PdfLayout) {}
+  /** How many lines each icon starts. */
+  private starts = new Map<string, number>();
+
+  constructor(private layout: PdfLayout) {
+    for (const { glyphs } of layout.pages) {
+      for (const { icon, x0, y, look } of glyphs) {
+        if (!icon || glyphs.some((g) => g.text !== ' ' && Math.abs(g.y - y) < 1 && g.x0 < x0 && x0 - g.x1 < 1.6 * look.size)) continue;
+        this.starts.set(icon.src, (this.starts.get(icon.src) ?? 0) + 1);
+      }
+    }
+  }
+
+  /** An icon that marks list items, unlike one that labels a single phone number or address. */
+  private iconBullet(ink: Glyph[]): boolean {
+    return !!ink[0].icon && this.starts.get(ink[0].icon.src)! > 1 && !ink.slice(1).some((g) => g.icon);
+  }
 
   /** The filled box that shades a whole line, rather than a few words of it. */
   shadeOf(line: TextLine, region: Region): Box | undefined {
@@ -223,7 +239,11 @@ class Context {
 
     let glyphs = line.glyphs;
     const next = glyphs.findIndex((g, i) => i > 0 && g.text !== ' ');
-    if (next > 0 && ink[0].text && BULLET.test(ink[0].text) && glyphs[next].x0 - glyphs[0].x1 > (/^[o*–—·-]$/.test(ink[0].text) ? 0.3 : 0.12) * line.size && (ink[0].text !== 'o' || /courier/i.test(ink[0].look.family))) {
+    if (next > 0 && this.iconBullet(ink)) {
+      row.bullet = { char: ICON, look: ink[0].look, x: ink[0].x0, icon: ink[0].icon };
+      glyphs = glyphs.slice(next);
+      row.x0 = glyphs[0].x0;
+    } else if (next > 0 && ink[0].text && BULLET.test(ink[0].text) && glyphs[next].x0 - glyphs[0].x1 > (/^[o*–—·-]$/.test(ink[0].text) ? 0.3 : 0.12) * line.size && (ink[0].text !== 'o' || /courier/i.test(ink[0].look.family))) {
       row.bullet = { char: ink[0].text, look: ink[0].look, x: ink[0].x0 };
       glyphs = glyphs.slice(next);
       row.x0 = glyphs[0].x0;
@@ -250,23 +270,24 @@ class Context {
         row.tabs.push(atEdge ? { x: region.right, align: 'right' } : { x: boxed && shade ? shade.x0 : g.x0, align: 'left' });
         lead = '\t';
       } else if (last && boxed && gap > 0) lead = ' '.repeat(Math.max(1, Math.round(gap / (0.25 * em))));
+      else if (last && (last.icon || g.icon)) lead = ' '.repeat(Math.max(0, Math.round(gap / (0.27 * em))));
       else if (last && (spaces || gap > 0.17 * em)) lead = ' '.repeat(Math.max(1, Math.min(spaces, 6)));
       const x = (g.x0 + g.x1) / 2;
-      const underline = rules.some((r) => { const on = x >= r.x0 && x <= r.x1; if (on) this.used.add(r); return on; });
+      const underline = !g.icon && rules.some((r) => { const on = x >= r.x0 && x <= r.x1; if (on) this.used.add(r); return on; });
       const { tracking } = g;
       const p = row.pieces.at(-1);
-      if (p && p.look.key === g.look.key && p.link === g.link && !!p.underline === underline && p.shade === shade && p.tracking === tracking) {
+      if (p && !g.icon && p.look.key === g.look.key && p.link === g.link && !!p.underline === underline && p.shade === shade && p.tracking === tracking) {
         p.text += lead + g.text;
         p.x1 = g.x1;
       } else {
         if (!p && shade) row.x0 = Math.min(row.x0, shade.x0);
         // The space goes with the text before it; a tab with the text it positions.
         if (p && lead && lead !== '\t') {
-          if (p.shade) row.pieces.push({ ...p, text: lead, shade: undefined, underline: false, link: undefined });
+          if (p.shade || (p.underline && !underline)) row.pieces.push({ ...p, text: lead, shade: undefined, underline: false, link: undefined });
           else p.text += lead;
           lead = '';
         }
-        row.pieces.push({ text: lead + g.text, look: g.look, x0: g.x0, x1: g.x1, link: g.link, underline, shade, tracking });
+        row.pieces.push({ text: lead + g.text, look: g.look, x0: g.x0, x1: g.x1, link: g.link, underline, shade, tracking, icon: g.icon });
       }
       last = g;
       spaces = 0;
@@ -437,8 +458,8 @@ class Context {
         // Lines rejoin with a space, unless the line broke at a hyphen or slash.
         if (i > 0 && j === 0 && prev && !/[-/\s]$/.test(prev.text)) prev.text += ' ';
         const look = p.look;
-        if (prev && (prev as any).key === look.key && prev.link === p.link && !!prev.underline === !!p.underline && (prev as any).box === p.shade && (prev.tracking ?? 0) === p.tracking) prev.text += text;
-        else para.runs.push({ text, font: look.family, size: look.size, bold: look.bold, italic: look.italic, color: look.color, underline: p.underline, shade: p.shade && chip(p, p.shade), tracking: p.tracking || undefined, link: p.link, lineHeight: look.ascent + look.descent, generic: look.generic, key: look.key, box: p.shade } as Run);
+        if (prev && !p.icon && (prev as any).key === look.key && prev.link === p.link && !!prev.underline === !!p.underline && (prev as any).box === p.shade && (prev.tracking ?? 0) === p.tracking) prev.text += text;
+        else para.runs.push({ text, font: look.family, size: look.size, bold: look.bold, italic: look.italic, color: look.color, underline: p.underline, shade: p.shade && chip(p, p.shade), tracking: p.tracking || undefined, link: p.link, lineHeight: look.ascent + look.descent, generic: look.generic, icon: p.icon, key: look.key, box: p.shade } as Run);
       });
     });
     for (const r of para.runs as any[]) { delete r.key; delete r.box; }
@@ -448,7 +469,7 @@ class Context {
     if (first.bullet) {
       const b = first.bullet;
       const left = first.x0 - region.left;
-      para.bullet = { char: b.char, font: b.look.family, size: b.look.size, color: b.look.color, hanging: snap(first.x0 - b.x) };
+      para.bullet = { char: b.char, icon: b.icon, font: b.look.family, size: b.look.size, color: b.look.color, hanging: snap(first.x0 - b.x) };
       para.left = snap(left);
     } else if (!first.tabs.length && rows.every((r) => this.centered(r, region))) para.align = 'center';
     else if (!first.tabs.length && rows.every((r) => Math.abs(r.x1 - region.right) < 1.5) && first.x0 - region.left > width * 0.3) para.align = 'right';
@@ -529,7 +550,7 @@ function spreadLetters(glyphs: Glyph[]): void {
     const gaps = run.slice(1).map((g, j) => (g.text === ' ' || run[j].text === ' ' ? NaN : g.x0 - run[j].x1)).filter((g) => !Number.isNaN(g)).sort((a, b) => a - b);
     const even = gaps[Math.floor(gaps.length * 0.3)] ?? 0;
     const size = run[0].look.size;
-    const tracking = gaps.length >= 3 && gaps[Math.floor(gaps.length * 0.1)] > 0.03 * size && even > 0.04 * size && even < 0.6 * size ? Math.round(even * 10) / 10 : 0;
+    const tracking = !run[0].icon && gaps.length >= 3 && gaps[Math.floor(gaps.length * 0.1)] > 0.03 * size && even > 0.04 * size && even < 0.6 * size ? Math.round(even * 10) / 10 : 0;
     for (const g of run) g.tracking = tracking;
     i = end;
   }

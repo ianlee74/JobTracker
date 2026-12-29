@@ -4,6 +4,7 @@ import { XMLValidator } from 'fast-xml-parser';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { adoptTemplateFrame, loadResumeTemplate, referenceProblem, visibleWordCount, type DocxTemplate } from './docx-template.js';
+import { ICON } from './pdf-icons.js';
 import { pdfToContent } from './pdf-content.js';
 import { printPdf } from './pdf-print.js';
 import { contentToHtml, escapeHtml } from './resume-html.js';
@@ -185,8 +186,11 @@ export function htmlText(html: string): string {
 // Images travel as short names: the data is far too long to show the model or trust it to copy.
 function hideImages(html: string): { html: string; images: Map<string, string> } {
   const images = new Map<string, string>();
+  const names = new Map<string, string>();
   const out = html.replace(/data:[\w/+.-]+[;,][^"')\s>]+/g, (data) => {
-    const name = `resume-data-${images.size + 1}`;
+    // An image used twice keeps one name.
+    const name = names.get(data) ?? `resume-data-${images.size + 1}`;
+    names.set(data, name);
     images.set(name, data);
     return name;
   });
@@ -251,16 +255,17 @@ async function pdfSource(data: Buffer): Promise<ResumeSource> {
     writes: "the new document as an HTML page body. It is printed to a PDF with the style sheet below, which was measured from the candidate's own PDF",
     shown: [
       { title: "The standard resume's page body (the formatting to reproduce)", text: `<body>\n${body}\n</body>` },
-      { title: 'Its style sheet', text: /<style>([\s\S]*?)<\/style>/.exec(page.head)![1].trim() },
+      { title: 'Its style sheet', text: hideImages(/<style>([\s\S]*?)<\/style>/.exec(page.head)![1].trim()).html.replace(/resume-data-\d+/g, 'icon') },
     ],
     syntax: [
       ...HTML_SYNTAX,
       'A class with a ::before rule draws the bullet itself, so type no bullet character. Classes that differ only in the space above mark the first of a group and the ones after it; use them the same way. In a line with a <span class="right">, that span holds the text set against the right margin.',
+      ...(/<img\b/.test(body) ? ["An <img> is one of the resume's own icons or pictures. Copy its whole tag, src included, wherever the same kind of item appears (the phone icon by the phone number), and never use it for anything else or put text or an emoji in its place."] : []),
     ],
     letterSyntax: `Set each of these paragraphs as <p class="letter">, a class in the style sheet that is the resume's ordinary text with paragraph spacing.${columns ? ' Keep the columns: contact details stay in the column the resume has them in, and the letter goes in the wide one.' : ''}`,
     words: countWords(htmlText(page.body)),
     pages: content.pages,
-    headerText: [...content.header, ...content.footer].map((p) => p.runs.map((r) => r.text).join('').replace(/\{\w+\}/g, '#').replace(/\s+/g, ' ')).join(' | '),
+    headerText: [...content.header, ...content.footer].map((p) => p.runs.map((r) => r.text).join('').replaceAll(ICON, '').replace(/\{\w+\}/g, '#').replace(/\s+/g, ' ')).join(' | '),
     async finish(raw, limits) {
       const inner = cleanHtml(bodyOf(raw)).replace(/(<[a-z][^>]*?)\s+style\s*=\s*(?:"[^"]*"|'[^']*')/gi, '$1');
       const text = htmlText(inner);

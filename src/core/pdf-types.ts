@@ -1,4 +1,4 @@
-import type { Generic, Picture } from './resume-html.js';
+import type { Generic, Icon, Picture } from './resume-html.js';
 
 /** How a piece of text looks. Two glyphs with the same `key` look the same. */
 export interface Look {
@@ -14,8 +14,8 @@ export interface Look {
   descent: number;
   generic: Generic;
 }
-/** One drawn character; `y` is its baseline. All coordinates are points from the top left. */
-export interface Glyph { text: string; x0: number; x1: number; y: number; look: Look; tracking: number; link?: string }
+/** One drawn character, or an icon in its place; `y` is its baseline. All coordinates are points from the top left. */
+export interface Glyph { text: string; x0: number; x1: number; y: number; look: Look; tracking: number; link?: string; icon?: Icon }
 export interface Box { x0: number; x1: number; y0: number; y1: number; color: string }
 export interface Rule { x0: number; x1: number; y: number; width: number; color: string }
 export interface Page { width: number; height: number; glyphs: Glyph[]; boxes: Box[]; rules: Rule[]; pictures: Picture[] }

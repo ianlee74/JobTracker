@@ -1,10 +1,11 @@
 import { crc32, deflateSync } from 'node:zlib';
 import type { Picture } from './resume-html.js';
+import { IconSet, dotShape, isIconFont, isSmall, placeIcons, shapeOf, type Shape } from './pdf-icons.js';
 import type { Box, HeaderLine, Look, Page, PdfLayout, Rule, TextLine, Glyph } from './pdf-types.js';
 
 /**
  * Reads what a PDF draws: every glyph with its font, size, color and position, the filled boxes
- * behind text and the horizontal rules. A PDF has no paragraphs or styles; pdf-docx.ts works
+ * behind text, the horizontal rules and the icons. A PDF has no paragraphs or styles; pdf-docx.ts works
  * those out from this. Coordinates are points from the page's top left corner.
  */
 
@@ -107,17 +108,18 @@ function readFontTables(d: Buffer, look: FontLook): void {
 export async function readPdfLayout(data: Uint8Array): Promise<PdfLayout> {
   const { getDocumentProxy, getResolvedPDFJS } = await import('unpdf');
   const { OPS } = await getResolvedPDFJS();
-  const pdf = await getDocumentProxy(data, { fontExtraProperties: true, verbosity: 0 } as any);
+  const pdf = await getDocumentProxy(data, { fontExtraProperties: true, disableFontFace: true, verbosity: 0 } as any);
   try {
     const pages: Page[] = [];
-    for (let n = 1; n <= pdf.numPages; n++) pages.push(await readPage(await pdf.getPage(n), OPS));
+    const icons = new IconSet();
+    for (let n = 1; n <= pdf.numPages; n++) pages.push(await readPage(await pdf.getPage(n), OPS, icons));
     return { pages };
   } finally {
     await (pdf as any).loadingTask?.destroy?.();
   }
 }
 
-async function readPage(page: any, OPS: Record<string, number>): Promise<Page> {
+async function readPage(page: any, OPS: Record<string, number>, icons: IconSet): Promise<Page> {
   const viewport = page.getViewport({ scale: 1 });
   const ops = await page.getOperatorList();
   const links = ((await page.getAnnotations().catch(() => [])) as any[])
@@ -132,11 +134,12 @@ async function readPage(page: any, OPS: Record<string, number>): Promise<Page> {
   const rules: Rule[] = [];
   const dots: Dot[] = [];
   const pictures: Picture[] = [];
+  const shapes: Shape[] = [];
   const fonts = new Map<string, any>();
   const looks = new Map<string, Look>();
 
   let s = {
-    ctm: viewport.transform as Matrix, fill: '000000', stroke: '000000', lineWidth: 1,
+    ctm: viewport.transform as Matrix, fill: '000000', stroke: '000000', lineWidth: 1, cap: 0, join: 0, fillAlpha: 1, strokeAlpha: 1,
     font: null as any, size: 0, charSpace: 0, wordSpace: 0, hScale: 1, leading: 0, rise: 0, mode: 0,
   };
   const stack: (typeof s)[] = [];
@@ -144,6 +147,17 @@ async function readPage(page: any, OPS: Record<string, number>): Promise<Page> {
   let line: Matrix = tm;
   const color = (v: any) => (typeof v === 'string' && /^#[0-9a-f]{6}/i.test(v) ? v.slice(1, 7).toUpperCase() : null);
   const moveLine = (x: number, y: number) => { line = mul(line, [1, 0, 0, 1, x, y]); tm = line; };
+
+  // A character of an icon font as its outline: what it is called in the font says nothing.
+  const iconGlyph = (g: any, m: Matrix, fill: string): Shape | null => {
+    const code = g.unicode ?? '';
+    if (!s.font.icons && (cleanText(code) || !/[\ue000-\uf8ff]/.test(code))) return null;
+    const id = `${s.font.id}_path_${g.fontChar}`;
+    const path = page.commonObjs.has(id) && page.commonObjs.get(id)?.path;
+    if (!path?.length) return null;
+    const shape = shapeOf(path, (x, y) => at(m, x * s.size * s.hScale, y * s.size + s.rise), paintOf(fill, s.fillAlpha), fill);
+    return shape && isSmall(shape) ? shape : null;
+  };
 
   const show = (items: any[]) => {
     if (!s.font) return;
@@ -163,10 +177,12 @@ async function readPage(page: any, OPS: Record<string, number>): Promise<Page> {
       if (Math.abs(to.y - from.y) < 0.05 + Math.abs(to.x - from.x) * 0.02 && to.x >= from.x && s.mode !== 3 && s.mode !== 7 && size > 2) {
         const f: FontLook = s.font.look;
         const fill = s.mode === 1 ? s.stroke : s.fill;
+        const icon = iconGlyph(g, m, fill);
+        if (icon) shapes.push(icon);
         const key = `${f.family}|${f.bold}|${f.italic}|${Math.round(size * 2)}|${fill}`;
         let look = looks.get(key);
         if (!look) looks.set(key, (look = { key, family: f.family, bold: f.bold, italic: f.italic, size: Math.round(size * 2) / 2, color: fill, ascent: f.ascent, descent: f.descent, generic: f.generic }));
-        glyphs.push({ text: cleanText(g.unicode ?? ''), x0: from.x, x1: to.x, y: from.y, look, tracking: 0 });
+        if (!icon) glyphs.push({ text: cleanText(g.unicode ?? ''), x0: from.x, x1: to.x, y: from.y, look, tracking: 0 });
       }
       tm = mul(tm, [1, 0, 0, 1, (width + s.charSpace + (g.isSpace ? s.wordSpace : 0)) * s.hScale, 0]);
     }
@@ -183,6 +199,17 @@ async function readPage(page: any, OPS: Record<string, number>): Promise<Page> {
       case OPS.setFillRGBColor: s.fill = color(a[0]) ?? s.fill; break;
       case OPS.setStrokeRGBColor: s.stroke = color(a[0]) ?? s.stroke; break;
       case OPS.setLineWidth: s.lineWidth = a[0]; break;
+      case OPS.setLineCap: s.cap = a[0]; break;
+      case OPS.setLineJoin: s.join = a[0]; break;
+      case OPS.setGState:
+        for (const [name, value] of a[0]) {
+          if (name === 'ca') s.fillAlpha = value;
+          else if (name === 'CA') s.strokeAlpha = value;
+          else if (name === 'LW') s.lineWidth = value;
+          else if (name === 'LC') s.cap = value;
+          else if (name === 'LJ') s.join = value;
+        }
+        break;
       case OPS.beginText: tm = line = [1, 0, 0, 1, 0, 0]; break;
       case OPS.setTextMatrix: { const m = a[0]?.length === 6 ? a[0] : a; tm = line = [m[0], m[1], m[2], m[3], m[4], m[5]]; break; }
       case OPS.moveText: moveLine(a[0], a[1]); break;
@@ -199,7 +226,7 @@ async function readPage(page: any, OPS: Record<string, number>): Promise<Page> {
         if (!fonts.has(id)) {
           const store = id.startsWith('g_') ? page.commonObjs : page.objs;
           const font: any = await new Promise((resolve) => store.get(id, resolve));
-          fonts.set(id, { fontMatrix: font?.fontMatrix, look: fontLook(font ?? {}) });
+          fonts.set(id, { id: font?.loadedName, icons: isIconFont(font?.name ?? ''), fontMatrix: font?.fontMatrix, look: fontLook(font ?? {}) });
         }
         s.font = fonts.get(id);
         s.size = size;
@@ -211,18 +238,34 @@ async function readPage(page: any, OPS: Record<string, number>): Promise<Page> {
         const image: any = await new Promise((resolve) => store.get(a[0], resolve));
         const [p, q] = [at(s.ctm, 0, 0), at(s.ctm, 1, 1)];
         const box = { x: Math.min(p.x, q.x), y: Math.min(p.y, q.y), width: Math.abs(p.x - q.x), height: Math.abs(p.y - q.y) };
-        // A photo or logo; anything smaller is an icon, anything larger a scan or background.
-        if (box.width < 20 || box.height < 20 || box.width > viewport.width * 0.5 || box.height > viewport.height * 0.35) break;
+        if (box.width < 20 || box.height < 20) {
+          const src = box.width > 1 && box.height > 1 && imageUrl(image);
+          const edge = { x0: box.x, y0: box.y, x1: box.x + box.width, y1: box.y + box.height };
+          if (src && isSmall({ ...edge, color: '' })) shapes.push({ ...edge, color: '', ops: 'ML', at: [edge.x0, edge.y0, edge.x1, edge.y1], paint: '', image: src });
+          break;
+        }
+        // A photo or logo; anything larger is a scan or background.
+        if (box.width > viewport.width * 0.5 || box.height > viewport.height * 0.35) break;
         const src = imageUrl(image);
         if (src) pictures.push({ ...box, src });
         break;
       }
-      case OPS.constructPath: readPath(a, s, OPS, boxes, rules, dots); break;
+      case OPS.constructPath: readPath(a, { ...s }, OPS, boxes, rules, dots, shapes); break;
     }
   }
 
   const visible = glyphs.filter((g) => g.text && g.x1 > 0 && g.x0 < viewport.width && g.y > 0 && g.y < viewport.height);
-  visible.push(...dots.flatMap((d) => drawnBullet(d, visible, looks)));
+  // Sorts the small shapes into icons and the dots, boxes and rules that are left.
+  const alone = placeIcons(shapes, visible, boxes, looks, icons);
+  pictures.push(...alone.map(({ drawing: d, src }) => ({ x: d.x0, y: d.y0, width: d.x1 - d.x0, height: d.y1 - d.y0, src })));
+  // A dot that starts no line is still a drawing when text is beside it, like a skill rating.
+  const loose: Shape[] = [];
+  for (const d of dots) {
+    const bullet = drawnBullet(d, visible, looks);
+    if (bullet.length) visible.push(...bullet);
+    else loose.push(dotShape(d));
+  }
+  placeIcons(loose, visible, boxes, looks, icons);
   for (const g of visible) {
     const x = (g.x0 + g.x1) / 2;
     const y = g.y - g.look.size * 0.3;
@@ -244,7 +287,23 @@ function cleanText(text: string): string {
 // Draw commands inside a path, as pdf.js encodes them, with how many coordinates each takes.
 const PATH_ARGS: Record<number, number> = { 0: 2, 1: 2, 2: 6, 3: 4, 4: 0 };
 
-function readPath(args: any[], s: { ctm: Matrix; fill: string; stroke: string; lineWidth: number }, OPS: Record<string, number>, boxes: Box[], rules: Rule[], dots: Dot[]): void {
+interface Pen { ctm: Matrix; fill: string; stroke: string; lineWidth: number; cap: number; join: number; fillAlpha: number; strokeAlpha: number }
+
+/** How SVG paints a fill, a stroke or both. */
+function paintOf(fill: string | null, alpha: number, stroke?: { color: string; width: number; cap: number; join: number; alpha: number }, evenOdd = false): string {
+  const out = [fill ? `fill="#${fill}"` : 'fill="none"'];
+  if (fill && evenOdd) out.push('fill-rule="evenodd"');
+  if (fill && alpha < 1) out.push(`fill-opacity="${alpha}"`);
+  if (stroke) {
+    out.push(`stroke="#${stroke.color}" stroke-width="${Math.round(stroke.width * 100) / 100}"`);
+    if (stroke.cap) out.push(`stroke-linecap="${stroke.cap === 1 ? 'round' : 'square'}"`);
+    if (stroke.join) out.push(`stroke-linejoin="${stroke.join === 1 ? 'round' : 'bevel'}"`);
+    if (stroke.alpha < 1) out.push(`stroke-opacity="${stroke.alpha}"`);
+  }
+  return out.join(' ');
+}
+
+function readPath(args: any[], s: Pen, OPS: Record<string, number>, boxes: Box[], rules: Rule[], dots: Dot[], small: Shape[]): void {
   const [paint, [path]] = args;
   if (!path?.length) return;
   const fills = [OPS.fill, OPS.eoFill, OPS.fillStroke, OPS.eoFillStroke, OPS.closeFillStroke, OPS.closeEOFillStroke].includes(paint);
@@ -263,6 +322,10 @@ function readPath(args: any[], s: { ctm: Matrix; fill: string; stroke: string; l
     }
     i += count;
   }
+  // What the path is on its own. Every part of a small one is known for sure only once the whole
+  // page is read: a dot may be a bullet or an eye in an icon.
+  const plain: (() => void)[] = [];
+  let odd = false;
   for (const { points, curved } of shapes) {
     if (points.length < 2) continue;
     const xs = points.map((p) => p.x);
@@ -271,17 +334,28 @@ function readPath(args: any[], s: { ctm: Matrix; fill: string; stroke: string; l
     const height = box.y1 - box.y0;
     if (strokes) {
       const width = Math.max(0.25, s.lineWidth * Math.hypot(s.ctm[0], s.ctm[1]));
-      if (height < 0.5 && box.x1 - box.x0 > 4) rules.push({ x0: box.x0, x1: box.x1, y: box.y0, width, color: s.stroke });
+      if (height < 0.5 && box.x1 - box.x0 > 4) plain.push(() => rules.push({ x0: box.x0, x1: box.x1, y: box.y0, width, color: s.stroke }));
+      else odd = true;
       continue;
     }
     const width = box.x1 - box.x0;
-    if (width > 1 && width < 9 && Math.abs(width - height) < 0.6) { dots.push({ ...box, color: s.fill, round: curved }); continue; }
+    if (width > 1 && width < 9 && Math.abs(width - height) < 0.6) { plain.push(() => dots.push({ ...box, color: s.fill, round: curved })); continue; }
     // A rounded box still counts as one; a drawn icon or logo outline doesn't.
     const square = points.every((p) => Math.min(p.x - box.x0, box.x1 - p.x) < 0.5 || Math.min(p.y - box.y0, box.y1 - p.y) < 0.5);
-    if (!square || (curved && box.x1 - box.x0 < 20)) continue;
-    if (height <= 3.5 && box.x1 - box.x0 > height * 3) rules.push({ x0: box.x0, x1: box.x1, y: (box.y0 + box.y1) / 2, width: Math.max(0.25, height), color: s.fill });
-    else if (height > 3.5) boxes.push({ ...box, color: s.fill });
+    if (!square || (curved && box.x1 - box.x0 < 20)) { odd = true; continue; }
+    if (height <= 3.5 && box.x1 - box.x0 > height * 3) plain.push(() => rules.push({ x0: box.x0, x1: box.x1, y: (box.y0 + box.y1) / 2, width: Math.max(0.25, height), color: s.fill }));
+    else if (height > 3.5) plain.push(() => boxes.push({ ...box, color: s.fill }));
   }
+  const settle = () => plain.forEach((add) => add());
+  const paintsStroke = strokes || [OPS.fillStroke, OPS.eoFillStroke, OPS.closeFillStroke, OPS.closeEOFillStroke].includes(paint);
+  const width = Math.max(0.25, s.lineWidth * Math.hypot(s.ctm[0], s.ctm[1]));
+  const stroke = paintsStroke ? { color: s.stroke, width, cap: s.cap, join: s.join, alpha: s.strokeAlpha } : undefined;
+  const closes = [OPS.closeStroke, OPS.closeFillStroke, OPS.closeEOFillStroke].includes(paint);
+  const evenOdd = [OPS.eoFill, OPS.eoFillStroke, OPS.closeEOFillStroke].includes(paint);
+  const shape = shapeOf(closes ? [...path, 4] : path, (x, y) => at(s.ctm, x, y), paintOf(fills ? s.fill : null, s.fillAlpha, stroke, evenOdd), fills ? s.fill : s.stroke, stroke ? width : 0);
+  if (!shape || !isSmall(shape)) settle();
+  else if (odd) small.push(shape);
+  else if (plain.length) small.push({ ...shape, plain: settle });
 }
 
 interface Dot extends Box { round: boolean }

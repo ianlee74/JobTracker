@@ -7,9 +7,10 @@ const generate = vi.fn();
 vi.mock("../src/providers/index.js", () => ({ generate, aiReady: async () => true }));
 
 /**
- * The three PDFs are printed from made-up resumes: `classic` (Times, centered head, justified
+ * The PDFs are printed from made-up resumes: `classic` (Times, centered head, justified
  * text, links, drawn bullets, two pages), `sidebar` (a dark full-height column, A4) and `banner`
- * (a full-width colored head, words on colored boxes, typed dashes as bullets).
+ * (a full-width colored head, words on colored boxes, typed dashes as bullets) and `icons` (contact icons as outlines, on a
+ * disc and as an image, check marks and an icon font as bullets, a rating in dots).
  */
 const fixture = (name: string) => path.resolve("test/fixtures/resumes", `${name}.pdf`);
 
@@ -88,6 +89,24 @@ describe("reading a PDF's look", () => {
     expect(style).toContain('content:"–"');
   });
 
+  test("icons are kept as drawings", async () => {
+    const { src } = await open();
+    const s = (await src.loadResumeSource(fixture("icons")))!;
+    const [body, style] = s.shown.map((x) => x.text);
+    const img = (n: number) => `<img class="i\\d+" src="resume-data-${n}" alt="">`;
+    expect(body).toMatch(new RegExp(`${img(1)} dana@example.com +${img(2)} 555 0100 +${img(3)} dana.example.com`));
+    // Four full dots are one image, the empty one another.
+    expect(body).toMatch(new RegExp(`Spanish(?: ${img(4)}){4} ${img(5)}</p>`));
+    // Icons that start several lines are bullets, whether outlines or characters of an icon font.
+    for (const text of ["Cut fuel spend", "Safety prize"]) {
+      expect(style).toMatch(new RegExp(`\\.${paraWith(body, text)}::before\\{content:"";[^}]*background:url\\("icon"\\)`));
+    }
+    // Neither the image data nor the icon font's private characters reach the model.
+    expect(body + style).not.toMatch(/base64|[\ue000-\uf8ff\ufffc]/);
+    expect(s.syntax.join(" ")).toContain("<img>");
+    expect(style).toContain("background:#DBEAFE");
+  });
+
   test("a scan has no look to copy", async () => {
     const { src, home } = await open();
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -110,6 +129,18 @@ describe("the new document has the resume's own format", () => {
     expect(jobs[0].html).toContain('"Times New Roman"');
     expect(jobs[0].html).not.toMatch(/<script|evil|onclick|color:red|Here:/);
     expect(generate.mock.calls[0][0].instruction).not.toContain("w:document");
+  });
+
+  test("the resume's icons are drawn in the new document", async () => {
+    const { gen, print, jobFor } = await open();
+    const job = jobFor(fixture("icons"));
+    const jobs: any[] = [];
+    print.setPdfPrinter(async (p) => { jobs.push(p); return fs.readFileSync(fixture("icons")); });
+    generate.mockResolvedValue({ text: '<body><p class="p2"><img class="i1" src="resume-data-1" alt=""> dana@example.com</p></body>' });
+    await gen.generateJobDocuments({ id: job.id });
+    const [, data] = /<img class="i1" src="data:image\/svg\+xml;base64,([^"]+)" alt=""> dana@example.com/.exec(jobs[0].html)!;
+    expect(Buffer.from(data, "base64").toString()).toMatch(/^<svg [^>]*>(?:<path d="M[^"]+" fill="none" stroke="#1D4ED8" [^>]*stroke-linecap="round"[^>]*\/>){2}<\/svg>$/);
+    expect(jobs[0].html).toMatch(/::before\{content:"";[^}]*url\("data:image\/svg\+xml;base64,/);
   });
 
   test("an unknown class and too many pages are sent back", async () => {
