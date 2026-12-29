@@ -139,7 +139,7 @@ const searchFieldArgs = Object.fromEntries(
 
 server.registerTool('list_people', {
   title: 'List people',
-  description: 'List the people (candidates) whose job searches are tracked, with each person\'s job count, preferred_name (the name their generated cover letters are signed with), document-generation config (standard resume path, documents folder), their job-search configuration (search_criteria = location, pay, employment type and benefits as JSON, search_profile, search_requirements = any other requirements, search_roles, search_industries, search_avoid, search_categories, search_report_extras, and search_instructions = special instructions), and their search schedule and limits. Before searching for jobs for a person, call get_search_config and follow it.',
+  description: 'List the people (candidates) whose job searches are tracked, with each person\'s job count, preferred_name (the name their generated cover letters are signed with), document-generation config (standard resume path, documents folder), their job-search configuration (search_criteria = location, pay, employment type and benefits as JSON, search_profile, search_requirements = any other requirements, search_roles, search_industries, search_avoid, search_categories, search_report_extras, and search_instructions = special instructions), cover_letter_instructions (their standing guidance for every cover letter written for them; follow it when writing one), and their search schedule and limits. Before searching for jobs for a person, call get_search_config and follow it.',
   inputSchema: {}
 }, async () => ok(listPeople()));
 

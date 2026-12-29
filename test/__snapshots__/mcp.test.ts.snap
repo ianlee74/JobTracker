@@ -44,6 +44,7 @@ exports[`lists the same tools with the same arguments 1`] = `
     "person",
   ],
   "add_person": [
+    "cover_letter_instructions",
     "name",
     "search_avoid",
     "search_categories",
@@ -234,6 +235,7 @@ exports[`lists the same tools with the same arguments 1`] = `
     "work_mode",
   ],
   "update_person": [
+    "cover_letter_instructions",
     "email",
     "new_name",
     "person",

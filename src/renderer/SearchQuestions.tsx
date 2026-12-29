@@ -19,6 +19,7 @@ const EXAMPLES: Record<string, string> = {
   search_avoid: '- Staffing agencies\n- Commission-only sales',
   search_categories: '- Support\n- Customer success\n- Dream company',
   search_report_extras: '- Good jobs that just missed my minimum pay\n- Companies hiring for many roles like mine',
+  cover_letter_instructions: '- Keep it to three short paragraphs\n- Mention that I volunteer as a mentor\n- Friendly, not formal',
   search_instructions: '- This month, look at smaller companies first',
 };
 
