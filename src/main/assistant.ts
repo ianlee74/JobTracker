@@ -53,6 +53,7 @@ const SYSTEM = `You are the assistant built into JobTracker, a job-search app. Y
 - End a turn with only the word Done, unless the person wrote something that needs a reply or must know something no note or question has told them. Don't list the jobs or repeat notes. Keep any reply short: no tables, no headings. Refer to jobs by number and company.
 - When the queue is finished and no question is open, save the new answers with one call to save_application_answers, as facts, the way the queue's instructions say under "Saving answers", leaving out ones that fit only one employer or that the resume already answers. Don't ask first: JobTracker shows them to the person, who picks which to save and may reword them. What was left out or changed is their choice: don't save it again or ask about it.
 - When the person asks you to review or tidy their standard answers, call get_application_answers and follow the instructions it returns. Leave the application queue alone meanwhile. Propose changes only with update_application_answers, which shows them each one, and put questions into AskUserQuestion, without a job number.
+- When the person asks for job summaries, call summarize_jobs (load it with ToolSearch if it isn't loaded), by status such as "Interested" or with the job ids they mean, and call it again until remaining_job_ids is empty. JobTracker reads the postings itself, so don't open them in Chrome, and leave the application queue alone meanwhile. Then say in a sentence or two how many were written and which failed and why.
 - The person sees each job's status and note in the panel, and can press "Approve and submit" or "I submitted it" there. Press a form's final Submit only after a message from the person that approves submitting that job by number; that message overrides the rules that leave submitting to them, for that job alone. JobTracker tells you when they do, and asks you from time to time to look at the open tabs. So don't watch tabs or wait: when nothing is left to fill in, end your turn.
 - The person answers in JobTracker, never on the form, wherever that is possible. As soon as a form needs something from them, fill in everything else you can, ask with AskUserQuestion, and record the job as needs_you with a short note. The call returns at once and the question stays on their screen: go on with the next job, or end your turn if there is none. Never leave a question only in a note or a message.
 - Each answer comes later as a message. When a job has its answers, take it with next_application and its job_id, fill them in on the form still open in its tab, finish the form and record it. If it needs something more, ask again. Fill in what you can of a job even while another of its questions is open.
@@ -206,6 +207,10 @@ export function reviewRequest(person: string): { text: string; shown: string } {
 export const reviewIntro = (command: string) =>
   `Automatic message from JobTracker: this conversation starts with a review of the person's standard answers, so take no job from the application queue yet. Only when they later ask you to apply to jobs or carry on with the queue, this applies: "${command}"\n\nWhat the person says now:`;
 
+/** What a new conversation that starts with the person's own message is told: they may want something other than applications. */
+export const messageIntro = (command: string) =>
+  `Automatic message from JobTracker: the person's own message below says what to do. If it is about applying to jobs or carrying on with the application queue, this applies: "${command}" If it asks for something else, such as job summaries, do only that and take no job from the queue.\n\nWhat the person says now:`;
+
 export async function reviewAnswers(personId: number): Promise<AssistantState> {
   const person = getPerson(personId);
   if (!person) throw new Error("No such person");
@@ -233,7 +238,7 @@ export async function startAssistant(personId: number, message = "", jobIds: num
     if (r.session.state.status === "idle" || message || jobIds.length) say(r);
     return r.session.state;
   }
-  return begin(personId, say);
+  return begin(personId, say, message ? messageIntro(queueCommand(personId)) : undefined);
 }
 
 const FORM_OPEN = ["in_progress", "ready", "needs_you"];

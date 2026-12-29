@@ -331,6 +331,10 @@ test("details of queued jobs are updated without asking; other jobs and tools as
   expect(update({ url: "https://a.com", status: "Applied" }).act).toBe("ask");
 });
 
+test("job summaries are written without asking, and only for this person's jobs", () => {
+  expect(decide({ tool_name: "mcp__jobtracker__summarize_jobs", input: { status: "Interested", person: "Bob" } }, { ...ctx(), person: "Ann" })).toEqual({ act: "allow", input: { status: "Interested", person: "Ann" } });
+});
+
 test("an allowed site is not asked about again, and a cancelled request goes away", () => {
   const { s, last } = session();
   const ask = (id: string) => s.receive({ type: "control_request", request_id: id, request: { subtype: "can_use_tool", ...chrome("read_page", {}, "careers.acme.com") } });

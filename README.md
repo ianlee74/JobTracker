@@ -142,6 +142,7 @@ same configuration.
 | `list_jobs` | List/filter by person, status (one or an array), company, text search, or date range (`since` / `until`), paged with `limit` / `offset`; `brief: true` returns just the key columns |
 | `get_job` | Fetch one job by id or URL |
 | `update_job` | Change status, rejection reason / missing skills, notes (replace or append), salary, etc. |
+| `summarize_jobs` | Have JobTracker read the postings of the given jobs, or of a person's jobs with a status, and fill in their summary, expectations, work mode and travel (a few per call; jobs that have a summary are passed over unless `refresh` is set) |
 | `confirm_jobs_open` | Record that these jobs' postings were just seen to be open, so JobTracker doesn't check them again for 12 hours |
 | `delete_job` | Remove an entry (prefer status "Not Interested" or "Not Moving Forward") |
 | `get_summary` | Counts by status + latest find date (optionally per person) |
@@ -206,6 +207,15 @@ If a recruiter is handling a job for you, tick **Working with a recruiter** (`vi
 What Claude extracts, and how, is the **`research-job` skill** (`skills/research-job/SKILL.md`): its body is the parsing prompt and its `model:` frontmatter picks the model — edit that file to change what gets filled in. Like `research-company`, it is written to be followed directly by a Claude session reading a posting itself before calling `add_jobs`. Scripts reach the same parser through `POST /api/job/research`.
 
 Every job also has a seniority **level** used for grouping and filtering: `Senior`, `Staff`, `Principal`, `Lead`, `Manager`, `Senior Manager`, `Director`, `Senior Director`, `VP`, `Executive`, or `Other`. `add_jobs` accepts an optional `level`; when omitted, the level is classified automatically from the job title (e.g. "Sr. Engineering Manager, Platform" → `Senior Manager`). Misclassifications can be corrected inline in the UI's Level column or via `update_job`.
+
+### Job summaries
+
+Under a job's fit note, on its Overview tab and in the table view, JobTracker shows a read-only **summary**: a sentence or two on the job, and the expectations that are unusual or don't match your profile. The job's header shows its **Workplace** (remote, hybrid or on-site) and **Travel**. Job searches fill these in for every job they add. For any other job:
+
+- press **✨ Summarize** next to the job posting link;
+- or tell the assistant, for example "Create job summaries for all the jobs I'm interested in". It passes over jobs that already have one unless you ask it to redo them.
+
+JobTracker reads the posting itself and compares it with your resume and search profile, following the **`summarize-job` skill** (`skills/summarize-job/SKILL.md`). If it can't read the posting, it says so and leaves the job as it was.
 
 ## Tailored resumes & cover letters
 

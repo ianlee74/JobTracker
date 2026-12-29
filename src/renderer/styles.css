@@ -532,6 +532,9 @@ tbody tr.main-row:nth-last-child(2) td { border-bottom: none; }
   margin-top: 3px;
   max-width: 340px;
 }
+.fit.job-summary { margin-top: 8px; }
+.fit.job-summary p { margin: 0 0 4px; }
+.fit.job-summary ul { margin: 2px 0 0; padding-left: 16px; }
 
 .flag-badge {
   display: inline-block;
