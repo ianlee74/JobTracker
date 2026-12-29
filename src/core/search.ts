@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { db, getPerson, SEARCH_TEXT_FIELDS } from "./db.js";
+import { db, favoriteCompanies, getPerson, SEARCH_TEXT_FIELDS } from "./db.js";
 import { bundledSkillsDir, dataDir, userSkillsDir } from "./paths.js";
 
 /**
@@ -39,6 +39,22 @@ export function searchBlocker(person: any): string | null {
   return null;
 }
 
+/** The favorites every run checks before its general search. Kept in the person section, not only the skill, so a customized skill follows it too. */
+function renderFavorites(personId: number | undefined): string[] {
+  const favorites = favoriteCompanies(personId);
+  if (!favorites.length) return [];
+  return [
+    "",
+    "## Favorite companies (search these first, every run)",
+    "",
+    "Before any general search, look for matching openings at every company below: open each of its job boards, or, where none is listed, find its careers page and save it with `update_company` (`add_job_boards`). If a board can't be read (an error, or a page without its listings), try a web search limited to that company's careers site. Only then search generally. Favorites must pass the same hard requirements as any other company.",
+    "",
+    "In the report, include a **Favorite companies** list with every company below and its result: checked (with the number of matches), couldn't be read, or not reached.",
+    "",
+    ...favorites.map((c) => `- ${c.name}: ${c.job_boards.length ? c.job_boards.join(" , ") : `no job board saved${c.website ? ` (website: ${c.website})` : ""}`}`),
+  ];
+}
+
 /** The person section of the search prompt, with fixed headings. Empty fields are left out. */
 export function renderPersonSection(person: any): string {
   const parts = [`# Person: ${person.name}`, "", `Pass \`person: "${person.name}"\` to every JobTracker tool that takes one.`];
@@ -49,6 +65,7 @@ export function renderPersonSection(person: any): string {
     if (f.key === "search_instructions") parts.push("These add to the hard requirements above; they never relax them.", "");
     parts.push(v);
   }
+  parts.push(...renderFavorites(person.id));
   parts.push("", "## Selection policy", "", `Curate at most ${person.search_max_jobs ?? 10} jobs (a curated top ${person.search_max_jobs ?? 10}).`);
   return parts.join("\n");
 }
@@ -59,6 +76,7 @@ export function searchConfig(person: any) {
     person: person.name,
     person_id: person.id,
     fields,
+    favorite_companies: favoriteCompanies(person.id),
     ready: !searchBlocker(person),
     blocker: searchBlocker(person),
     rendered: renderPersonSection(person),

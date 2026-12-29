@@ -104,7 +104,7 @@ const searchFieldArgs = Object.fromEntries(
 
 server.registerTool('list_people', {
   title: 'List people',
-  description: 'List the people (candidates) whose job searches are tracked, with each person\'s job count, preferred_name (the name their generated cover letters are signed with), document-generation config (standard resume path, documents folder), their job-search configuration (search_profile, search_requirements, search_roles, search_industries, search_companies, search_avoid, search_categories, search_report_extras, and search_instructions = special instructions), and their search schedule and limits. Before searching for jobs for a person, call get_search_config and follow it.',
+  description: 'List the people (candidates) whose job searches are tracked, with each person\'s job count, preferred_name (the name their generated cover letters are signed with), document-generation config (standard resume path, documents folder), their job-search configuration (search_profile, search_requirements, search_roles, search_industries, search_avoid, search_categories, search_report_extras, and search_instructions = special instructions), and their search schedule and limits. Before searching for jobs for a person, call get_search_config and follow it.',
   inputSchema: {}
 }, async () => ok(listPeople()));
 
@@ -144,7 +144,7 @@ server.registerTool('update_person', {
 
 server.registerTool('get_search_config', {
   title: 'Get a person\'s search configuration',
-  description: 'Get the job-search configuration for one person: candidate profile, hard requirements, role categories, industries, companies to check, false positives to avoid, category labels, report extras and special instructions, plus the rendered person section (the same text JobTracker\'s own search runs use) and the run limits (max_jobs = the curated top N). Call this before searching for jobs for a person and follow it; never guess at requirements it leaves out.',
+  description: 'Get the job-search configuration for one person: candidate profile, hard requirements, role categories, industries, false positives to avoid, category labels, report extras and special instructions, their favorite companies with each one\'s job boards (search those first, before any general search), plus the rendered person section (the same text JobTracker\'s own search runs use) and the run limits (max_jobs = the curated top N). Call this before searching for jobs for a person and follow it; never guess at requirements it leaves out.',
   inputSchema: { person: personArg }
 }, async ({ person }) => ok(searchConfig(getPerson(resolvePerson(person).id))));
 
@@ -309,7 +309,7 @@ const COMPANY_PROFILE_SCHEMA = {
   job_boards: z.array(z.string()).optional().describe('URLs of the sites listing this company\'s openings, each filtered to the company: its careers search page, its Greenhouse/Lever/Ashby/Workday board, a LinkedIn or Indeed job search for its name (e.g. https://www.linkedin.com/jobs/search-results/?keywords=The%20Home%20Depot). Never individual job postings — URLs that look like one are dropped. REPLACES the existing list (an empty array clears it) — use add_job_boards to append.'),
   referrals: z.array(z.string()).optional().describe('Names of everyone who has referred the candidate to this company\'s jobs. REPLACES the existing list (an empty array clears it) — use add_referrals to append. Setting referred_by on a job adds to this list automatically.'),
   not_interested: z.boolean().optional().describe('true hides the company\'s jobs from this person by default and clears their favorite flag (the two are mutually exclusive); false restores them. Per person — see the person argument.'),
-  favorite: z.boolean().optional().describe('true prioritizes the company\'s jobs within this person\'s job list sort order (they win ties) and clears their not_interested flag (the two are mutually exclusive); false removes the priority. Per person — see the person argument.')
+  favorite: z.boolean().optional().describe('true has every job search for this person check the company first, prioritizes the company\'s jobs within this person\'s job list sort order (they win ties) and clears their not_interested flag (the two are mutually exclusive); false removes the priority. Per person — see the person argument.')
 };
 
 server.registerTool('list_companies', {

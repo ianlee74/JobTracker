@@ -332,7 +332,7 @@ export default function SetupWizard({ personId, firstRun, startStep, onDone }: {
             }}>+ {label}</button>
           ))}
         </div>
-        <p className="setup-hint">Settings has more: industries, companies to check and what to avoid.</p>
+        <p className="setup-hint">Settings has more: industries and what to avoid. Star a company in Companies to have every search check it first.</p>
       </>
     );
   } else if (settings) {

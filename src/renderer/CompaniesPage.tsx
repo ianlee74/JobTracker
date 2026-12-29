@@ -165,7 +165,7 @@ export default function CompaniesPage({ companies, jobs, personName, isAdmin = t
         )}
         <span className="hint">
           {filtersActive ? `${rows.length} of ${companies.length} shown` : `${companies.length} compan${companies.length === 1 ? 'y' : 'ies'}`}
-          {' · '}Click a name to open its page.
+          {' · '}Every search checks ★ favorites first.
         </span>
         {isAdmin && (
           <button className="add-job-btn add-company-btn" onClick={() => setAdding(true)}>+ Add company</button>
@@ -176,7 +176,7 @@ export default function CompaniesPage({ companies, jobs, personName, isAdmin = t
         <table className="companies-table">
           <thead>
             <tr>
-              <th style={{ width: '4%' }} title={`Favorite${who} — its jobs are listed first`}>★</th>
+              <th style={{ width: '4%' }} title={`Favorite${who} — searched first in every job search, and its jobs are listed first`}>★</th>
               <SortableHeader label="Company" sortKey="name" sort={sort} onSort={handleSort} width="24%" />
               <SortableHeader label="Type" sortKey="company_type" sort={sort} onSort={handleSort} width="15%" />
               <SortableHeader label="Employees" sortKey="employee_count" sort={sort} onSort={handleSort} width="11%" />
@@ -196,7 +196,7 @@ export default function CompaniesPage({ companies, jobs, personName, isAdmin = t
                   <button
                     className={`fav-toggle fav-toggle-sm${c.favorite ? ' is-favorite' : ''}`}
                     onClick={() => onSave(c.name, { favorite: !c.favorite })}
-                    title={c.favorite ? `Remove from favorites${who}` : `Mark as favorite${who} — its jobs are listed first${c.not_interested ? ' (clears Not Interested)' : ''}`}
+                    title={c.favorite ? `Remove from favorites${who}` : `Mark as favorite${who} — searched first in every job search, and its jobs are listed first${c.not_interested ? ' (clears Not Interested)' : ''}`}
                     aria-label={c.favorite ? 'Remove from favorites' : 'Mark as favorite'}
                   >
                     {c.favorite ? '★' : '☆'}

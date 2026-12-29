@@ -135,6 +135,7 @@ export default function SearchSettings({ personId, value, onChange, blocker, dir
         Everything the AI needs to search for this person's jobs. JobTracker's own searches and searches run from Claude (get_search_config) both use it.
         {' '}<button type="button" className="link-btn" onClick={() => setFillOpen(true)}>Fill fields from text…</button>
       </p>
+      <p className="settings-hint">Every search checks this person's favorite companies first, then searches everywhere else. To add one, click its ★ in Companies.</p>
       {SEARCH_FIELDS.map(f => (
         <div className="settings-row stacked" key={f.key}>
           <label htmlFor={`settings-${f.key}`}>{f.label}</label>
