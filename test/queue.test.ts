@@ -244,3 +244,19 @@ test("bulk actions apply only to the jobs they fit", () => {
   expect(applyBlockers(jobs, true)).toBe("1 with no web address, 1 already applied to or closed");
   expect(queueSummary([{ status: "queued" }, { status: "applied" }, { status: "ready" }, { status: "queued" }])).toBe("1 applied · 1 ready to submit · 2 waiting");
 });
+
+test("clearing the assistant drops the saved conversation and the cancelled applications, not the jobs still waiting", async () => {
+  const { clearAssistant, readSaved, writeSaved } = await import("../src/main/assistant.js");
+  q.clearQueue(ann.id);
+  const [a, b] = [addJob(), addJob()];
+  q.enqueueApplications(ann.id, [a, b]);
+  await q.nextApplication(ann.id, a);
+  writeSaved(ann.id, { sessionId: "s-1", items: [], questions: [], ready: [], paused: true, unasked: [], current: a, tabJobs: [], sites: [], salaryOk: [], labels: [] });
+  expect(() => clearAssistant(ann.id)).toThrow(`#${a} is still in process`);
+  expect(readSaved(ann.id)).not.toBeNull();
+  clearAssistant(ann.id, [a]);
+  expect(readSaved(ann.id)).toBeNull();
+  expect(statuses()).toEqual({ [b]: "queued" });
+  expect(db.getJob({ id: a }).status).toBe("new");
+  q.clearQueue(ann.id);
+});

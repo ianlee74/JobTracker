@@ -40,11 +40,12 @@ const transport = new StdioServerTransport();
 transport.onclose = () => process.exit(0);
 process.stdin.on("end", () => process.exit(0));
 // `--search-run <id>`: serve one automated search run (withheld tools, job cap).
+// `--assistant`: serve the app's own assistant (assistant.ts).
 const at = process.argv.indexOf("--search-run");
 const searchRunId = at > 0 ? Number(process.argv[at + 1]) : undefined;
 try {
   const { createMcpServer } = await import("../core/mcp-tools.js");
-  await createMcpServer(searchRunId ? { searchRunId } : {}).connect(transport);
+  await createMcpServer(searchRunId ? { searchRunId } : { assistant: process.argv.includes("--assistant") }).connect(transport);
 } catch (err) {
   if (!(err instanceof PrivateCopyError)) throw err;
   // Exiting would show the client only "connection closed", so serve the explanation instead.

@@ -1,4 +1,5 @@
 import path from "node:path";
+import type { Report } from "../shared/report.js";
 import { dollars, parseSalary, salaryProblems, type PayRange } from "../shared/salary.js";
 
 /**
@@ -38,7 +39,7 @@ export interface PolicyContext {
 export type Decision =
   | { act: "allow"; input?: any }
   | { act: "deny"; message: string }
-  | { act: "ask"; title: string; detail: string; allowLabel: string; denyLabel?: string; sites?: string[]; refusal?: string; warning?: boolean; input?: any; salaryKeys?: string[]; pageCode?: boolean; answers?: AnswerChoice[] };
+  | { act: "ask"; title: string; detail: string; allowLabel: string; denyLabel?: string; sites?: string[]; refusal?: string; warning?: boolean; input?: any; salaryKeys?: string[]; pageCode?: boolean; answers?: AnswerChoice[]; report?: Report };
 
 /** One of the answers Claude wants to add to the standard answers: whether to keep it, and its text as the person wants it. */
 export interface AnswerChoice {
@@ -151,6 +152,14 @@ export function decide(request: any, ctx: PolicyContext): Decision {
       } catch (err) {
         return { act: "deny", message: `Not possible, so the person wasn't asked: ${(err as Error).message}` };
       }
+    }
+    if (name === "report_issue") {
+      const report: Report = { type: input.type === "feature" ? "feature" : "bug", title: String(input.title ?? "").trim(), details: String(input.details ?? "").trim() };
+      if (!report.title || !report.details) return { act: "deny", message: "Give the report a title and details." };
+      return {
+        act: "ask", title: "Send this report to JobTracker's developers?", detail: `${report.title}\n\n${report.details}`, report, allowLabel: "Send", denyLabel: "Don't send",
+        refusal: "The person decided not to send this report. Carry on without it, and don't offer it again.",
+      };
     }
     // It only fills in what postings say, for the person this conversation is for.
     if (name === "summarize_jobs") return { act: "allow", input: { ...input, person: ctx.person ?? input.person } };

@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ASSISTANT_WIDTH, asksAbout, assistantBusy, assistantMax, assistantStatus, canInterview, clampAssistant, draftText, lengthText, questionAnswer, resumeLabel, unfinished } from './bulk';
+import { ASSISTANT_WIDTH, asksAbout, assistantBusy, assistantMax, assistantStatus, canInterview, clampAssistant, draftText, inProcess, lengthText, questionAnswer, resumeLabel, unfinished } from './bulk';
 import { SignInCard } from './ClaudeSignIn';
 import Icon from './Icon';
+import ReportForm from './ReportForm';
 import { dollars, rangeText, salaryAmounts, salaryProblems } from '../shared/salary';
 import { renderMarkdown } from './markdown';
 
@@ -10,6 +11,7 @@ import { renderMarkdown } from './markdown';
 // (main/assistant-session.ts); this only draws it and sends answers back.
 export default function Assistant({ state, queue, onCall, onStart, stopped, onReview, canReview, onHide, onSelect, width, onWidth }: any) {
   const [text, setText] = useState('');
+  const [clearing, setClearing] = useState(false); // asked to clear while applications are in process
   const log = useRef<any>(null);
   const atEnd = useRef(true);
   const running = Boolean(state && state.status !== 'stopped');
@@ -29,15 +31,20 @@ export default function Assistant({ state, queue, onCall, onStart, stopped, onRe
     else onStart(message);
   };
   const left = unfinished(queue);
+  const started = inProcess(queue);
+  useEffect(() => { if (!started.length) setClearing(false); }, [started.length]);
+  const clear = () => {
+    if (started.length) return setClearing(true);
+    const busy = ['starting', 'working'].includes(state.status) || pending.length > 0;
+    if (!busy || window.confirm('Clear this session? Claude stops what it is doing, and questions you haven\'t answered are dropped.')) onCall('clear');
+  };
 
   return <aside className="assistant" aria-label="Assistant">
     <Resizer width={width} onWidth={onWidth} />
     <header>
       <Icon name="assistant" size={18} /><strong>Assistant</strong>
       <span className="assistant-status" role="status">{assistantStatus(state)}</span>
-      {(running || paused) && <button type="button" className="link-btn" title="End this conversation. The queue stays; the forms stay open in Chrome." onClick={() => {
-        if ((state.status !== 'working' && state.status !== 'starting' && !pending.length) || window.confirm('End this conversation? Claude stops where it is. The queue and the forms open in Chrome stay.')) onCall('close');
-      }}>End</button>}
+      {state && <button type="button" className="link-btn" title="Clear this session and start fresh" onClick={clear}>Clear</button>}
       <button type="button" className="icon-btn" aria-label="Hide assistant" title="Hide (it keeps working)" onClick={onHide}><Icon name="close" size={16} /></button>
     </header>
 
@@ -51,6 +58,9 @@ export default function Assistant({ state, queue, onCall, onStart, stopped, onRe
       {assistantBusy(state) && <Sniffing />}
     </div>
 
+    {clearing && <ClearCard started={started} submitting={state?.submitting ?? []} onKeep={() => setClearing(false)}
+      onCancel={() => { setClearing(false); onCall('clear', { cancel: started.map(q => q.job_id) }); }} />}
+
     {state?.signIn && <SignInCard now={state.signIn} />}
 
     {!pending.length && <Waiting state={state} queue={queue} running={running} onCall={onCall} onStart={onStart} onSelect={onSelect} />}
@@ -59,6 +69,11 @@ export default function Assistant({ state, queue, onCall, onStart, stopped, onRe
       {pending.map(p => p.kind === 'question'
         ? <Question key={p.id} ask={p} onAnswer={(text, exact) => onCall('answer', { id: p.id, text, exact })} onInterview={args => onCall('interview', { id: p.id, ...args })} />
         : p.answers ? <SaveAnswers key={p.id} ask={p} onKeep={answers => onCall('answers', { id: p.id, answers })} onAnswer={(allow, answers) => onCall('answer', { id: p.id, allow, answers })} />
+        : p.report ? <div key={p.id} className="assistant-ask" role="group" aria-label={p.title}>
+          <strong>{p.title}</strong>
+          <ReportForm initial={p.report} cancelLabel={p.denyLabel} onKeep={report => onCall('report', { id: p.id, report })}
+            onSent={(sent, report) => onCall('report', { id: p.id, report, sent })} onCancel={() => onCall('answer', { id: p.id, allow: false })} />
+        </div>
         : <Approval key={p.id} ask={p} onAnswer={allow => onCall('answer', { id: p.id, allow })} />)}
       <Waiting state={state} queue={queue.filter(q => !asksAbout(pending, q.job_id))} running={running} onCall={onCall} onStart={onStart} onSelect={onSelect} />
     </div>}
@@ -75,6 +90,22 @@ export default function Assistant({ state, queue, onCall, onStart, stopped, onRe
       </div>
     </form>
   </aside>;
+}
+
+// Why the session can't be cleared yet: applications Claude has started. The person finishes them or gives them up.
+function ClearCard({ started, submitting, onKeep, onCancel }: any) {
+  const many = started.length > 1;
+  return <div className="assistant-ask assistant-warn" role="alertdialog" aria-label="Applications in process">
+    <strong>{many ? `${started.length} applications are` : 'An application is'} still in process</strong>
+    <ul className="assistant-started">{started.map(q => <li key={q.job_id}>#{q.job_id} · {q.title} at {q.company}</li>)}</ul>
+    <p>{submitting.length
+      ? `Claude is submitting ${submitting.map(id => '#' + id).join(', ')} right now. Wait until it is done, or press Stop first.`
+      : `Finish ${many ? 'them' : 'it'} before you clear the session, or cancel ${many ? 'them' : 'it'}. Cancelling takes ${many ? 'the jobs' : 'the job'} off the queue; forms open in Chrome stay open, but Claude can no longer work on them.`}</p>
+    <div className="bulk-actions">
+      <button type="button" className="primary-btn" onClick={onKeep}>Keep working</button>
+      <button type="button" className="clear-btn" disabled={submitting.length > 0} onClick={onCancel}>{many ? `Cancel ${started.length} applications` : 'Cancel it'} and clear</button>
+    </div>
+  </div>;
 }
 
 // Shown below the last message while Claude is busy: paw prints and a phrase that changes. Hidden

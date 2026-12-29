@@ -601,6 +601,21 @@ table .company-mark, .company-header .company-mark {
 .assistant textarea { width: 100%; resize: vertical; font: inherit; }
 .assistant-send { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
 .assistant-review { margin-right: auto; font-size: 13px; text-align: left; }
+.assistant-started { margin: 0; padding-left: 18px; max-height: 120px; overflow: auto; overflow-wrap: anywhere; }
+.assistant > .assistant-ask { flex: none; border-top: 1px solid var(--border); }
+.assistant-asks:has(.report-form) { flex: 0 1 auto; min-height: 0; max-height: 80%; }
+.report-form { display: flex; flex-direction: column; gap: 10px; }
+.report-form > * { margin: 0; }
+.report-form fieldset { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.report-form fieldset > label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; cursor: auto; }
+.report-form input[type=text], .report-form textarea { width: 100%; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-weight: 400; }
+.report-form textarea { resize: vertical; }
+.report-type { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.report-type label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.report-code { display: grid; justify-items: start; gap: 8px; padding: 12px; border: 1px solid var(--highlight); border-radius: 8px; }
+.report-code p { margin: 0; }
+.report-code code { font-size: 22px; font-weight: 700; letter-spacing: 2px; user-select: all; }
+.modal-backdrop .report-dialog { max-width: 560px; }
 .tb-assistant { position: relative; }
 .tb-dot { position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--recent); }
 

@@ -26,8 +26,9 @@ const SEARCH_RUN_TOOLS = new Set([
 // Registers every JobTracker tool on a fresh McpServer: for `JobTracker.exe --mcp` (any MCP
 // client), and in-process for API-key search runs. With searchRunId, the server serves one
 // search run: only SEARCH_RUN_TOOLS, add_jobs capped at the person's max jobs, and every write
-// limited to the run's person.
-export function createMcpServer(opts: { searchRunId?: number } = {}) {
+// limited to the run's person. With assistant, it serves the app's own assistant, which also gets
+// report_issue: the assistant's panel is what sends the report.
+export function createMcpServer(opts: { searchRunId?: number; assistant?: boolean } = {}) {
 const server = new McpServer({
   name: 'jobtracker',
   version: '1.0.0'
@@ -564,6 +565,20 @@ const CONTACT_SCHEMA = {
   linkedin: z.string().optional().describe('LinkedIn profile URL'),
   note: z.string().optional().describe('Anything worth remembering about them')
 };
+
+if (opts.assistant) server.registerTool('report_issue', {
+  title: 'Report a bug or request a feature',
+  description: 'Send JobTracker\'s developers a bug report or a feature request about JobTracker itself, only when the person asks for that. JobTracker shows it to the person, who can edit it and decides whether to send it. It becomes a public GitHub issue, so leave out everything personal: names, contact details, employers, jobs, salaries. JobTracker adds its version and the operating system. Not for problems with a job, an employer\'s site or an application.',
+  inputSchema: {
+    type: z.enum(['bug', 'feature']),
+    title: z.string().describe('The problem or the wish in one short line'),
+    details: z.string().describe('For a bug: what the person did, what happened and what they expected. For a feature: what JobTracker should do and why. Markdown; only what they said or you saw in JobTracker.'),
+    outcome: z.string().optional().describe('Filled in by JobTracker. Leave it out.')
+  }
+}, async ({ outcome }) => {
+  if (!outcome) throw new Error('Not sent: the person sends reports from JobTracker\'s assistant panel.');
+  return ok({ result: outcome });
+});
 
 server.registerTool('list_contacts', {
   title: 'List contacts',

@@ -9,20 +9,21 @@ import { pageCodeAllowed, readConfig, writeConfig } from "../core/config.js";
 import { getCompany, getPerson } from "../core/db.js";
 import { documentsDir } from "../core/generate.js";
 import { dataDir, homeDir } from "../core/paths.js";
-import { finishApplication, listQueue, queueCommand } from "../core/queue.js";
+import { cancelApplications, finishApplication, listQueue, queueCommand } from "../core/queue.js";
 import { claudeCode, claudeEnv, claudeSignIn, classify } from "../providers/claude-code.js";
 import { neutralDir } from "../providers/cli.js";
 import { findClaude } from "../providers/programs.js";
 import { changedHere, context } from "./app-events.js";
 import { QUEUE_TOOLS, hostOf } from "./assistant-policy.js";
 import { alsoNeededWhen, authSeen, onSignIn, signInState } from "./claude-account.js";
+import type { Report } from "../shared/report.js";
 import { AssistantSession, mentions, type AssistantState, type Pending, type SavedSession } from "./assistant-session.js";
 
 /**
  * The assistant that fills in a person's queued applications, inside the app: a Claude Code
  * process with no window, on their Claude subscription, that uses their own Chrome through the
  * Claude in Chrome extension. The panel (renderer/Assistant.tsx) shows its state and answers it.
- * One process per person lives until it is closed or the app quits. The conversation outlives it:
+ * One process per person lives until the conversation is cleared or the app quits. The conversation outlives it:
  * it is saved in the data folder, and the next process resumes it by Claude Code's session id.
  * Claude in Chrome ties its tab group to that id, so only a resumed conversation sees the tabs
  * opened before; a new one can't.
@@ -54,6 +55,7 @@ const SYSTEM = `You are the assistant built into JobTracker, a job-search app. Y
 - When the queue is finished and no question is open, save the new answers with one call to save_application_answers, as facts, the way the queue's instructions say under "Saving answers", leaving out ones that fit only one employer or that the resume already answers. Don't ask first: JobTracker shows them to the person, who picks which to save and may reword them. What was left out or changed is their choice: don't save it again or ask about it.
 - When the person asks you to review or tidy their standard answers, call get_application_answers and follow the instructions it returns. Leave the application queue alone meanwhile. Propose changes only with update_application_answers, which shows them each one, and put questions into AskUserQuestion, without a job number.
 - When the person asks for job summaries, call summarize_jobs (load it with ToolSearch if it isn't loaded), by status such as "Interested" or with the job ids they mean, and call it again until remaining_job_ids is empty. JobTracker reads the postings itself, so don't open them in Chrome, and leave the application queue alone meanwhile. Then say in a sentence or two how many were written and which failed and why.
+- When the person asks you to report a bug in JobTracker or to suggest a feature for it, call report_issue (load it with ToolSearch if it isn't loaded) and leave the application queue alone meanwhile. If you can't tell what goes wrong or what they want, ask first, without a job number. The report is public: leave out names, employers, salaries and anything else about the person or their search. JobTracker shows it to them to edit and send, so don't show it in a message first. Never report anything they didn't ask you to.
 - The person sees each job's status and note in the panel, and can press "Approve and submit" or "I submitted it" there. Press a form's final Submit only after a message from the person that approves submitting that job by number; that message overrides the rules that leave submitting to them, for that job alone. JobTracker tells you when they do, and asks you from time to time to look at the open tabs. So don't watch tabs or wait: when nothing is left to fill in, end your turn.
 - The person answers in JobTracker, never on the form, wherever that is possible. As soon as a form needs something from them, fill in everything else you can, ask with AskUserQuestion, and record the job as needs_you with a short note. The call returns at once and the question stays on their screen: go on with the next job, or end your turn if there is none. Never leave a question only in a note or a message.
 - Each answer comes later as a message. When a job has its answers, take it with next_application and its job_id, fill them in on the form still open in its tab, finish the form and record it. If it needs something more, ask again. Fill in what you can of a job even while another of its questions is open.
@@ -148,10 +150,10 @@ export function assistantState(personId: number): AssistantState | null {
   return latest(personId)?.session.state ?? null;
 }
 
-/** A person was deleted: their conversation goes with them. */
+/** Stops Claude and drops the conversation for good: it was cleared, or its person was deleted. */
 export function forgetAssistant(personId: number) {
-  closeAssistant(personId);
   const r = running.get(personId);
+  if (r) end(r);
   if (r?.saveTimer) clearTimeout(r.saveTimer);
   running.delete(personId);
   fs.rmSync(savedFile(personId), { force: true });
@@ -243,9 +245,34 @@ export async function startAssistant(personId: number, message = "", jobIds: num
 
 const FORM_OPEN = ["in_progress", "ready", "needs_you"];
 
+/** Why the conversation can't be cleared now; "" when it can. cancel: the applications in process the person gives up. */
+export function clearRefusal(queue: { job_id: number; status: string }[], submitting: number[], cancel: number[]): string {
+  const list = (ids: number[]) => ids.map((id) => `#${id}`).join(", ");
+  if (submitting.length) return `Claude is submitting ${list(submitting)} right now. Wait until it is done, or press Stop first.`;
+  const left = queue.filter((q) => FORM_OPEN.includes(q.status) && !cancel.includes(q.job_id)).map((q) => q.job_id);
+  return left.length ? `Not cleared: ${list(left)} ${left.length === 1 ? "is" : "are"} still in process. Finish or cancel ${left.length === 1 ? "it" : "them"} first.` : "";
+}
+
 /**
- * Whether to carry on the conversation that stopped. One the person ended is over, unless forms it
- * filled in are still open: no other conversation can see their tabs.
+ * Empties the panel; the next message starts a new conversation. Refused while applications are in
+ * process, since only this conversation can see their tabs, unless the person cancels exactly those.
+ * Jobs not started yet stay in the queue.
+ */
+export function clearAssistant(personId: number, cancel: number[] = []) {
+  const queue = listQueue(personId);
+  const refusal = clearRefusal(queue, latest(personId)?.session.state.submitting ?? [], cancel);
+  if (refusal) throw new Error(refusal);
+  // Claude stops first, so that it can't record or take up anything meanwhile.
+  forgetAssistant(personId);
+  cancelApplications(personId, queue.filter((q) => FORM_OPEN.includes(q.status)).map((q) => q.job_id));
+  changedHere();
+  context()?.broadcast("assistant.state", { personId, state: null });
+}
+
+/**
+ * Whether to carry on the conversation that stopped. One that isn't paused was ended by the person
+ * (older versions had a button for that): it is over, unless forms it filled in are still open, as
+ * no other conversation can see their tabs.
  */
 export const carriesOn = (saved: SavedSession | null, queue: { status: string }[]) =>
   saved !== null && (saved.paused || queue.some((q) => FORM_OPEN.includes(q.status)));
@@ -394,7 +421,7 @@ async function launch(r: Running, personId: number, person: any, command: string
   if (!self) throw new Error("JOBTRACKER_SELF isn't set");
   const mcpFile = path.join(neutralDir(), `assistant-${personId}.json`);
   fs.writeFileSync(mcpFile, JSON.stringify({
-    mcpServers: { jobtracker: { type: "stdio", command: self.command, args: [...self.args, "--mcp"], env: { JOBTRACKER_HOME: homeDir(), JOBTRACKER_DATA_DIR: dataDir() } } },
+    mcpServers: { jobtracker: { type: "stdio", command: self.command, args: [...self.args, "--mcp", "--assistant"], env: { JOBTRACKER_HOME: homeDir(), JOBTRACKER_DATA_DIR: dataDir() } } },
   }));
   const systemFile = path.join(neutralDir(), "assistant-system.md");
   fs.writeFileSync(systemFile, SYSTEM);
@@ -473,6 +500,11 @@ export function assistantChooseAnswers(personId: number, id: string, choices: un
   live(personId)?.session.chooseAnswers(id, choices.map((c) => ({ keep: c?.keep === true, answer: String(c?.answer ?? "") })));
 }
 
+/** A report Claude drafted about JobTracker: keeps the person's edits, or (sent) tells Claude how it ended. */
+export function assistantReport(personId: number, id: string, report: Report, sent?: { number: number; url: string } | null) {
+  live(personId)?.session.report(id, { type: report?.type === "feature" ? "feature" : "bug", title: String(report?.title ?? ""), details: String(report?.details ?? "") }, sent);
+}
+
 /** The interview about one question: opens it, or a suggested answer to customize; sends what the person said; or keeps what they are typing. It also works while the conversation is paused. */
 export function assistantInterview(personId: number, id: string, o: { text?: unknown; draft?: unknown; version?: unknown; write?: unknown; save?: unknown; from?: any; leave?: unknown }) {
   const r = latest(personId);
@@ -515,13 +547,6 @@ export async function assistantSubmit(personId: number, jobId: number) {
   r.session.submit(jobId);
 }
 
-export function closeAssistant(personId: number) {
-  const r = running.get(personId);
-  if (!r) return;
-  end(r, { byPerson: true });
-  save(personId, r);
-}
-
 /** On quit: save the conversations, and wait for the processes to be stopped, or they would outlive the app. */
 export function closeAllAssistants() {
   for (const [personId, r] of running) {
@@ -530,11 +555,11 @@ export function closeAllAssistants() {
   running.clear();
 }
 
-function end(r: Running, o: { wait?: boolean; byPerson?: boolean; stopped?: () => void } = {}) {
+function end(r: Running, o: { wait?: boolean; stopped?: () => void } = {}) {
   r.ending = true;
   r.session.state.signIn = undefined;
   if (r.timer) clearTimeout(r.timer);
-  r.session.ended("", o.byPerson);
+  r.session.ended();
   o.stopped?.();
   const pid = r.child?.exitCode == null ? r.child?.pid : undefined;
   if (pid && process.platform === "win32") {

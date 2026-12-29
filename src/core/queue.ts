@@ -110,6 +110,11 @@ export function clearQueue(personId: number) {
   db.prepare('DELETE FROM application_queue WHERE person_id = ?').run(personId);
 }
 
+/** Takes jobs off a person's queue whose applications they cancelled. The jobs themselves are not changed. */
+export function cancelApplications(personId: number, jobIds: number[]) {
+  for (const id of jobIds) db.prepare('DELETE FROM application_queue WHERE person_id = ? AND job_id = ?').run(personId, id);
+}
+
 /**
  * The next job to apply to, with everything needed to fill in its form, or done: true. A job left
  * in progress (the session stopped) comes back first with resumed: true, since it may have been
