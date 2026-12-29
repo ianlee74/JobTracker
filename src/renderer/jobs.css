@@ -639,6 +639,8 @@ table .company-mark, .company-header .company-mark {
 .email-choose label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--text-muted); min-width: 0; }
 .email-choose select { max-width: 420px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--control-border); border-radius: 8px; padding: 8px 10px; }
 .emails-page .detail-tabs { border: 0; }
+.mail-check { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.mail-check p { flex-basis: 100%; margin: 0; }
 .email-connect { display: flex; flex-direction: column; gap: 12px; margin: 16px 0; }
 .email-connect a { color: var(--accent); }
 .email-connect summary { cursor: pointer; }

@@ -429,8 +429,9 @@ more mailboxes per person in **Settings → Email**:
   for everyone. A work or school account may need its administrator's approval.
 
 The first check goes back 30 days. After that, new email is read every 15 minutes (or 5, 30 or 60)
-while JobTracker is open or in the tray. **Check the last 30 days again** finds email about jobs you
-added later.
+while JobTracker is open or in the tray. **Check now**, on the Emails page, a job's **Emails** tab and in
+Settings → Email, reads it at once. **Check the last 30 days again** in Settings finds email about jobs
+you added later.
 
 What an email says shows as a tag on the job:
 

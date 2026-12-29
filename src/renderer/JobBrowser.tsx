@@ -351,7 +351,7 @@ function Detail({ job, actions }: any) {
     {tab === 'Overview' && <Overview job={job} actions={actions} />}
     {tab === 'Documents' && <Documents job={job} actions={actions} />}
     {tab === 'Interviews' && <Interviews job={job} onOpen={actions.onOpenInterviews} />}
-    {tab === 'Emails' && <JobEmails job={job} jobs={actions.allJobs} />}
+    {tab === 'Emails' && <JobEmails job={job} jobs={actions.allJobs} personId={actions.personId} onOpenSettings={actions.onOpenSettings} />}
     {tab === 'Apply' && <Apply job={job} opened={applyOpened} onOpened={() => setApplyOpened(true)} onUpdate={onUpdate} />}
   </article>;
 }
