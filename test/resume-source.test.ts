@@ -7,9 +7,11 @@ const generate = vi.fn();
 vi.mock("../src/providers/index.js", () => ({ generate, aiReady: async () => true }));
 
 /**
- * The three PDFs are printed from made-up resumes: `classic` (Times, centered head, justified
+ * The PDFs are printed from made-up resumes: `classic` (Times, centered head, justified
  * text, links, drawn bullets, two pages), `sidebar` (a dark full-height column, A4) and `banner`
- * (a full-width colored head, words on colored boxes, typed dashes as bullets).
+ * (a full-width colored head, words on colored boxes, typed dashes as bullets) and `icons` (contact icons as outlines, on a
+ * disc and as an image, check marks and an icon font as bullets, a rating in dots) and `margins`
+ * (bold and italic fonts named as the regular one, a short first page with wider margins).
  */
 const fixture = (name: string) => path.resolve("test/fixtures/resumes", `${name}.pdf`);
 
@@ -49,7 +51,7 @@ describe("reading a PDF's look", () => {
     expect(s.ext).toBe(".pdf");
     expect(s.pages).toBe(2);
     const name = css(style, paraWith(body, "DANA OKAFOR"));
-    expect(name).toContain('"Times New Roman",serif');
+    expect(name).toContain('"Times New Roman PDF","Times New Roman","Times New Roman PDF Any",serif');
     expect(name).toContain("font-size:20pt");
     expect(name).toContain("letter-spacing:2pt");
     expect(name).toContain("text-align:center");
@@ -58,7 +60,7 @@ describe("reading a PDF's look", () => {
     expect(body).toContain('<a href="mailto:dana@example.com">');
     // Wrapped lines are one paragraph again, and the date is set against the right margin.
     expect(body).toContain("keeping on-time delivery above ninety six percent for four straight years.</p>");
-    expect(body).toMatch(/Cascade Freight Cooperative<\/span><span class="right"><span class="r\d+">Portland, OR/);
+    expect(body).toMatch(/<span class="r\d+">Cascade Freight Cooperative<\/span><\/span><span class="right">Portland, OR/);
   });
 
   test("drawn bullets become list items", async () => {
@@ -88,6 +90,71 @@ describe("reading a PDF's look", () => {
     expect(style).toContain('content:"–"');
   });
 
+  test("icons are kept as drawings", async () => {
+    const { src } = await open();
+    const s = (await src.loadResumeSource(fixture("icons")))!;
+    const [body, style] = s.shown.map((x) => x.text);
+    const img = (n: number) => `<img class="i\\d+" src="resume-data-${n}" alt="">`;
+    expect(body).toMatch(new RegExp(`${img(1)} dana@example.com +${img(2)} 555 0100 +${img(3)} dana.example.com`));
+    // Four full dots are one image, the empty one another.
+    expect(body).toMatch(new RegExp(`Spanish(?: ${img(4)}){4} ${img(5)}</p>`));
+    // Icons that start several lines are bullets, whether outlines or characters of an icon font.
+    for (const text of ["Cut fuel spend", "Safety prize"]) {
+      expect(style).toMatch(new RegExp(`\\.${paraWith(body, text)}::before\\{content:"";[^}]*background:url\\("icon"\\)`));
+    }
+    // Neither the image data nor the icon font's private characters reach the model.
+    expect(body + style).not.toMatch(/base64|[\ue000-\uf8ff\ufffc]/);
+    expect(s.syntax.join(" ")).toContain("<img>");
+    expect(style).toContain("background:#DBEAFE");
+  });
+
+  test("bold and italic fonts that share the regular one's name", async () => {
+    const { src } = await open();
+    const s = (await src.loadResumeSource(fixture("margins")))!;
+    const [body, style] = s.shown.map((x) => x.text);
+    const [, bold] = /Operations leader with <span class="(r\d+)">twelve years of experience <\/span>building/.exec(body)!;
+    expect(css(style, bold)).toBe("font-weight:700");
+    // A bullet that is mostly bold is still ordinary text with bold words.
+    expect(css(style, paraWith(body, "Known for"))).not.toContain("font-weight");
+    expect(css(style, paraWith(body, "Dispatch Lead"))).toContain("font-weight:700");
+    const place = css(style, paraWith(body, "Cascade Freight"));
+    expect(place).toContain("font-style:italic");
+    expect(place).not.toContain("font-weight");
+  });
+
+  test("a page keeps its own margins and where it starts", async () => {
+    const { src } = await open();
+    const s = (await src.loadResumeSource(fixture("margins")))!;
+    const [body, style] = s.shown.map((x) => x.text);
+    const [first, second] = [...body.matchAll(/<p class="(p\d+)">Dana Okafor/g)].map((m) => css(style, m[1]));
+    expect(first).toMatch(/margin:0pt 35.25pt 0 36pt/);
+    expect(first).not.toContain("break-before");
+    expect(second).toMatch(/margin:0pt -0.75pt 0 0pt.*break-before:page/);
+    // Lines wrapped at the wider margins are whole paragraphs again.
+    expect(body).toContain("that carriers and customers both trust every day of the year</p>");
+    expect(css(style, "letter")).toContain("margin:10pt 36pt 10pt 36pt");
+    expect(s.syntax.join(" ")).toContain("starts a new page");
+    expect((await src.loadResumeSource(fixture("classic")))!.syntax.join(" ")).not.toContain("starts a new page");
+  });
+
+  test("the PDF's own fonts travel along", async () => {
+    const { src, print } = await open();
+    const s = (await src.loadResumeSource(fixture("margins")))!;
+    let html = "";
+    print.setPdfPrinter(async (p) => { html = p.html; return fs.readFileSync(fixture("margins")); });
+    await s.finish(s.shown[0].text, { pages: 2 });
+    const faces = [...html.matchAll(/@font-face\{font-family:"([^"]+)";font-weight:(\d+);font-style:(\w+);src:url\("data:font\/ttf;base64,([^"]+)"\);unicode-range:([^}]+)\}/g)];
+    expect(faces.map((f) => f.slice(1, 4).join(" ")).sort()).toEqual(expect.arrayContaining(["Example Sans PDF 400 normal", "Example Sans PDF 700 normal", "Example Sans PDF 400 italic", "Example Sans PDF Any 400 normal"]));
+    for (const f of faces) {
+      const font = Buffer.from(f[4], "base64");
+      const tags = Array.from({ length: font.readUInt16BE(4) }, (_, i) => font.toString("latin1", 12 + 16 * i, 16 + 16 * i));
+      expect(tags).toEqual(expect.arrayContaining(["cmap", "glyf", "head", "hhea", "hmtx", "loca", "maxp", "name", "post"]));
+      expect(f[5]).toContain("U+20");
+    }
+    // The model needs the look of the page, not the fonts.
+    expect(s.shown.map((x) => x.text).join("")).not.toMatch(/base64|@font-face/);
+  });
+
   test("a scan has no look to copy", async () => {
     const { src, home } = await open();
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -110,6 +177,18 @@ describe("the new document has the resume's own format", () => {
     expect(jobs[0].html).toContain('"Times New Roman"');
     expect(jobs[0].html).not.toMatch(/<script|evil|onclick|color:red|Here:/);
     expect(generate.mock.calls[0][0].instruction).not.toContain("w:document");
+  });
+
+  test("the resume's icons are drawn in the new document", async () => {
+    const { gen, print, jobFor } = await open();
+    const job = jobFor(fixture("icons"));
+    const jobs: any[] = [];
+    print.setPdfPrinter(async (p) => { jobs.push(p); return fs.readFileSync(fixture("icons")); });
+    generate.mockResolvedValue({ text: '<body><p class="p2"><img class="i1" src="resume-data-1" alt=""> dana@example.com</p></body>' });
+    await gen.generateJobDocuments({ id: job.id });
+    const [, data] = /<img class="i1" src="data:image\/svg\+xml;base64,([^"]+)" alt=""> dana@example.com/.exec(jobs[0].html)!;
+    expect(Buffer.from(data, "base64").toString()).toMatch(/^<svg [^>]*>(?:<path d="M[^"]+" fill="none" stroke="#1D4ED8" [^>]*stroke-linecap="round"[^>]*\/>){2}<\/svg>$/);
+    expect(jobs[0].html).toMatch(/::before\{content:"";[^}]*url\("data:image\/svg\+xml;base64,/);
   });
 
   test("an unknown class and too many pages are sent back", async () => {
