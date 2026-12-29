@@ -41,17 +41,17 @@ export function changedHere() {
 
 /**
  * Whether closing the window leaves the app in the tray: Settings → App's toggle when it has
- * been set, otherwise only while some person has a search schedule on.
+ * been set, otherwise only while some person has a search schedule on or a mailbox monitored.
  */
 export function keepsRunning(): boolean {
   const set = readConfig().keepInTray;
   if (typeof set === "boolean") return set;
-  return anyScheduleOn();
+  return anythingToWatch();
 }
 
-function anyScheduleOn(): boolean {
+function anythingToWatch(): boolean {
   try {
-    return Boolean(database?.prepare("SELECT 1 FROM people WHERE search_enabled = 1 LIMIT 1").get());
+    return Boolean(database?.prepare("SELECT 1 FROM people WHERE search_enabled = 1 UNION ALL SELECT 1 FROM email_accounts LIMIT 1").get());
   } catch {
     return false;
   }

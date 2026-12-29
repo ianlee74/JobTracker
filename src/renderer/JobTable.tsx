@@ -1,3 +1,4 @@
+import { EmailTag } from './JobEmails';
 import CompanyMark from './CompanyMark';
 import React, { useEffect, useRef, useState } from 'react';
 import { STATUSES, STATUS_COLORS, LEVELS, REJECTION_REASONS, STALE_APPLIED_DAYS, CUSTOM_REASONS_LIST_ID, formatSalaryRange, formatDollars, jobHref, parseSkills, isRecentlyAdded, addedTitle, DOC_KINDS } from './constants';
@@ -689,6 +690,7 @@ function JobRow({ job, selected, onToggleSelect, logo, wide, isAdmin, knownSkill
       </td>
       <td>
         <StatusPicker job={job} onUpdate={onUpdate} onStatusFocus={onStatusFocus} onStatusBlur={onStatusBlur} />
+        {job.email_kind && <div><EmailTag job={job} /></div>}
         {staleApplied && (
           <button
             type="button"

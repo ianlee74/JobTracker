@@ -21,6 +21,7 @@ import { aiReady } from "../core/ai.js";
 import { answersPath, applicationPrompt, applyRefusal, applyUrl, jobDocumentPaths } from "../core/application.js";
 import { checkAvailability } from "../core/availability.js";
 import { summarizeJob } from "../core/summary.js";
+import { listEmailAccounts } from "../core/job-emails.js";
 import { files } from "../core/paths.js";
 import { extraRoutes } from "./routes-extra.js";
 
@@ -321,7 +322,9 @@ async function route(req: Request): Promise<Response> {
     }
     if (method === "DELETE") {
       try {
+        const mailboxes = listEmailAccounts(id);
         if (!deletePerson(id)) return json(404, { error: "Not found" });
+        await import("./mail-monitor.js").then((m) => m.forgetSecrets(mailboxes)).catch(() => {});
         // Their scheduled task goes with them.
         await import("./search-schedule.js").then((m) => m.personDeleted(id)).catch(() => {});
         await import("./assistant.js").then((m) => m.forgetAssistant(id)).catch(() => {});

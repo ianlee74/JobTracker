@@ -42,7 +42,7 @@ The title bar holds the app's controls:
   it again. JobTracker remembers the sidebar's state.
 - The **person selector** at the top right picks whose jobs you see, or adds a person.
 - **⚙** opens **Settings**, a full-window page: **← Back** at the top left and a page per section
-  (Profile, Job search, Resume & documents, Applying, AI, MCP connections, Skills, Data, App). The person
+  (Profile, Job search, Resume & documents, Applying, Email, AI, MCP connections, Skills, Data, App). The person
   sections share one **Save settings**; switching sections keeps unsaved edits.
 - **⛶** (or **F11**) toggles full screen. The title bar stays visible there, with
   **Exit full screen** and Close.
@@ -402,6 +402,50 @@ Once a job is `Interviewing` (or has interviews recorded), a **🎤 Interviews**
 Everything on the page saves automatically. The generation prompt is the **`interview-questions` skill** (`skills/interview-questions/SKILL.md`) — edit it to change what the questions cover — and, like the other skills, it is written to be followed directly by a Claude session that can search the web itself, saving the result with `update_interview`.
 
 **Contacts** (in the sidebar) are everyone you deal with along the way — recruiters, hiring managers, interviewers — with title, company, email, phone, LinkedIn and notes, and how many interviews each has attended. They are shared across people, like companies; a company's page lists its contacts. Anyone signed in can add and edit contacts (a candidate records their own interviewers); deleting is admin-only.
+
+## Email monitoring
+
+JobTracker can read a person's **Gmail** or **Outlook** mailbox for employers' replies and keep each
+one with the job it is about. It only reads: it never sends, changes or deletes email. Connect one or
+more mailboxes per person in **Settings → Email**:
+
+- **Gmail** needs an [app password](https://myaccount.google.com/apppasswords), which needs 2-Step
+  Verification on the Google account. Some work and school accounts don't allow them.
+- **Outlook** (Outlook.com and Microsoft 365) opens Microsoft's sign-in page with a code to enter. The
+  first time, JobTracker needs a Microsoft application (client) ID: register an app in
+  [Microsoft Entra](https://entra.microsoft.com) for any organizational directory and personal
+  accounts, set **Allow public client flows** to Yes, and copy the ID. It isn't a secret, and one does
+  for everyone. A work or school account may need its administrator's approval.
+
+The first check goes back 30 days. After that, new email is read every 15 minutes (or 5, 30 or 60)
+while JobTracker is open or in the tray. **Check the last 30 days again** finds email about jobs you
+added later.
+
+What an email says shows as a tag on the job:
+
+| The email says | Verify it? | The job becomes |
+|---|---|---|
+| Application received | No | `Applied`, at once |
+| Next step (a call, an interview, an assessment) | Yes | `Interviewing` |
+| Offer | Yes | `Offer` |
+| Rejected | Yes | `Rejected` |
+| Position closed | Yes | `No Longer Available` |
+| Update (anything else about the application) | Yes | unchanged |
+
+- **Emails** in the sidebar lists what waits for you, with a count, and every email so far. A
+  notification tells you when one comes in. **✓ Verify** confirms it and updates the job; the email
+  shows when you verified it.
+- If it was sorted wrong, choose what it says or which job it is about first, or press **Not about a
+  job**. **Correct it** does the same later, and takes back the status change the email made.
+- A confirmation also waits when it isn't clear which job it is about.
+- An old email never moves a job back: a job you marked `Withdrew` stays that way.
+- A job's **Emails** tab holds the whole history with your own replies, each with **Open email** to
+  see it in Gmail or Outlook. The text is kept in JobTracker, also after you delete the email or
+  disconnect the mailbox. Deleting a job deletes its emails from JobTracker.
+
+Emails that name a company you track and read like they are about an application go to your AI provider
+to be sorted, with your tracked jobs at that company. The prompt is the **`classify-job-email` skill**.
+Without an AI provider they are sorted by their wording, which misses more.
 
 ## Interested-jobs digest email
 

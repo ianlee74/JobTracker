@@ -6,6 +6,7 @@ import { clearApplicationQueue, fetchApplicationQueue, startApplications, fetchJ
 import Assistant from './Assistant';
 import { ASSISTANT_WIDTH, bulkTargets, canSelect, stillWantsDocs, unfinished, wantsDocs } from './bulk';
 import { apiUrl, callError, desktop, onDbChanged } from './desktop';
+import EmailsPage from './JobEmails';
 import SearchesPage from './SearchesPage';
 import { STATUSES, HIDDEN_STATUSES, STATUS_COLORS, LEVELS, REJECTION_REASONS, CUSTOM_REASONS_LIST_ID, docsReady, parseSkills, parseNames } from './constants';
 import JobBrowser from './JobBrowser';
@@ -299,7 +300,7 @@ export default function App() {
   // The main view: the job list, the companies list, the contacts list, or
   // the Settings page (admins only). A company page opens on top of any of
   // the lists and goes back to it.
-  const [view, setView] = useState('jobs'); // jobs | companies | contacts | searches | settings
+  const [view, setView] = useState('jobs'); // jobs | companies | contacts | emails | searches | settings
   // Whether the Settings page holds unsaved edits; leaving it then asks first.
   const [settingsDirty, setSettingsDirty] = useState(false);
   // The Settings page's current section (chrome.ts SETTINGS_SECTIONS).
@@ -432,8 +433,12 @@ export default function App() {
     fetchSetup().then(s => setWizard(s.status === 'pending' ? { firstRun: true, step: s.step } : null)).catch(() => setWizard(null));
   }, []);
 
-  // A search toast's click opens Searches.
-  useEffect(() => desktop?.on('app.navigate', (d: any) => { if (d?.view === 'searches') showView('searches'); }), []);
+  // A notification's click opens what it is about: Searches, or Emails for the person they are for.
+  useEffect(() => desktop?.on('app.navigate', (d: any) => {
+    if (isChildWindow || !['searches', 'emails'].includes(d?.view)) return;
+    if (d.personId) setPersonId(d.personId);
+    showView(d.view);
+  }), []);
 
   // Settings → AI changes go through the API, which also signals db.changed.
   useEffect(() => {
@@ -1119,6 +1124,9 @@ export default function App() {
   const iconsOnly = wide && (railMode === 'icons' || squeezed);
   const railTip = (label, count?) => (iconsOnly ? (count == null ? label : `${label} (${count})`) : undefined);
 
+  // Emails waiting to be verified.
+  const railCount = (label) => (label === 'Emails' && stats?.emailsToVerify ? stats.emailsToVerify : null);
+
   const stageButton = stage => {
     const label = stage === 'new' ? 'New' : stage;
     return (
@@ -1227,11 +1235,12 @@ export default function App() {
         if (e.key === 'Escape') setMenuOpen(false);
       }}>
         <nav aria-label="Main">
-          {['Jobs', 'Companies', 'Contacts', 'Searches'].map(label => (
+          {['Jobs', 'Companies', 'Contacts', 'Emails', 'Searches'].map(label => (
             <button key={label} aria-current={view === label.toLowerCase() ? 'page' : undefined}
-              title={railTip(label)} aria-label={railTip(label)}
+              title={railTip(label, railCount(label))} aria-label={railTip(label, railCount(label))}
               onClick={() => navigate(label.toLowerCase())}>
               <Icon name={label} /><span className="rail-label">{label}</span>
+              {railCount(label) != null && <span className="rail-count" title="To verify">{railCount(label)}</span>}
             </button>
           ))}
         </nav>
@@ -1365,6 +1374,11 @@ export default function App() {
         />
       )}
 
+      {view === 'emails' && !activeCompany && personId != null && (
+        <EmailsPage key={`emails-${personId}`} personId={personId} jobs={jobs} onOpenSettings={section => navigate('settings', section)}
+          onOpenJob={id => { showView('jobs'); clearFilters(); setSelectedId(id); setDetailOpen(true); }} />
+      )}
+
       {view === 'searches' && !activeCompany && (
         <SearchesPage personId={personId} personName={personName} aiReady={aiReady} onOpenSettings={section => navigate('settings', section)} />
       )}
@@ -1475,6 +1489,7 @@ export default function App() {
             )}
           </div>}
           jobs={visibleJobs}
+          allJobs={jobs}
           logos={logos}
           sort={sort}
           onSort={handleSort}

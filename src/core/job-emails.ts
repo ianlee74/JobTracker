@@ -1,0 +1,248 @@
+import { db, getJob, updateJob } from './db.js';
+import { loadSkill } from './generate.js';
+import { aiReady, generate, NotConfiguredError } from '../providers/index.js';
+import { EMAIL_KINDS, isIncomingKind, statusFor, type EmailKind } from '../shared/email-kinds.js';
+import type { MailMessage, MailProvider } from '../mail/types.js';
+
+// Employers' emails about a person's applications: which job each is about, what it says, and
+// what it does to the job. A confirmation that the application arrived counts at once. Anything
+// else waits for the person to verify it, and only then changes the job's status. Emails are kept
+// with their text, so the history outlives the mailbox.
+
+const SKILL = 'classify-job-email';
+
+export interface Verdict { kind: EmailKind; job_id: number | null; reason: string; by: 'ai' | 'rules' }
+
+const plain = (text) => String(text ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+const compact = (text) => plain(text).replace(/ /g, '');
+
+/** A company's name as an email would write it: no "(YC W21)", no "Inc.". */
+function companyName(name) {
+  const words = plain(String(name ?? '').replace(/\([^)]*\)/g, ' ')).split(' ');
+  if (words.length > 1 && words[0] === 'the') words.shift();
+  while (words.length > 1 && /^(?:inc|incorporated|llc|ltd|limited|corp|corporation|co|company|gmbh|plc|lp|llp)$/.test(words.at(-1)!)) words.pop();
+  return words.join(' ');
+}
+
+const hostOf = (url) => { try { return new URL(/^https?:/.test(url) ? url : `https://${url}`).hostname.replace(/^www\./, ''); } catch { return ''; } };
+
+// Words an email about an application has. Keeps receipts and newsletters away from the AI.
+const JOB_WORDS = /\b(?:appl(?:y|ied|ying|ication|icant)|interview|position|role|candida(?:te|cy)|recruit\w*|hiring|talent|assessment|offer|resume)\b/i;
+
+/** The person's jobs an email could be about, the ones applied to first. */
+export function jobsForEmail(personId: number, m: MailMessage): any[] {
+  if (!JOB_WORDS.test(`${m.subject}\n${m.body}`)) return [];
+  const jobs = db.prepare(`SELECT jobs.id, jobs.title, jobs.company, jobs.status, c.website FROM jobs LEFT JOIN companies c ON c.name = jobs.company
+    WHERE person_id = ? AND status NOT IN ('Not Interested', 'Duplicate')
+    ORDER BY status IN ('new', 'Interested', 'Not Moving Forward', 'No Longer Available'), jobs.id DESC`).all(personId);
+  const text = ` ${plain(`${m.fromName} ${m.subject} ${m.body}`)} `;
+  const [local = '', domain = ''] = m.fromAddress.split('@');
+  const labels = new Set([compact(local), ...domain.split('.').slice(0, -1).map(compact)]);
+  return jobs.filter(job => {
+    const name = companyName(job.company);
+    if (!name) return false;
+    const site = job.website ? hostOf(job.website) : '';
+    return labels.has(compact(name)) || (site && (domain === site || domain.endsWith(`.${site}`))) || text.includes(` ${name} `);
+  }).slice(0, 20);
+}
+
+// Plain wording, for when no AI provider is on, and to double-check a "received" from the AI.
+const RULES: [EmailKind, RegExp][] = [
+  ['rejected', /\b(?:not (?:be )?(?:mov(?:e|ing)|proceed(?:ing)?|progress(?:ing)?) (?:forward|ahead|with|further)|(?:other|another) (?:candidate|applicant)s?|not (?:been )?selected|regret to inform|no longer (?:being )?(?:considered|under consideration)|decided (?:not to|to pursue other|to go (?:in )?(?:a|another) different)|not (?:a|the right) (?:fit|match) (?:at this time|for this))/i],
+  ['closed', /\b(?:position|role|job|requisition|opening) (?:has been|is|was) (?:now )?(?:filled|closed|cancel+ed|(?:put |placed )?on hold)\b/i],
+  ['offer', /\b(?:offer letter|pleased to (?:offer|extend)|extend(?:ing)? (?:you )?an offer|offer of employment)\b/i],
+  ['next_step', /\b(?:(?:we|i)(?: would|['’]d) (?:like|love) to (?:schedule|invite|move|speak|talk|meet|set up|learn more|chat)|invite you to|(?:share|send|let (?:us|me) know) your availability|(?:book|pick|choose|select) a time|calendly\.com|complete (?:the|this|your|an?) (?:\w+ )?(?:assessment|challenge|test)|your (?:upcoming )?interview (?:is|has been|with)|interview (?:confirmation|invitation))/i],
+  ['received', /\b(?:thank(?:s| you) for (?:applying|your (?:application|interest)|submitting)|(?:received|got) your (?:application|resume)|application (?:has been |was )?(?:successfully )?(?:received|submitted|sent)|your application (?:to|for|was sent))/i],
+];
+
+export function kindByWording(m: MailMessage): EmailKind | null {
+  const text = `${m.subject}\n${m.body}`.replace(/\s+/g, ' ');
+  return RULES.find(([, re]) => re.test(text))?.[0] ?? null;
+}
+
+function byRules(m: MailMessage, jobs: any[]): Verdict | null {
+  const kind = kindByWording(m);
+  if (!kind) return null;
+  const text = ` ${plain(`${m.subject} ${m.body}`)} `;
+  const named = jobs.filter(j => text.includes(` ${plain(j.title)} `));
+  const pick = named.length === 1 ? named[0] : jobs.length === 1 ? jobs[0] : null;
+  return { kind, job_id: pick?.id ?? null, reason: '', by: 'rules' };
+}
+
+/** The model's reply as a verdict, null when the email isn't about an application; throws when it can't be read. */
+export function parseVerdict(text: string, jobs: any[]): Verdict | null {
+  const v = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
+  if (v.about_application === false) return null;
+  if (!isIncomingKind(v.kind)) throw new Error(`Unknown kind "${v.kind}"`);
+  const job = jobs.find(j => j.id === Number(v.job_id));
+  return { kind: v.kind, job_id: job?.id ?? null, reason: String(v.reason ?? '').replace(/\s+/g, ' ').trim().slice(0, 300), by: 'ai' };
+}
+
+/** What an email says and about which of the jobs. null: not about an application. */
+export async function classify(m: MailMessage, jobs: any[]): Promise<Verdict | null> {
+  if (!(await aiReady())) return byRules(m, jobs);
+  const skill = await loadSkill(SKILL);
+  try {
+    const { text } = await generate({
+      system: skill.instructions,
+      blocks: [{ type: 'text', text: `# The email\n\nFrom: ${m.fromName} <${m.fromAddress}>\nReceived: ${m.receivedAt}\nSubject: ${m.subject}\n\n${m.body.slice(0, 8000)}` }],
+      instruction: `# The jobs\n\n${jobs.map(j => `- ${j.id}: ${j.title} at ${j.company} (${j.status})`).join('\n')}\n\nSort the email.`,
+      web: 'none',
+      webUses: 0,
+      skillModel: skill.model,
+      what: 'to sort this email'
+    });
+    return parseVerdict(text, jobs);
+  } catch (err) {
+    // No provider could answer now: the check stops here and this email is read again next time.
+    if (err instanceof NotConfiguredError) throw err;
+    console.error(`[email] The AI couldn't sort an email: ${err.message}`);
+    return byRules(m, jobs);
+  }
+}
+
+// ---- Accounts ----
+
+export function listEmailAccounts(personId?: number): any[] {
+  return personId == null
+    ? db.prepare('SELECT * FROM email_accounts ORDER BY id').all()
+    : db.prepare('SELECT * FROM email_accounts WHERE person_id = ? ORDER BY id').all(personId);
+}
+
+export const getEmailAccount = (id: number) => db.prepare('SELECT * FROM email_accounts WHERE id = ?').get(id) ?? null;
+
+/** Adds a mailbox, or, for one that is there already, clears what was wrong with it. */
+export function saveEmailAccount(personId: number, provider: MailProvider, address: string) {
+  return db.prepare(`INSERT INTO email_accounts (person_id, provider, address) VALUES (?, ?, ?)
+    ON CONFLICT(person_id, provider, address) DO UPDATE SET last_error = '', needs_sign_in = 0 RETURNING *`).get(personId, provider, address.trim().toLowerCase());
+}
+
+export function updateEmailAccount(id: number, fields: Partial<{ cursor: string; last_checked_at: string; last_error: string; needs_sign_in: number }>) {
+  const keys = Object.keys(fields);
+  db.prepare(`UPDATE email_accounts SET ${keys.map(k => `${k} = ?`).join(', ')} WHERE id = ?`).run(...Object.values(fields), id);
+}
+
+/** Stops reading a mailbox. The emails already kept stay with their jobs. */
+export const deleteEmailAccount = (id: number) => db.prepare('DELETE FROM email_accounts WHERE id = ?').run(id).changes > 0;
+
+// ---- Emails ----
+
+const SELECT = `SELECT e.*, jobs.title AS job_title, jobs.company AS job_company, jobs.status AS job_status
+  FROM job_emails e LEFT JOIN jobs ON jobs.id = e.job_id`;
+
+export const getJobEmail = (id: number) => db.prepare(`${SELECT} WHERE e.id = ?`).get(id) ?? null;
+
+/** A job's whole history, or a person's emails; newest first. */
+export function listJobEmails({ personId, jobId, review }: { personId?: number; jobId?: number; review?: string }): any[] {
+  const where: string[] = [];
+  const params: any[] = [];
+  if (personId != null) { where.push('e.person_id = ?'); params.push(personId); }
+  if (jobId != null) { where.push("e.job_id = ? AND e.review != 'dismissed'"); params.push(jobId); }
+  if (review) { where.push('e.review = ?'); params.push(review); }
+  return db.prepare(`${SELECT}${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY e.received_at DESC, e.id DESC`).all(...params);
+}
+
+function transaction<T>(fn: () => T): T {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const out = fn();
+    db.exec('COMMIT');
+    return out;
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+/** Moves the email's job on, and notes on the email what it changed. */
+function applyEmail(email: { id: number; job_id: number | null; kind: EmailKind }) {
+  const job = email.job_id == null ? null : getJob({ id: email.job_id });
+  const status = job && statusFor(email.kind, job.status);
+  if (status) updateJob({ id: job.id }, { status });
+  db.prepare('UPDATE job_emails SET status_before = ?, status_after = ? WHERE id = ?').run(status ? job.status : '', status || '', email.id);
+}
+
+/** Takes back what the email did to its job, unless the status has changed since. */
+function undoEmail(email) {
+  if (!email.status_after || email.job_id == null) return;
+  if (getJob({ id: email.job_id })?.status === email.status_after) updateJob({ id: email.job_id }, { status: email.status_before });
+}
+
+/**
+ * Keeps an email if it belongs in a job's history. Resolves to its row, or null when it was
+ * passed over or is already there.
+ */
+export async function takeEmail(account: { id: number; person_id: number; address: string }, m: MailMessage) {
+  const known = () => db.prepare('SELECT 1 FROM job_emails WHERE person_id = ? AND message_id = ?').get(account.person_id, m.messageId);
+  if (known()) return null;
+  const earlier = m.threadId
+    ? db.prepare("SELECT job_id FROM job_emails WHERE account_id = ? AND thread_id = ? AND job_id IS NOT NULL AND review != 'dismissed' ORDER BY received_at DESC LIMIT 1").get(account.id, m.threadId)
+    : null;
+  let verdict: Verdict | null;
+  if (m.fromAddress === account.address) {
+    // The person's own replies belong to the history of a conversation that is already in it.
+    verdict = earlier ? { kind: 'sent', job_id: earlier.job_id, reason: '', by: 'rules' } : null;
+  } else {
+    const jobs = jobsForEmail(account.person_id, m);
+    const same = earlier && getJob({ id: earlier.job_id });
+    if (same && !jobs.some(j => j.id === same.id)) jobs.unshift(same);
+    verdict = jobs.length ? await classify(m, jobs) : null;
+    if (verdict && verdict.job_id == null && same) verdict.job_id = same.id;
+  }
+  if (!verdict) return null;
+  const { kind, job_id, reason, by } = verdict;
+  // A confirmation needs no one's word, unless its job is unclear or its wording says more than that.
+  const sure = kind === 'received' && job_id != null && [null, 'received'].includes(kindByWording(m));
+  const review = kind === 'sent' || sure ? 'none' : 'pending';
+  return transaction(() => {
+    // Classifying takes a while: another check or a deleted job may have come in between.
+    if (known()) return null;
+    const jobId = job_id != null && getJob({ id: job_id }) ? job_id : null;
+    if (job_id != null && jobId == null) return null;
+    const { lastInsertRowid } = db.prepare(`INSERT INTO job_emails
+      (person_id, account_id, job_id, message_id, thread_id, from_name, from_address, to_address, subject, received_at, link, body, kind, reason, sorted_by, review)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(account.person_id, account.id, jobId, m.messageId, m.threadId, m.fromName, m.fromAddress, m.to, m.subject, m.receivedAt, m.link, m.body, kind, reason, by, review);
+    const id = Number(lastInsertRowid);
+    if (sure) applyEmail({ id, job_id: jobId, kind });
+    return getJobEmail(id);
+  });
+}
+
+function emailOrThrow(id: number) {
+  const email = getJobEmail(id);
+  if (!email) throw new Error('No such email');
+  if (email.kind === 'sent') throw new Error('Your own emails have nothing to verify');
+  return email;
+}
+
+/** The person's word on an email, with corrections if it was sorted wrong. Updates the job's status. */
+export function verifyEmail(id: number, { kind, job_id }: { kind?: string; job_id?: number } = {}) {
+  return transaction(() => {
+    const email = emailOrThrow(id);
+    const as = kind ?? email.kind;
+    if (!isIncomingKind(as)) throw new Error(`kind must be one of: ${Object.keys(EMAIL_KINDS).filter(isIncomingKind).join(', ')}`);
+    const jobId = job_id ?? email.job_id;
+    if (jobId == null) throw new Error('Choose the job this email is about first');
+    if (getJob({ id: jobId })?.person_id !== email.person_id) throw new Error('No such job for this person');
+    undoEmail(email);
+    db.prepare("UPDATE job_emails SET kind = ?, job_id = ?, review = 'verified', verified_at = ? WHERE id = ?").run(as, jobId, new Date().toISOString(), id);
+    applyEmail({ id, job_id: jobId, kind: as });
+    return getJobEmail(id);
+  });
+}
+
+/** Not about the job: out of its history, and what it did to the status is taken back. */
+export function dismissEmail(id: number) {
+  return transaction(() => {
+    undoEmail(emailOrThrow(id));
+    db.prepare("UPDATE job_emails SET review = 'dismissed', verified_at = '', status_before = '', status_after = '' WHERE id = ?").run(id);
+    return getJobEmail(id);
+  });
+}
+
+/** Puts a dismissed email back, to be verified. */
+export function restoreEmail(id: number) {
+  db.prepare("UPDATE job_emails SET review = 'pending' WHERE id = ? AND review = 'dismissed'").run(id);
+  return emailOrThrow(id);
+}

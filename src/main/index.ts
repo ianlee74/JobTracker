@@ -334,6 +334,7 @@ function runWindow(headless: boolean) {
       },
     });
     schedule.startScheduler();
+    (await import("./mail-monitor.js")).startMailMonitor();
     const { startUpdater } = await import("./updater.js");
     const appEvents = await import("./app-events.js");
     const data = await import("./data.js");

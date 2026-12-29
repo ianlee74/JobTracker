@@ -978,6 +978,49 @@ if (!db.prepare('PRAGMA table_info(application_queue)').all().some(c => c.name =
   db.exec('ALTER TABLE application_queue ADD COLUMN proposed_salary INTEGER');
 }
 
+// Migration: email monitoring (core/job-emails.ts). email_accounts are the mailboxes read for a
+// person; cursor is how far each has been read, and passwords and tokens are in secrets.json.
+// job_emails is the history of what employers wrote. job_id is NULL until the person says which
+// job it is; review is none, pending, verified or dismissed; status_before and status_after are
+// what the email changed on its job, so a wrong one can be taken back.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS email_accounts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    person_id INTEGER NOT NULL,
+    provider TEXT NOT NULL,
+    address TEXT NOT NULL,
+    cursor TEXT NOT NULL DEFAULT '',
+    last_checked_at TEXT NOT NULL DEFAULT '',
+    last_error TEXT NOT NULL DEFAULT '',
+    needs_sign_in INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(person_id, provider, address)
+  );
+  CREATE TABLE IF NOT EXISTS job_emails (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    person_id INTEGER NOT NULL,
+    account_id INTEGER NOT NULL,
+    job_id INTEGER,
+    message_id TEXT NOT NULL,
+    thread_id TEXT NOT NULL DEFAULT '',
+    from_name TEXT NOT NULL DEFAULT '',
+    from_address TEXT NOT NULL DEFAULT '',
+    to_address TEXT NOT NULL DEFAULT '',
+    subject TEXT NOT NULL DEFAULT '',
+    received_at TEXT NOT NULL,
+    link TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    sorted_by TEXT NOT NULL DEFAULT '',
+    review TEXT NOT NULL DEFAULT 'none',
+    verified_at TEXT NOT NULL DEFAULT '',
+    status_before TEXT NOT NULL DEFAULT '',
+    status_after TEXT NOT NULL DEFAULT '',
+    UNIQUE(person_id, message_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_job_emails_job ON job_emails(job_id, received_at);
+`);
+
 export function addPerson(name) {
   name = String(name ?? '').trim();
   if (!name) throw new Error('Person name is required');
@@ -1032,6 +1075,8 @@ export function deletePerson(id) {
   db.prepare('DELETE FROM people WHERE id = ?').run(person.id);
   db.prepare('DELETE FROM company_flags WHERE person_id = ?').run(person.id);
   db.prepare('DELETE FROM search_runs WHERE person_id = ?').run(person.id);
+  db.prepare('DELETE FROM job_emails WHERE person_id = ?').run(person.id);
+  db.prepare('DELETE FROM email_accounts WHERE person_id = ?').run(person.id);
   return true;
 }
 
@@ -1086,7 +1131,13 @@ export function listJobs({ personId, status, company, level, q, since, until, li
   // lookup when listing across people.
   // interview_count lets the UI offer the Interviews page on a job that has
   // moved past Interviewing but still has its interview records.
+  // email_kind and email_review: what the employer's latest telling email says and whether it
+  // has been verified (core/job-emails.ts).
+  const telling = (col) => `(SELECT ${col} FROM job_emails e WHERE e.job_id = jobs.id AND e.review != 'dismissed' AND e.kind != 'sent' ORDER BY e.kind = 'other', e.received_at DESC, e.id DESC LIMIT 1)`;
   let sql = `SELECT jobs.*,
+    ${telling('e.kind')} AS email_kind,
+    ${telling('e.review')} AS email_review,
+    (SELECT COUNT(*) FROM job_emails e WHERE e.job_id = jobs.id AND e.review != 'dismissed') AS email_count,
     (SELECT GROUP_CONCAT(kind) FROM job_documents d WHERE d.job_id = jobs.id) AS doc_kinds,
     (SELECT COUNT(*) FROM interview_jobs i WHERE i.job_id = jobs.id) AS interview_count,
     (SELECT name FROM people WHERE people.id = jobs.person_id) AS person_name
@@ -1324,6 +1375,7 @@ export function deleteJob({ id, url, personId }: any) {
   // Document rows go with the job; the files themselves are left on disk.
   db.prepare('DELETE FROM job_documents WHERE job_id = ?').run(job.id);
   db.prepare('DELETE FROM application_queue WHERE job_id = ?').run(job.id);
+  db.prepare('DELETE FROM job_emails WHERE job_id = ?').run(job.id);
   // Interviews are unlinked; one that covered no other job goes with it.
   for (const { interview_id } of db.prepare('SELECT interview_id FROM interview_jobs WHERE job_id = ?').all(job.id)) {
     unlinkInterviewJob(interview_id, job.id, { deleteWhenEmpty: true });
@@ -1933,5 +1985,6 @@ export function getStats({ personId }: any = {}) {
     total += row.n;
   }
   const latest = db.prepare(`SELECT MAX(date_found) AS d FROM jobs${where}`).get(...params);
-  return { total, byStatus, lastFound: latest?.d ?? null };
+  const emails = db.prepare(`SELECT COUNT(*) AS n FROM job_emails WHERE review = 'pending'${personId != null ? ' AND person_id = ?' : ''}`).get(...params);
+  return { total, byStatus, lastFound: latest?.d ?? null, emailsToVerify: emails.n };
 }

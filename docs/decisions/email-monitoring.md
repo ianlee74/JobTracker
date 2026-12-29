@@ -1,0 +1,13 @@
+# Employers' emails update jobs, once verified
+
+**Built:** JobTracker reads Gmail and Outlook mailboxes, keeps employers' emails with the jobs they are about, and tags the job with what the latest one says. A confirmation that an application arrived sets `Applied` at once. Everything else waits for **Verify**, which then updates the status.
+
+**Decisions and why:**
+- Gmail is read over IMAP with an app password. Google's own API needs a Cloud project, and reading mail through it needs a review of the app or a new sign-in every week.
+- Outlook no longer takes passwords for IMAP, so it goes through Microsoft Graph with the device code sign-in. That needs no redirect, so still nothing listens on the network. The client ID is a setting because the app registration belongs to whoever runs JobTracker.
+- Only emails that name a tracked company (or come from its domain) and use words about applications reach the AI. The rest of the mailbox is neither stored nor sent.
+- An email is untrusted text. The AI can only pick one of six kinds and a job from the list it was given, and the only change made without the person is `new` or `Interested` to `Applied`. A "received" whose wording reads like more than that waits for the person too.
+- Statuses only move forward (`EMAIL_KINDS` in `src/shared/email-kinds.ts`), so a backlog can be verified in any order. Each email records the change it made, so a correction can take it back.
+- When no AI provider can answer, the check stops before that email and tries again next time, instead of sorting it by wording and hiding a miss.
+
+**Turned down:** reading mail through Claude's Gmail connector. It works only in Claude sessions, and monitoring has to run without one.

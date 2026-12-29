@@ -79,6 +79,7 @@ flowchart TB
 | AI work | [generate.ts](src/core/generate.ts), [research.ts](src/core/research.ts), [interview.ts](src/core/interview.ts), [email.ts](src/core/email.ts) | Documents, company and posting research, interview questions, digest composition. Each calls `generate()` from the provider layer. |
 | Providers | [src/providers](src/providers/index.ts) | Four providers with one interface: `status`, `models`, `generate` and an agent `run`. They sit in one priority list. |
 | Searches | [src/core/search.ts](src/core/search.ts), [src/search](src/search/runner.ts), [src/main/search-schedule.ts](src/main/search-schedule.ts) | Search configuration and prompt, the `search_runs` records and lock, the runner, the scheduler, and Windows tasks. |
+| Email monitoring | [src/core/job-emails.ts](src/core/job-emails.ts), [src/mail](src/mail/types.ts), [src/main/mail-monitor.ts](src/main/mail-monitor.ts) | Reading Gmail (IMAP) and Outlook (Microsoft Graph), matching and sorting employers' emails, verifying them, and the timer and sign-ins. See [email-monitoring](docs/decisions/email-monitoring.md). |
 | Data | [src/core/paths.ts](src/core/paths.ts), [import.ts](src/core/import.ts), [src/main/data.ts](src/main/data.ts) | The data folder, importing another data folder, backups. |
 | Settings | [src/core/config.ts](src/core/config.ts), [secrets.ts](src/main/secrets.ts) | `config.json` holds the provider list and app switches. API keys are encrypted with Electron `safeStorage`. |
 | Shell | [index.ts](src/main/index.ts), [tray.ts](src/main/tray.ts), [updater.ts](src/main/updater.ts), [mcp-connect.ts](src/main/mcp-connect.ts) | Window, tray, single instance, updates, and Settings → MCP connections. |
@@ -164,6 +165,8 @@ erDiagram
     people ||--o{ jobs : person_id
     people ||--o{ search_runs : person_id
     jobs ||--o{ job_documents : job_id
+    people ||--o{ email_accounts : person_id
+    jobs |o--o{ job_emails : job_id
     companies |o..o{ jobs : "by company name"
     companies ||--o{ company_flags : "by company name"
     people ||--o{ company_flags : person_id
@@ -179,6 +182,9 @@ erDiagram
   preferred name, and the search fields and schedule.
 - **`companies`** is shared. Favorite and not-interested flags are per person in
   `company_flags`.
+- **`job_emails`** keeps each employer email once per person, with its text, what it says, whether
+  it was verified, and the status it changed. `job_id` is empty until the person says which job it is.
+  `email_accounts` holds the mailboxes and how far each was read; their secrets are in `secrets.json`.
 - **`users`, `sessions` and the feedback-token column** belong to the dropped hosted mode. They
   stay in the schema so a v1 database opens unchanged, and nothing reads them.
 - **Migrations** run when `db.ts` loads. Each one checks `PRAGMA table_info` and applies itself
@@ -369,6 +375,7 @@ the queue (`reviewIntro`).
 - **Legacy compatibility:** the legacy database fixture opens and round-trips.
 - **MCP:** the tool set against a snapshot of names and arguments.
 - **Search runs:** the lock, tool filtering, the job cap and the restricted `update_job`.
+- **Email monitoring:** sorting, verifying, corrections, and the Outlook reader against canned replies.
 - **Pieces:** the import's path rewriting, the Windows task XML, provider dispatch and the
   date/document helpers.
 

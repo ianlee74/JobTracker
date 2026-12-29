@@ -60,6 +60,10 @@ export async function extraRoutes(req: Request, url: URL, _parts: string[]): Pro
       const { resumeProblem } = await import("../core/generate.js");
       return json(200, { problem: await resumeProblem(String((await body()).path ?? "")) });
     }
+    // ---- Email monitoring ----
+    if (url.pathname.startsWith("/api/email") || url.pathname.startsWith("/api/job-emails")) {
+      return await (await import("./routes-email.js")).emailRoutes(url, method, body);
+    }
     // ---- Settings → Data ----
     if (url.pathname.startsWith("/api/data")) {
       const data = await import("./data.js");

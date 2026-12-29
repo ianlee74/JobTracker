@@ -13,6 +13,7 @@ import { checkAvailability, fetchApplicationPrompt, fetchJobInterviews } from '.
 import { desktop } from './desktop';
 import { ApplyTag } from './BulkApply';
 import { applyTag, canSelect } from './bulk';
+import { EmailTag, JobEmails } from './JobEmails';
 import Icon from './Icon';
 
 
@@ -316,6 +317,7 @@ function Detail({ job, actions }: any) {
     {flaggedCompanies.has(job.company) && <p className="ni-notice">Company marked Not Interested</p>}
     <h2>{posting ? <a href={posting} target="_blank" rel="noopener noreferrer">{job.title}</a> : job.title}</h2>
     <p className="detail-number" title="Job number, for referring to this job when talking to Claude">#{job.id}</p>
+    {job.email_review === 'pending' && <p className="apply-line"><EmailTag job={job} /> <button type="button" className="link-btn" onClick={() => setTab('Emails')}>Read and verify it</button></p>}
     {applyTag(applyRow) && <p className="apply-line"><ApplyTag row={applyRow} /> {applyTag(applyRow)?.title}</p>}
     {job.via_recruiter ? <p className="apply-line"><RecruiterTag job={job} /> {RECRUITER_HINT}.</p> : null}
     <dl className="facts">
@@ -340,14 +342,16 @@ function Detail({ job, actions }: any) {
       </button>
     </div>}
     <div className="detail-tabs">
-      {['Overview', 'Documents', 'Interviews', 'Apply'].map(name => <button key={name} aria-pressed={name === tab} onClick={() => setTab(name)}>
+      {['Overview', 'Documents', 'Interviews', 'Emails', 'Apply'].map(name => <button key={name} aria-pressed={name === tab} onClick={() => setTab(name)}>
         {name}{name === 'Documents' && (actions.generatingIds.has(job.id) ? ' …' : job.doc_kinds ? ' •' : '')}
         {name === 'Interviews' && job.interview_count > 0 ? ' (' + job.interview_count + ')' : ''}
+        {name === 'Emails' && job.email_count > 0 ? ' (' + job.email_count + ')' : ''}
       </button>)}
     </div>
     {tab === 'Overview' && <Overview job={job} actions={actions} />}
     {tab === 'Documents' && <Documents job={job} actions={actions} />}
     {tab === 'Interviews' && <Interviews job={job} onOpen={actions.onOpenInterviews} />}
+    {tab === 'Emails' && <JobEmails job={job} jobs={actions.allJobs} />}
     {tab === 'Apply' && <Apply job={job} opened={applyOpened} onOpened={() => setApplyOpened(true)} onUpdate={onUpdate} />}
   </article>;
 }
@@ -412,6 +416,7 @@ export default function JobBrowser(props) {
               <span className="job-stage"><i style={{ background: STATUS_COLORS[job.status] }} />{job.status === 'new' ? 'New' : job.status}</span>
               {job.date_found && <time className="job-found" dateTime={job.date_found} title={'Found ' + job.date_found}>{formatShortDate(job.date_found)}</time>}
               {isRecentlyAdded(job, now) && <span className="just-added" title={addedTitle(job)}>Just added</span>}
+              <EmailTag job={job} />
               <RecruiterTag job={job} />
               <ApplyTag row={props.applyRows.get(job.id)} />
               {!applyTag(props.applyRows.get(job.id)) && docsReady(job) && canSelect(job) && READY_BADGE_STATUSES.includes(job.status) && !props.generatingIds.has(job.id) &&

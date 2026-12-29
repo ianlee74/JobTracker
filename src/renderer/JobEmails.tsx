@@ -1,0 +1,120 @@
+import { useCallback, useEffect, useState } from 'react';
+import { dismissEmail, fetchJobEmails, restoreEmail, verifyEmail } from './api';
+import { STATUS_COLORS } from './constants';
+import { onDbChanged } from './desktop';
+import { EMAIL_KINDS, INCOMING_KINDS, statusFor, type EmailKind } from '../shared/email-kinds';
+
+// Employers' emails about jobs: a job's Emails tab, the Emails page, and the tag in the job lists.
+
+const colorOf = (kind) => STATUS_COLORS[EMAIL_KINDS[kind]?.status ?? ''] ?? 'var(--text-muted)';
+
+/** What the employer last said, on a job in the lists. */
+export function EmailTag({ job }: any) {
+  if (!job.email_kind) return null;
+  const { label } = EMAIL_KINDS[job.email_kind as EmailKind];
+  const pending = job.email_review === 'pending';
+  return <span className="email-tag" style={{ color: colorOf(job.email_kind) }}
+    title={pending ? `An email says: ${label}. Verify it on the job's Emails tab.` : `Latest from the employer: ${label}`}>
+    ✉ {label}{pending && ' · verify'}
+  </span>;
+}
+
+const when = (iso) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+/** One email. jobs: the person's jobs, to say which one it is about. */
+function Email({ email, jobs, showJob, onOpenJob }: any) {
+  const [editing, setEditing] = useState(false);
+  const [kind, setKind] = useState(email.kind);
+  const [jobId, setJobId] = useState(email.job_id ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => { setKind(email.kind); setJobId(email.job_id ?? ''); setEditing(false); }, [email.kind, email.job_id, email.review]);
+
+  const pending = email.review === 'pending';
+  const dismissed = email.review === 'dismissed';
+  const choosing = editing || (pending && email.job_id == null);
+  const job = jobs.find(j => j.id === Number(jobId));
+  // What the status will be: an earlier wrong change by this email is taken back first.
+  const from = job && email.job_id === job.id && email.status_after === job.status ? email.status_before : job?.status;
+  const status = job && statusFor(kind, from);
+  const run = async (fn) => {
+    setBusy(true);
+    setError('');
+    try { await fn(); } catch (err) { setError(err.message); } finally { setBusy(false); }
+  };
+
+  return <article className={`email-card${pending ? ' pending' : ''}`} aria-label={email.subject}>
+    <header>
+      <span className="email-tag" style={{ color: colorOf(email.kind) }}>{EMAIL_KINDS[email.kind as EmailKind].label}</span>
+      <span className="email-review">{pending ? 'Needs verifying' : dismissed ? 'Not about a job' : email.review === 'verified' ? `✓ Verified ${when(email.verified_at)}` : ''}</span>
+      <time dateTime={email.received_at}>{when(email.received_at)}</time>
+    </header>
+    <h4>{email.subject || '(no subject)'}</h4>
+    <p className="email-from">{email.kind === 'sent' ? `To ${email.to_address}` : `From ${email.from_name ? `${email.from_name} <${email.from_address}>` : email.from_address}`}</p>
+    {showJob && email.job_id != null && <p className="email-from">
+      <button type="button" className="link-btn" onClick={() => onOpenJob(email.job_id)}>{email.job_title} at {email.job_company}</button> · {email.job_status}</p>}
+    {email.reason && <p>{email.reason}</p>}
+    {email.status_after && <p className="settings-hint">Changed the job from {email.status_before === 'new' ? 'New' : email.status_before} to {email.status_after}.</p>}
+    <details><summary>Read the email</summary><div className="email-body">{email.body || '(no text)'}</div></details>
+    {choosing && <div className="email-choose">
+      <label>It says<select value={kind} onChange={e => setKind(e.target.value)}>
+        {INCOMING_KINDS.map(k => <option key={k} value={k}>{EMAIL_KINDS[k].label}</option>)}
+      </select></label>
+      <label>About<select value={jobId} onChange={e => setJobId(e.target.value)}>
+        <option value="">Choose the job…</option>
+        {jobs.map(j => <option key={j.id} value={j.id}>{j.company}: {j.title} (#{j.id})</option>)}
+      </select></label>
+    </div>}
+    {(pending || editing) && <p className="settings-hint">{!job ? 'Choose the job to go on.'
+      : status ? `Verifying sets the job to ${status}.` : `The job stays ${from === 'new' ? 'New' : from}.`}</p>}
+    {error && <p role="alert" className="settings-warn">{error}</p>}
+    <div className="settings-actions-inline">
+      {(pending || editing) && <button type="button" className="primary-btn" disabled={busy || !job}
+        onClick={() => run(() => verifyEmail(email.id, { kind, job_id: Number(jobId) }))}>✓ Verify</button>}
+      {email.link && <a className="clear-btn" href={email.link} target="_blank" rel="noopener noreferrer">Open email ↗</a>}
+      {email.kind !== 'sent' && !dismissed && !choosing && <button type="button" className="clear-btn" onClick={() => setEditing(true)}>Correct it</button>}
+      {editing && <button type="button" className="clear-btn" onClick={() => { setEditing(false); setKind(email.kind); setJobId(email.job_id ?? ''); }}>Cancel</button>}
+      {(pending || editing) && <button type="button" className="clear-btn" disabled={busy} onClick={() => run(() => dismissEmail(email.id))}>Not about a job</button>}
+      {dismissed && <button type="button" className="clear-btn" disabled={busy} onClick={() => run(() => restoreEmail(email.id))}>Put back</button>}
+    </div>
+  </article>;
+}
+
+function useEmails(query) {
+  const [emails, setEmails] = useState<any[] | null>(null);
+  const [error, setError] = useState('');
+  const load = useCallback(() => fetchJobEmails(query).then(e => { setEmails(e); setError(''); }).catch(err => setError(err.message)), [query]);
+  useEffect(() => { load(); return onDbChanged(load); }, [load]);
+  return { emails, error };
+}
+
+/** The job details' Emails tab: everything the employer wrote about this job, and the replies. */
+export function JobEmails({ job, jobs }: any) {
+  const { emails, error } = useEmails(`job=${job.id}`);
+  return <section className="detail-section">
+    {error && <p role="alert">{error}</p>}
+    {!emails && !error && <p>Loading emails…</p>}
+    {emails?.length === 0 && <p>No emails about this job yet. Connect a mailbox in Settings → Email to have them collected here.</p>}
+    {emails?.map(e => <Email key={e.id} email={e} jobs={jobs} />)}
+  </section>;
+}
+
+/** Emails (rail → Emails): what needs verifying across all the person's jobs, and the whole history. */
+export default function EmailsPage({ personId, jobs, onOpenJob, onOpenSettings }: any) {
+  const [all, setAll] = useState(false);
+  const { emails, error } = useEmails(`person=${personId}`);
+  const pending = emails?.filter(e => e.review === 'pending') ?? [];
+  const shown = all ? emails ?? [] : pending;
+  return <div className="companies-page emails-page">
+    <div className="controls">
+      <div className="detail-tabs">
+        <button aria-pressed={!all} onClick={() => setAll(false)}>To verify ({pending.length})</button>
+        <button aria-pressed={all} onClick={() => setAll(true)}>All emails</button>
+      </div>
+      <span className="hint">Mailboxes are in <button type="button" className="link-btn" onClick={() => onOpenSettings('email')}>Settings → Email</button>.</span>
+    </div>
+    {error && <div className="error-banner">{error}</div>}
+    {emails && !shown.length && <p>{all || !emails.length ? 'No emails from employers yet.' : 'Nothing to verify.'}</p>}
+    {shown.map(e => <Email key={e.id} email={e} jobs={jobs} showJob onOpenJob={onOpenJob} />)}
+  </div>;
+}
