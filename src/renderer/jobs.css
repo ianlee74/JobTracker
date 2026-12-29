@@ -56,6 +56,7 @@
   .rail.icons .rail-label, .rail.icons .rail-count, .rail.icons .stages h2 {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
   }
+  .rail.icons nav button:has(.to-verify)::after { content: ''; position: absolute; top: 8px; right: 10px; width: 8px; height: 8px; border-radius: 50%; background: var(--recent); }
   .rail.icons summary svg:last-child { display: none; }
   .rail.icons .stages { margin: 12px 0; padding-top: 8px; }
 }
@@ -618,6 +619,12 @@ table .company-mark, .company-header .company-mark {
 .report-panel { max-width: 560px; }
 .tb-assistant { position: relative; }
 .tb-dot { position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--recent); }
+
+.rail nav button .to-verify { padding: 1px 8px; border-radius: 999px; background: var(--accent); color: var(--card); font-size: 13px; font-weight: 700; }
+.emails-notice {
+  flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 10px var(--gutter);
+  background: var(--list-bg); border-bottom: 1px solid var(--line); border-left: 4px solid var(--recent);
+}
 
 /* Employers' emails (JobEmails.tsx) and Settings → Email. The tag's colour is its job status's. */
 .email-tag {

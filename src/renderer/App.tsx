@@ -7,7 +7,7 @@ import Assistant from './Assistant';
 import { ReportPanel } from './ReportForm';
 import { ASSISTANT_WIDTH, bulkTargets, canSelect, stillWantsDocs, unfinished, wantsDocs } from './bulk';
 import { apiUrl, callError, desktop, onDbChanged } from './desktop';
-import EmailsPage from './JobEmails';
+import EmailsPage, { EmailsNotice } from './JobEmails';
 import SearchesPage from './SearchesPage';
 import { STATUSES, HIDDEN_STATUSES, STATUS_COLORS, LEVELS, REJECTION_REASONS, CUSTOM_REASONS_LIST_ID, docsReady, parseSkills, parseNames } from './constants';
 import JobBrowser from './JobBrowser';
@@ -72,6 +72,7 @@ const DEFAULT_FILTERS = {
   dateFilter: 'any',
   customDate: null, // null = today at load time
   showNotInterested: false,
+  emailsToVerify: false,
   sort: { key: 'date_found', dir: 'desc' }
 };
 
@@ -89,6 +90,7 @@ function loadSavedFilters() {
       dateFilter: ['any', 'today', '7d', '30d', 'day'].includes(saved.dateFilter) ? saved.dateFilter : 'any',
       customDate: /^\d{4}-\d{2}-\d{2}$/.test(saved.customDate || '') ? saved.customDate : null,
       showNotInterested: saved.showNotInterested === true,
+      emailsToVerify: saved.emailsToVerify === true,
       sort: COMPARATORS[saved.sort?.key]
         ? { key: saved.sort.key, dir: saved.sort.dir === 'asc' ? 'asc' : 'desc' }
         : DEFAULT_FILTERS.sort
@@ -120,6 +122,7 @@ function FilterFlyout({
   levelFilter, setLevelFilter, levelOptions,
   dateFilter, setDateFilter, customDate, setCustomDate,
   showNotInterested, setShowNotInterested,
+  emailsToVerify, setEmailsToVerify,
   activeCount
 }: any) {
   const [open, setOpen] = useState(false);
@@ -145,6 +148,14 @@ function FilterFlyout({
       </button>
       {open && (
         <div className="filter-panel">
+          <label className="checkbox-label toggle-label" title="Only jobs with an email from the employer that you haven't verified yet">
+            <input
+              type="checkbox"
+              checked={emailsToVerify}
+              onChange={e => setEmailsToVerify(e.target.checked)}
+            />
+            Only jobs with emails to verify
+          </label>
           <div className="filter-section">
             <div className="filter-section-title">Status</div>
             <div className="filter-status-grid">
@@ -326,6 +337,7 @@ export default function App() {
   const whatsNew = useWhatsNew(!isChildWindow);
   const [savedFilters] = useState(loadSavedFilters);
   const [showNotInterested, setShowNotInterested] = useState(savedFilters.showNotInterested);
+  const [emailsToVerify, setEmailsToVerify] = useState(savedFilters.emailsToVerify);
   const [statusFilters, setStatusFilters] = useState(savedFilters.statusFilters); // empty = all statuses
   const [levelFilter, setLevelFilter] = useState(savedFilters.levelFilter);
   const [textFilter, setTextFilter] = useState(savedFilters.textFilter);
@@ -484,10 +496,10 @@ export default function App() {
     try {
       localStorage.setItem(
         FILTERS_STORAGE_KEY,
-        JSON.stringify({ statusFilters, levelFilter, textFilter, dateFilter, customDate, showNotInterested, sort })
+        JSON.stringify({ statusFilters, levelFilter, textFilter, dateFilter, customDate, showNotInterested, emailsToVerify, sort })
       );
     } catch { /* storage full or blocked — the view just won't persist */ }
-  }, [statusFilters, levelFilter, textFilter, dateFilter, customDate, showNotInterested, sort]);
+  }, [statusFilters, levelFilter, textFilter, dateFilter, customDate, showNotInterested, emailsToVerify, sort]);
 
   // Suggestions for the missing-skills prompt: the server's list plus anything
   // entered since the last refresh (inline edits only update the local job).
@@ -562,7 +574,8 @@ export default function App() {
       updateQueues.current.set(id, queued);
       const updated = await queued;
       if (updateQueues.current.get(id) === queued) updateQueues.current.delete(id);
-      setJobs(prev => prev.map(j => (j.id === id ? updated : j)));
+      // Merged: an update's answer lacks the list's own columns (emails, interviews).
+      setJobs(prev => prev.map(j => (j.id === id ? { ...j, ...updated } : j)));
       if (fields.status) autoDocs(before, updated);
       setStats(await fetchStats(personId));
       // A new Referred-by name lands on the company's referrals list server-side.
@@ -602,7 +615,7 @@ export default function App() {
   const handleEditSave = async (fields) => {
     if (!Object.keys(fields).length) return;
     const updated = await updateJob(editingJob.id, fields);
-    setJobs(prev => prev.map(j => (j.id === editingJob.id ? updated : j)));
+    setJobs(prev => prev.map(j => (j.id === editingJob.id ? { ...j, ...updated } : j)));
     autoDocs(editingJob, updated);
     setStats(await fetchStats(personId));
     if ('referred_by' in fields || 'company' in fields) setCompanies(await fetchCompanies(personId));
@@ -1076,6 +1089,7 @@ export default function App() {
       if (statusFilters.length && !statusFilters.includes(job.status) && !kept) return false;
       // Duplicates are ignored unless asked for by name.
       if (!statusFilters.length && HIDDEN_STATUSES.includes(job.status) && !kept) return false;
+      if (emailsToVerify && !job.emails_to_verify) return false;
       if (levelFilter && job.level !== levelFilter) return false;
       if (dateFilter === 'day' && job.date_found !== customDate) return false;
       if (dateMin && job.date_found < dateMin) return false;
@@ -1098,7 +1112,7 @@ export default function App() {
       // Stable, sensible tie-break: newest first, then company.
       return result || b.date_found.localeCompare(a.date_found) || a.company.localeCompare(b.company);
     });
-  }, [jobs, statusFilters, levelFilter, textFilter, dateFilter, customDate, sort, showNotInterested, flaggedCompanies, favoriteCompanies, pinnedIds, heldIds]);
+  }, [jobs, statusFilters, levelFilter, textFilter, dateFilter, customDate, sort, showNotInterested, emailsToVerify, flaggedCompanies, favoriteCompanies, pinnedIds, heldIds]);
 
   // Stage counts match the jobs that are actually reachable in the list, so
   // they exclude not-interested companies unless those are being shown.
@@ -1121,7 +1135,8 @@ export default function App() {
     statusFilters.length
     + (levelFilter ? 1 : 0)
     + (dateFilter !== 'any' ? 1 : 0)
-    + (showNotInterested ? 1 : 0);
+    + (showNotInterested ? 1 : 0)
+    + (emailsToVerify ? 1 : 0);
   const filtersActive = flyoutFilterCount > 0 || Boolean(textFilter.trim());
 
   const clearFilters = () => {
@@ -1130,7 +1145,19 @@ export default function App() {
     setTextFilter('');
     setDateFilter('any');
     setShowNotInterested(false);
+    setEmailsToVerify(false);
   };
+
+  // Emails waiting to be verified: the notice on the Jobs page, and the count in the rail.
+  const toVerify = stats?.emailsToVerify ?? 0;
+  // Hidden until there are more than when Hide was pressed.
+  const [noticeHidden, setNoticeHidden] = useState({ personId, count: 0 });
+  useEffect(() => {
+    setNoticeHidden(h => (h.personId === personId && toVerify < h.count ? { ...h, count: toVerify } : h));
+  }, [personId, toVerify]);
+  const showEmailsNotice = toVerify > (noticeHidden.personId === personId ? noticeHidden.count : 0);
+  // The jobs the filter would show, once the other filters are cleared.
+  const toVerifyJobs = jobs.filter(j => j.emails_to_verify > 0 && !flaggedCompanies.has(j.company) && !HIDDEN_STATUSES.includes(j.status)).length;
 
 
   const allCount = STATUSES.reduce((count, stage) => count + (HIDDEN_STATUSES.includes(stage) ? 0 : tileCounts[stage]), 0);
@@ -1141,8 +1168,7 @@ export default function App() {
   const iconsOnly = wide && (railMode === 'icons' || squeezed);
   const railTip = (label, count?) => (iconsOnly ? (count == null ? label : `${label} (${count})`) : undefined);
 
-  // Emails waiting to be verified.
-  const railCount = (label) => (label === 'Emails' && stats?.emailsToVerify ? stats.emailsToVerify : null);
+  const railCount = (label) => (label === 'Emails' && toVerify ? toVerify : null);
 
   const stageButton = stage => {
     const label = stage === 'new' ? 'New' : stage;
@@ -1281,7 +1307,7 @@ export default function App() {
               title={railTip(label, railCount(label))} aria-label={railTip(label, railCount(label))}
               onClick={() => navigate(label.toLowerCase())}>
               <Icon name={label} /><span className="rail-label">{label}</span>
-              {railCount(label) != null && <span className="rail-count" title="To verify">{railCount(label)}</span>}
+              {railCount(label) != null && <span className="rail-count to-verify" title="To verify">{railCount(label)}</span>}
             </button>
           ))}
         </nav>
@@ -1327,6 +1353,17 @@ export default function App() {
       <div role="status" className={savedFlash ? 'saved-flash visible' : 'saved-flash'}>{savedFlash && '✓ Saved'}</div>
       {error && <div className="error-banner">{error} <button type="button" className="link-btn" onClick={() => setError(null)}>Dismiss</button></div>}
 
+      {jobsView && !editingJob && showEmailsNotice && (
+        <EmailsNotice
+          count={toVerify}
+          jobCount={toVerifyJobs}
+          filtered={emailsToVerify}
+          onReview={() => navigate('emails')}
+          onFilter={() => confirmLeaveApplied(() => { clearFilters(); setEmailsToVerify(true); setDetailOpen(false); })}
+          onHide={() => setNoticeHidden({ personId, count: toVerify })}
+        />
+      )}
+
       {editJobPage && !activeCompany && (
         <div className="company-page add-job-page">
           <button className="clear-btn back-btn" onClick={closeEditJobPage}>{window.opener ? '✕ Close' : '← Back to jobs'}</button>
@@ -1344,7 +1381,7 @@ export default function App() {
               const updated = await updateJob(editJobPage.id, fields);
               setEditJobPage(updated);
               autoDocs(editJobPage, updated);
-              setJobs(prev => prev.map(j => (j.id === updated.id ? updated : j)));
+              setJobs(prev => prev.map(j => (j.id === updated.id ? { ...j, ...updated } : j)));
               flashSaved();
             }}
             onClose={closeEditJobPage}
@@ -1518,6 +1555,8 @@ export default function App() {
               setCustomDate={setCustomDate}
               showNotInterested={showNotInterested}
               setShowNotInterested={setShowNotInterested}
+              emailsToVerify={emailsToVerify}
+              setEmailsToVerify={setEmailsToVerify}
               activeCount={flyoutFilterCount}
             />
             <label className="search-box">
@@ -1545,6 +1584,9 @@ export default function App() {
             )}
             {showNotInterested && (
               <FilterChip onRemove={() => setShowNotInterested(false)}>Incl. not-interested companies</FilterChip>
+            )}
+            {emailsToVerify && (
+              <FilterChip onRemove={() => setEmailsToVerify(false)}>Emails to verify</FilterChip>
             )}
             {filtersActive && (
               <button className="clear-btn" onClick={clearFilters}>
