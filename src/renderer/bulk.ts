@@ -80,6 +80,10 @@ export function assistantStatus(state: any): string {
   return { starting: 'Starting…', working: 'Working…', idle: 'Ready', stopped: 'Stopped' }[state.status] ?? '';
 }
 
+/** Whether Claude is busy: not when it waits on the person, on signing in, or on being carried on. */
+export const assistantBusy = (state: any): boolean =>
+  Boolean(state && !state.signIn && !state.pending.length && !state.paused && ['starting', 'working'].includes(state.status));
+
 /** Whether a question on screen is about this job (Claude puts the job's number in it). */
 export const asksAbout = (pending: any[], jobId: number) =>
   pending.some(p => new RegExp(`#${jobId}(?!\\d)`).test(`${p.question?.header} ${p.question?.question}`));

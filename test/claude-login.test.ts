@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { AssistantSession } from "../src/main/assistant-session.js";
 import { claudeLogin, type LoginProgress } from "../src/providers/claude-login.js";
-import { assistantStatus } from "../src/renderer/bulk.js";
+import { assistantBusy, assistantStatus } from "../src/renderer/bulk.js";
 
 // Signing Claude Code in from the assistant's panel (providers/claude-login.ts), with a stand-in
 // that prints what `claude auth login` does.
@@ -54,4 +54,12 @@ test("the panel's header tells of the sign-in, which is over once Claude starts 
   expect(assistantStatus(s.state)).toBe("Signing in…");
   s.restarting();
   expect(s.state).toMatchObject({ status: "starting", signIn: undefined });
+});
+
+test("the assistant looks busy only while Claude works, not while it waits on the person", () => {
+  const working = { status: "working", pending: [] };
+  expect(assistantBusy(working)).toBe(true);
+  expect(assistantBusy({ ...working, status: "starting" })).toBe(true);
+  for (const state of [null, { ...working, status: "idle" }, { ...working, status: "stopped" }, { ...working, paused: true },
+    { ...working, pending: [{ id: 1 }] }, { ...working, signIn: { status: "needed" } }]) expect(assistantBusy(state)).toBe(false);
 });

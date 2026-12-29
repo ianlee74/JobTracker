@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ASSISTANT_WIDTH, asksAbout, assistantMax, assistantStatus, canInterview, clampAssistant, draftText, lengthText, questionAnswer, resumeLabel, unfinished } from './bulk';
+import { ASSISTANT_WIDTH, asksAbout, assistantBusy, assistantMax, assistantStatus, canInterview, clampAssistant, draftText, lengthText, questionAnswer, resumeLabel, unfinished } from './bulk';
 import { SignInCard } from './ClaudeSignIn';
 import Icon from './Icon';
 import { dollars, rangeText, salaryAmounts, salaryProblems } from '../shared/salary';
@@ -48,6 +48,7 @@ export default function Assistant({ state, queue, onCall, onStart, stopped, onRe
       {!state?.items?.length && <p className="settings-hint">{'Tick jobs in the jobs list and choose Start applying. Once their documents are ready, Claude fills in the applications in Chrome and asks its questions here.'}
         {left.length > 0 && ' ' + left.map(q => '#' + q.job_id).join(', ') + (left.length === 1 ? ' is' : ' are') + ' left from before.'}</p>}
       {state?.items?.map(item => <Message key={item.id} item={item} />)}
+      {assistantBusy(state) && <Sniffing />}
     </div>
 
     {state?.signIn && <SignInCard now={state.signIn} />}
@@ -74,6 +75,27 @@ export default function Assistant({ state, queue, onCall, onStart, stopped, onRe
       </div>
     </form>
   </aside>;
+}
+
+// Shown below the last message while Claude is busy: paw prints and a phrase that changes. Hidden
+// from screen readers, which hear the status in the panel's header.
+const SNIFFING = ['Sniffing…', 'On the trail…', 'Following the scent…', 'Nose to the ground…', 'Digging in…'];
+function Sniffing() {
+  const [phrase, setPhrase] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setPhrase(n => (n + 1) % SNIFFING.length), 4000);
+    return () => clearInterval(timer);
+  }, []);
+  return <div className="assistant-busy" aria-hidden="true">
+    {[0, 1, 2, 3].map(i => <svg key={i} viewBox="0 0 24 24">
+      <g transform="rotate(90 12 12)">
+        <ellipse cx="12" cy="16" rx="5.5" ry="4.8" />
+        <ellipse cx="4.5" cy="10.5" rx="2.2" ry="3" /><ellipse cx="9.2" cy="6" rx="2.2" ry="3.1" />
+        <ellipse cx="14.8" cy="6" rx="2.2" ry="3.1" /><ellipse cx="19.5" cy="10.5" rx="2.2" ry="3" />
+      </g>
+    </svg>)}
+    <span>{SNIFFING[phrase]}</span>
+  </div>;
 }
 
 // The panel's left edge: drag it, use the arrow keys, or double-click for the standard width.
