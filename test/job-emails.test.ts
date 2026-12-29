@@ -79,6 +79,17 @@ describe("without an AI provider", () => {
     expect(status()).toBe("Applied");
   });
 
+  test("a job counts its emails to verify, also one behind a later email", async () => {
+    const { take, emails, db, person } = await open();
+    const listed = () => (db.listJobs({ personId: person }) as any[])[0];
+    expect(listed().emails_to_verify).toBe(0);
+    const invite = await take({ body: INVITE, receivedAt: "2026-12-01T10:00:00.000Z" });
+    await take({ body: ACK, receivedAt: "2026-12-02T10:00:00.000Z" });
+    expect(listed()).toMatchObject({ email_review: "none", emails_to_verify: 1 });
+    emails.dismissEmail(invite.id);
+    expect(listed().emails_to_verify).toBe(0);
+  });
+
   test("an email is kept once, unrelated ones not at all", async () => {
     const { take, emails, person } = await open();
     const m = mail({ body: ACK });

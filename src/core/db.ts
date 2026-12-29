@@ -1132,12 +1132,13 @@ export function listJobs({ personId, status, company, level, q, since, until, li
   // interview_count lets the UI offer the Interviews page on a job that has
   // moved past Interviewing but still has its interview records.
   // email_kind and email_review: what the employer's latest telling email says and whether it
-  // has been verified (core/job-emails.ts).
+  // has been verified (core/job-emails.ts). emails_to_verify also counts those behind a later one.
   const telling = (col) => `(SELECT ${col} FROM job_emails e WHERE e.job_id = jobs.id AND e.review != 'dismissed' AND e.kind != 'sent' ORDER BY e.kind = 'other', e.received_at DESC, e.id DESC LIMIT 1)`;
   let sql = `SELECT jobs.*,
     ${telling('e.kind')} AS email_kind,
     ${telling('e.review')} AS email_review,
     (SELECT COUNT(*) FROM job_emails e WHERE e.job_id = jobs.id AND e.review != 'dismissed') AS email_count,
+    (SELECT COUNT(*) FROM job_emails e WHERE e.job_id = jobs.id AND e.review = 'pending') AS emails_to_verify,
     (SELECT GROUP_CONCAT(kind) FROM job_documents d WHERE d.job_id = jobs.id) AS doc_kinds,
     (SELECT COUNT(*) FROM interview_jobs i WHERE i.job_id = jobs.id) AS interview_count,
     (SELECT name FROM people WHERE people.id = jobs.person_id) AS person_name

@@ -12,9 +12,11 @@ const colorOf = (kind) => STATUS_COLORS[EMAIL_KINDS[kind]?.status ?? ''] ?? 'var
 export function EmailTag({ job }: any) {
   if (!job.email_kind) return null;
   const { label } = EMAIL_KINDS[job.email_kind as EmailKind];
-  const pending = job.email_review === 'pending';
+  const pending = job.emails_to_verify > 0;
+  const latestPending = job.email_review === 'pending';
   return <span className="email-tag" style={{ color: colorOf(job.email_kind) }}
-    title={pending ? `An email says: ${label}. Verify it on the job's Emails tab.` : `Latest from the employer: ${label}`}>
+    title={latestPending ? `An email says: ${label}. Verify it on the job's Emails tab.`
+      : `Latest from the employer: ${label}${pending ? ". An earlier email needs verifying on the job's Emails tab." : ''}`}>
     ✉ {label}{pending && ' · verify'}
   </span>;
 }
@@ -106,6 +108,16 @@ function Email({ email, jobs, showJob, onOpenJob }: any) {
       {dismissed && <button type="button" className="clear-btn" disabled={busy} onClick={() => run(() => restoreEmail(email.id))}>Put back</button>}
     </div>}
   </article>;
+}
+
+/** On the Jobs page: emails wait to be verified. jobCount: how many of the listed jobs they are about. */
+export function EmailsNotice({ count, jobCount, filtered, onReview, onFilter, onHide }: any) {
+  return <div className="emails-notice" role="status">
+    <span>✉ <b>{count === 1 ? '1 email needs' : `${count} emails need`} verifying.</b></span>
+    <button type="button" className="clear-btn" onClick={onReview}>Review emails</button>
+    {jobCount > 0 && !filtered && <button type="button" className="clear-btn" onClick={onFilter}>Show {jobCount === 1 ? 'the job' : `the ${jobCount} jobs`}</button>}
+    <button type="button" className="link-btn" title="Until another email comes in" onClick={onHide}>Hide</button>
+  </div>;
 }
 
 function useEmails(query) {
