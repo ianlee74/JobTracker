@@ -16,7 +16,7 @@ export function NoteInput({ job, field = 'note', placeholder = 'Add a note...', 
   const latest = useRef(value);
   const box = useRef<any>(null);
 
-  // Sync external note changes (edit modal, MCP refresh) — but never while the
+  // Sync external note changes (edit form, MCP refresh) — but never while the
   // user is typing here, so in-flight keystrokes aren't clobbered.
   useEffect(() => {
     if (document.activeElement !== box.current) {
@@ -74,7 +74,7 @@ function MissingSkillsInput({ job, knownSkills, onUpdate, onDone }: any) {
   const latest = useRef(stored);
   const editing = useRef(false); // true between the first change and the commit
 
-  // Sync external changes (edit modal, MCP refresh) — but never mid-edit, so
+  // Sync external changes (edit form, MCP refresh) — but never mid-edit, so
   // in-flight keystrokes aren't clobbered.
   useEffect(() => {
     if (!editing.current) {
@@ -206,7 +206,7 @@ export function AppliedDetails({ job, prompt, onUpdate, onDone }: any) {
 
   useEffect(() => { if (prompt) setOpen(true); }, [prompt]);
 
-  // Sync external changes (edit modal, MCP refresh) — but never while the
+  // Sync external changes (edit form, MCP refresh) — but never while the
   // user is typing here, so in-flight keystrokes aren't clobbered.
   useEffect(() => {
     if (!wrap.current?.contains(document.activeElement)) {
@@ -799,7 +799,7 @@ function SortableHeader({ label, sortKey, sort, onSort, width }: any) {
 // prompt (rejection reason, application details) hasn't been completed yet.
 // companyReferrals: company name -> names of past referrers, for the
 // Referred-by drop-down.
-export default function JobTable({ selectedIds = new Set(), onToggleSelect = () => {}, jobs, logos, sort, onSort, knownSkills = [], promptIds = new Set(), onUpdate, onPromptDone, onStatusFocus = () => {}, onStatusBlur = () => {}, onDelete, onEdit, onOpenCompany, onOpenInterviews, onGenerate, onUploadDocument, onDeleteDocuments, generatingIds, flaggedCompanies, favoriteCompanies, companyReferrals = new Map(), applyRows = new Map(), isAdmin = true }: any) {
+export default function JobTable({ selectedIds = new Set(), onToggleSelect = () => {}, jobs, logos, sort, onSort, knownSkills = [], promptIds = new Set(), onUpdate, onPromptDone, onStatusFocus = () => {}, onStatusBlur = () => {}, onDelete, onEdit, onOpenCompany, onOpenInterviews, onGenerate, generateForm, onUploadDocument, onDeleteDocuments, generatingIds, flaggedCompanies, favoriteCompanies, companyReferrals = new Map(), applyRows = new Map(), isAdmin = true }: any) {
   const wide = useWideLayout();
   if (!jobs.length) {
     return <div className="empty-state">No jobs match the current filters.</div>;
@@ -823,8 +823,8 @@ export default function JobTable({ selectedIds = new Set(), onToggleSelect = () 
         </thead>
         <tbody>
           {jobs.map(job => (
+            <React.Fragment key={job.id}>
             <JobRow
-              key={job.id}
               job={job}
               selected={selectedIds.has(job.id)}
               onToggleSelect={onToggleSelect}
@@ -850,6 +850,8 @@ export default function JobTable({ selectedIds = new Set(), onToggleSelect = () 
               companyNotInterested={flaggedCompanies.has(job.company)}
               companyFavorite={favoriteCompanies.has(job.company)}
             />
+            {generateForm?.jobId === job.id && <tr className="form-row"><td colSpan={wide ? 9 : 10}>{generateForm.form}</td></tr>}
+            </React.Fragment>
           ))}
         </tbody>
       </table>

@@ -1,5 +1,5 @@
 import { apiUrl } from './desktop';
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useId, useMemo, useRef, useState } from 'react';
 import ConfirmButton from './InlineConfirm';
 
 // Where a contact's photo is served; the timestamp makes each version's URL
@@ -93,7 +93,7 @@ function PhotoPicker({ src, onPick, onRemove, onError }: any) {
   );
 }
 
-// Add / edit form for one contact, in a modal. `contact` is null when adding
+// Add / edit form for one contact, shown in the page. `contact` is null when adding
 // (`initial` then pre-fills fields, e.g. the name typed in an attendee
 // picker and the job's company). Errors from onSubmit show in the form.
 export function ContactForm({ contact, initial = {}, companies = [], onSubmit, onDelete, onClose, isAdmin = true }: any) {
@@ -108,6 +108,7 @@ export function ContactForm({ contact, initial = {}, companies = [], onSubmit, o
     note: from.note || ''
   });
   // undefined: keep the saved photo; null: remove it; a data: URL: replace it.
+  const companiesId = useId(); // several forms can be open
   const [photo, setPhoto] = useState<any>(undefined);
   const [error, setError] = useState<any>(null);
   const [saving, setSaving] = useState(false);
@@ -138,68 +139,66 @@ export function ContactForm({ contact, initial = {}, companies = [], onSubmit, o
   };
 
   return (
-    <div className="modal-backdrop" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <form className="add-job-form contact-form" onSubmit={handleSubmit} onPaste={handlePaste}>
-        <div className="form-title">{contact ? `Edit: ${contact.name}` : 'Add contact'}</div>
-        {error && <div className="error-banner">{error}</div>}
-        <PhotoPicker
-          src={photoSrc}
-          onPick={(url) => { setError(null); setPhoto(url); }}
-          onRemove={() => setPhoto(null)}
-          onError={setError}
-        />
-        <div className="form-grid">
-          <label>
-            Name
-            <input autoFocus value={fields.name} onChange={set('name')} placeholder="Full name" />
-          </label>
-          <label>
-            Title
-            <input value={fields.title} onChange={set('title')} placeholder="e.g. Senior Technical Recruiter" />
-          </label>
-          <label>
-            Company
-            <input list="contact-companies" value={fields.company} onChange={set('company')} placeholder="Where they work" />
-            <datalist id="contact-companies">
-              {companies.map(c => <option key={c} value={c} />)}
-            </datalist>
-          </label>
-          <label>
-            Email
-            <input type="email" value={fields.email} onChange={set('email')} placeholder="name@company.com" />
-          </label>
-          <label>
-            Phone
-            <input value={fields.phone} onChange={set('phone')} />
-          </label>
-          <label>
-            LinkedIn
-            <input value={fields.linkedin} onChange={set('linkedin')} placeholder="https://www.linkedin.com/in/…" />
-          </label>
-          <label className="span-2">
-            Notes
-            <textarea value={fields.note} onChange={set('note')} placeholder="Anything worth remembering — how you met, what they care about, follow-ups owed" />
-          </label>
-        </div>
-        <div className="form-actions">
-          <button type="submit" className="primary-btn" disabled={saving || !fields.name.trim()}>
-            {saving ? 'Saving…' : contact ? 'Save changes' : 'Add contact'}
-          </button>
-          <button type="button" className="clear-btn" onClick={onClose}>Cancel</button>
-          {contact && isAdmin && onDelete && (
-            <ConfirmButton
-              key={contact.id}
-              className="clear-btn contact-delete-btn"
-              ask={`Delete ${contact.name}?${contact.interview_count ? ` They are listed as an attendee of ${contact.interview_count} interview${contact.interview_count === 1 ? '' : 's'}; they will be removed from those.` : ''}`}
-              yes="Delete"
-              onConfirm={() => onDelete(contact)}
-            >
-              Delete
-            </ConfirmButton>
-          )}
-        </div>
-      </form>
-    </div>
+    <form className="add-job-form contact-form" onSubmit={handleSubmit} onPaste={handlePaste}>
+      <div className="form-title">{contact ? `Edit: ${contact.name}` : 'Add contact'}</div>
+      {error && <div className="error-banner">{error}</div>}
+      <PhotoPicker
+        src={photoSrc}
+        onPick={(url) => { setError(null); setPhoto(url); }}
+        onRemove={() => setPhoto(null)}
+        onError={setError}
+      />
+      <div className="form-grid">
+        <label>
+          Name
+          <input autoFocus value={fields.name} onChange={set('name')} placeholder="Full name" />
+        </label>
+        <label>
+          Title
+          <input value={fields.title} onChange={set('title')} placeholder="e.g. Senior Technical Recruiter" />
+        </label>
+        <label>
+          Company
+          <input list={companiesId} value={fields.company} onChange={set('company')} placeholder="Where they work" />
+          <datalist id={companiesId}>
+            {companies.map(c => <option key={c} value={c} />)}
+          </datalist>
+        </label>
+        <label>
+          Email
+          <input type="email" value={fields.email} onChange={set('email')} placeholder="name@company.com" />
+        </label>
+        <label>
+          Phone
+          <input value={fields.phone} onChange={set('phone')} />
+        </label>
+        <label>
+          LinkedIn
+          <input value={fields.linkedin} onChange={set('linkedin')} placeholder="https://www.linkedin.com/in/…" />
+        </label>
+        <label className="span-2">
+          Notes
+          <textarea value={fields.note} onChange={set('note')} placeholder="Anything worth remembering — how you met, what they care about, follow-ups owed" />
+        </label>
+      </div>
+      <div className="form-actions">
+        <button type="submit" className="primary-btn" disabled={saving || !fields.name.trim()}>
+          {saving ? 'Saving…' : contact ? 'Save changes' : 'Add contact'}
+        </button>
+        <button type="button" className="clear-btn" onClick={onClose}>Cancel</button>
+        {contact && isAdmin && onDelete && (
+          <ConfirmButton
+            key={contact.id}
+            className="clear-btn contact-delete-btn"
+            ask={`Delete ${contact.name}?${contact.interview_count ? ` They are listed as an attendee of ${contact.interview_count} interview${contact.interview_count === 1 ? '' : 's'}; they will be removed from those.` : ''}`}
+            yes="Delete"
+            onConfirm={() => onDelete(contact)}
+          >
+            Delete
+          </ConfirmButton>
+        )}
+      </div>
+    </form>
   );
 }
 
@@ -210,13 +209,14 @@ export function ContactForm({ contact, initial = {}, companies = [], onSubmit, o
 export default function ContactsPage({ contacts, companies, isAdmin = true, onAdd, onSave, onDelete, onOpenCompany }: any) {
   const [text, setText] = useState('');
   const [adding, setAdding] = useState(false);
-  const [editing, setEditing] = useState<any>(null);
+  const [open, setOpen] = useState<any[]>([]); // the contacts being edited, each under its row
 
   const visible = useMemo(() => {
     const q = text.trim().toLowerCase();
     if (!q) return contacts;
-    return contacts.filter(c => [c.name, c.title, c.company, c.email, c.note].some(v => (v || '').toLowerCase().includes(q)));
-  }, [contacts, text]);
+    return contacts.filter(c => open.includes(c.id) || [c.name, c.title, c.company, c.email, c.note].some(v => (v || '').toLowerCase().includes(q)));
+  }, [contacts, text, open]);
+  const close = (id) => setOpen(now => now.filter(x => x !== id));
 
   const companyNames = useMemo(() => companies.map(c => c.name), [companies]);
 
@@ -236,6 +236,14 @@ export default function ContactsPage({ contacts, companies, isAdmin = true, onAd
         <button className="add-job-btn add-company-btn" onClick={() => setAdding(true)} title="Add a contact">+ Add contact</button>
       </div>
 
+      {adding && (
+        <ContactForm
+          companies={companyNames}
+          onSubmit={async (fields) => { await onAdd(fields); setAdding(false); }}
+          onClose={() => setAdding(false)}
+        />
+      )}
+
       <div className="table-wrap">
         <table className="companies-table contacts-table">
           <thead>
@@ -254,7 +262,8 @@ export default function ContactsPage({ contacts, companies, isAdmin = true, onAd
               <tr><td className="companies-empty" colSpan={7}>{contacts.length ? 'No contacts match the filter.' : 'No contacts yet — add the recruiters and interviewers you meet, or add them as attendees on an interview.'}</td></tr>
             )}
             {visible.map(c => (
-              <tr key={c.id} className="contact-row" onClick={() => setEditing(c)} title="Edit this contact">
+              <React.Fragment key={c.id}>
+              <tr className="contact-row" onClick={() => setOpen(now => (now.includes(c.id) ? now : [...now, c.id]))} title="Edit this contact">
                 <td className="cell-company"><span className="contact-name-cell"><ContactAvatar contact={c} />{c.name}</span></td>
                 <td>{c.title || <span className="muted">—</span>}</td>
                 <td>
@@ -271,28 +280,21 @@ export default function ContactsPage({ contacts, companies, isAdmin = true, onAd
                 </td>
                 <td>{c.interview_count || <span className="muted">—</span>}</td>
               </tr>
+              {open.includes(c.id) && <tr className="form-row"><td colSpan={7}>
+                <ContactForm
+                  contact={c}
+                  companies={companyNames}
+                  isAdmin={isAdmin}
+                  onSubmit={async (fields) => { await onSave(c.id, fields); close(c.id); }}
+                  onDelete={async () => { await onDelete(c.id); close(c.id); }}
+                  onClose={() => close(c.id)}
+                />
+              </td></tr>}
+              </React.Fragment>
             ))}
           </tbody>
         </table>
       </div>
-
-      {adding && (
-        <ContactForm
-          companies={companyNames}
-          onSubmit={async (fields) => { await onAdd(fields); setAdding(false); }}
-          onClose={() => setAdding(false)}
-        />
-      )}
-      {editing && (
-        <ContactForm
-          contact={editing}
-          companies={companyNames}
-          isAdmin={isAdmin}
-          onSubmit={async (fields) => { await onSave(editing.id, fields); setEditing(null); }}
-          onDelete={async (contact) => { await onDelete(contact.id); setEditing(null); }}
-          onClose={() => setEditing(null)}
-        />
-      )}
     </div>
   );
 }

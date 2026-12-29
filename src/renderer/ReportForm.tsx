@@ -8,7 +8,7 @@ const GONE = 'The sign-in to GitHub was cancelled.';
 
 /**
  * A bug report or feature request, sent from here as a GitHub issue (src/main/feedback.ts). In the
- * title bar's dialog, and in the assistant's panel around a report Claude drafted. The first time
+ * title bar's panel, and in the assistant's panel around a report Claude drafted. The first time
  * the person signs in to GitHub with a code; the report goes out by itself after that.
  * onSent gets what happened: the issue, or null when GitHub's own page was opened instead.
  * askDiscard: Cancel asks in the form, in place of its buttons, before what was written is dropped.
@@ -90,16 +90,14 @@ export default function ReportForm({ initial, onKeep, onSent, onCancel, askDisca
 }
 
 /** Title bar → Report a bug or request a feature. */
-export function ReportDialog({ onClose }: any) {
+export function ReportPanel({ onClose }: any) {
   const [sent, setSent] = useState<any>(undefined);
-  return <div className="modal-backdrop">
-    <div className="add-job-form report-dialog" role="dialog" aria-modal="true" aria-labelledby="report-title">
-      <div className="form-title" id="report-title">{sent === undefined ? 'Report a bug or request a feature' : sent ? 'Thank you, your report was sent' : 'Finish on GitHub'}</div>
-      {sent === undefined ? <ReportForm askDiscard onSent={setSent} onCancel={onClose} /> : <>
-        <p>{sent ? <>It is number {sent.number} in JobTracker's list. <button type="button" className="link-btn" onClick={() => void desktop!.call('openWeb', { url: sent.url })}>View it on GitHub</button></>
-          : 'The report is filled in on the page that opened in your browser. Sign in there if asked, then submit it.'}</p>
-        <div className="form-actions"><button type="button" className="primary-btn" autoFocus onClick={onClose}>Close</button></div>
-      </>}
-    </div>
+  return <div className="add-job-form report-panel" role="region" aria-labelledby="report-title">
+    <div className="form-title" id="report-title">{sent === undefined ? 'Report a bug or request a feature' : sent ? 'Thank you, your report was sent' : 'Finish on GitHub'}</div>
+    {sent === undefined ? <ReportForm askDiscard onSent={setSent} onCancel={onClose} /> : <>
+      <p>{sent ? <>It is number {sent.number} in JobTracker's list. <button type="button" className="link-btn" onClick={() => void desktop!.call('openWeb', { url: sent.url })}>View it on GitHub</button></>
+        : 'The report is filled in on the page that opened in your browser. Sign in there if asked, then submit it.'}</p>
+      <div className="form-actions"><button type="button" className="primary-btn" autoFocus onClick={onClose}>Close</button></div>
+    </>}
   </div>;
 }

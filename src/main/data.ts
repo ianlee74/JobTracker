@@ -70,27 +70,24 @@ export function backupNow() {
   return backupDatabase(files.db(), backupsDir());
 }
 
-/** Import (the setup wizard, Settings → Data): chosen now, done at the next start (the database must be closed). */
-export async function scheduleImport(owner: BrowserWindow | null) {
-  const suggested = looksLikeDataFolder(OLD_DEFAULT) ? { defaultPath: OLD_DEFAULT } : {};
-  const picked = await dialog.showOpenDialog(owner ?? undefined!, { title: "Choose a JobTracker data folder to import", properties: ["openDirectory"], ...suggested });
-  if (picked.canceled || !picked.filePaths[0]) return { cancelled: true };
-  const from = picked.filePaths[0];
+/**
+ * Import (the setup wizard, Settings → Data): chosen now, done at the next start (the database must
+ * be closed). Replacing data takes two calls: the first returns the folder as `confirm`, and the
+ * page asks and sends it back as `confirmed`.
+ */
+export async function scheduleImport(owner: BrowserWindow | null, confirmed = "") {
+  let from = confirmed;
+  if (!from) {
+    const suggested = looksLikeDataFolder(OLD_DEFAULT) ? { defaultPath: OLD_DEFAULT } : {};
+    const picked = await dialog.showOpenDialog(owner ?? undefined!, { title: "Choose a JobTracker data folder to import", properties: ["openDirectory"], ...suggested });
+    if (picked.canceled || !picked.filePaths[0]) return { cancelled: true };
+    from = picked.filePaths[0];
+  }
   if (!looksLikeDataFolder(from)) throw new Error("That folder has no jobtracker.db.");
   if (path.resolve(from).toLowerCase() === path.resolve(dataDir()).toLowerCase()) throw new Error("That is JobTracker's own data folder.");
   // A pristine database (the first-run wizard) has nothing to replace, so it doesn't ask.
   const { isPristine } = await import("../core/setup.js");
-  if (!isPristine()) {
-    const ok = await dialog.showMessageBox(owner ?? undefined!, {
-      type: "warning",
-      message: "Replace JobTracker's data with this folder?",
-      detail: `${from}\n\nThe current database is kept in data\\backups. JobTracker restarts to import.`,
-      buttons: ["Import and restart", "Cancel"],
-      defaultId: 0,
-      cancelId: 1,
-    });
-    if (ok.response !== 0) return { cancelled: true };
-  }
+  if (!confirmed && !isPristine()) return { confirm: from };
   fs.writeFileSync(marker(), JSON.stringify({ from }));
   setTimeout(() => {
     app.relaunch();

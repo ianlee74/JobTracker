@@ -695,22 +695,9 @@ tr:hover .referral-summary.referral-empty, .referral-summary.referral-empty:focu
 .delete-btn:hover { color: #dc2626; background: rgba(220, 38, 38, 0.08); }
 .edit-btn:hover { color: var(--accent); background: rgba(37, 99, 235, 0.08); }
 
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.45);
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding: 40px 16px;
-  overflow-y: auto;
-  z-index: 50;
-}
-.modal-backdrop .add-job-form { margin-bottom: 0; }
-
 .whats-new { max-width: 620px; }
 .whats-new > p { margin: -6px 0 12px; }
-.whats-new-list { max-height: calc(100vh - 260px); overflow-y: auto; }
+.whats-new-list { max-height: 30vh; overflow-y: auto; }
 .whats-new-list h3 { margin: 0 0 4px; font-size: 14px; }
 .whats-new-list h3 span { margin-left: 8px; font-size: 12px; font-weight: 400; color: var(--text-muted); }
 .whats-new-list ul { margin: 0 0 14px; padding-left: 20px; font-size: 13px; line-height: 1.5; }
@@ -1121,7 +1108,7 @@ tr:hover .referral-summary.referral-empty, .referral-summary.referral-empty:focu
 
 .skills-menu {
   /* Portaled to <body> at fixed viewport coordinates (set inline) so it sits
-     above the edit modal and outside the table wrapper's scroll clipping. */
+     above the edit form and outside the table wrapper's scroll clipping. */
   position: fixed;
   z-index: 70;
   min-width: 200px;
@@ -1651,7 +1638,7 @@ tr:hover .referral-summary.referral-empty, .referral-summary.referral-empty:focu
 .limits-line { flex-direction: row !important; gap: 22px; flex-wrap: wrap; padding-top: 6px; }
 .limits-line label { display: flex; align-items: center; gap: 8px; font-size: 15px; }
 .settings-field .limits-line input, .limits-line input { width: 76px; padding: 6px 9px; }
-.fill-dialog { max-width: 980px; }
+.fill-panel { max-width: 980px; }
 .fill-text { width: 100%; padding: 9px 12px; border: 1px solid var(--control-border); border-radius: 8px; background: var(--bg); color: var(--text); font: 400 14px var(--body-font); margin: 8px 0; }
 .fill-proposals { display: flex; flex-direction: column; gap: 8px; max-height: 60vh; overflow-y: auto; margin: 8px 0 12px; }
 .fill-row { display: grid; grid-template-columns: 22px 150px 1fr 1fr; gap: 10px; align-items: start; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }

@@ -37,12 +37,12 @@ export const searchPayload = (v) => ({
   search_max_minutes: Number(v.search_max_minutes) || 30
 });
 
-// The fields a dialog row can fill; the home area sits inside the structured requirements.
+// The fields a proposal can fill; the home area sits inside the structured requirements.
 const AREA = { key: 'area', label: 'Where you live' };
 const valueOf = (v, key) => (key === 'area' ? v.search_criteria.area : v[key]);
 
 /** The AI's proposals next to the current values, from pasted text or (resumeOf = person id) their resume. */
-function FillDialog({ current, resumeOf, onApply, onClose }: any) {
+function FillPanel({ current, resumeOf, onApply, onClose }: any) {
   const rows = resumeOf ? [...SEARCH_FIELDS.filter(f => (DRAFT_KEYS as readonly string[]).includes(f.key)), AREA] : SEARCH_FIELDS;
   const [text, setText] = useState(current.search_instructions || '');
   const [busy, setBusy] = useState(false);
@@ -64,7 +64,7 @@ function FillDialog({ current, resumeOf, onApply, onClose }: any) {
     }
   };
 
-  // The resume needs no text first: read it as the dialog opens.
+  // The resume needs no text first: read it as the panel opens.
   const asked = useRef(false);
   useEffect(() => { if (resumeOf && !asked.current) { asked.current = true; propose(); } }, []);
 
@@ -75,54 +75,52 @@ function FillDialog({ current, resumeOf, onApply, onClose }: any) {
   };
 
   return (
-    <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget && !busy) onClose(); }}>
-      <div className="add-job-form fill-dialog" role="dialog" aria-modal="true" aria-labelledby="fill-title">
-        <div className="form-title" id="fill-title">{resumeOf ? 'Update from your resume' : 'Fill fields from text'}</div>
-        {!proposal && resumeOf ? (
-          <>
-            {error ? <div className="error-banner">{error}</div> : <p role="status"><span className="spinner" aria-hidden="true" /> Reading your resume…</p>}
-            <div className="settings-actions-inline">
-              {error && <button type="button" className="primary-btn" onClick={propose} disabled={busy}>Try again</button>}
-              <button type="button" className="clear-btn" onClick={onClose}>Cancel</button>
-            </div>
-          </>
-        ) : !proposal ? (
-          <>
-            <p className="settings-hint">Paste anything that describes this search: an old search skill, notes, or a resume summary. The AI proposes a value for each field; you choose what to keep. Nothing is saved until you save settings.</p>
-            <textarea className="fill-text" rows={14} value={text} onChange={e => setText(e.target.value)} disabled={busy} autoFocus />
-            {error && <div className="error-banner">{error}</div>}
-            <div className="settings-actions-inline">
-              <button type="button" className="primary-btn" onClick={propose} disabled={busy || !text.trim()}>{busy ? 'Reading…' : 'Propose values'}</button>
-              <button type="button" className="clear-btn" onClick={onClose} disabled={busy}>Cancel</button>
-            </div>
-          </>
-        ) : (
-          <>
-            <p className="settings-hint">Tick the fields to fill. Unticked fields keep their current value. Nothing is saved until you save settings.</p>
-            <div className="fill-proposals">
-              {rows.map(f => (
-                <label key={f.key} className={`fill-row${proposal[f.key] ? '' : ' empty'}`}>
-                  <input type="checkbox" checked={!!picked[f.key]} disabled={!proposal[f.key]} onChange={e => setPicked(p => ({ ...p, [f.key]: e.target.checked }))} />
-                  <span className="fill-label">{f.label}</span>
-                  <span className="fill-col">
-                    <span className="fill-head">Proposed</span>
-                    <span className="fill-value">{proposal[f.key] || '—'}</span>
-                  </span>
-                  <span className="fill-col">
-                    <span className="fill-head">Now</span>
-                    <span className="fill-value">{valueOf(current, f.key) || '—'}</span>
-                  </span>
-                </label>
-              ))}
-            </div>
-            <div className="settings-actions-inline">
-              <button type="button" className="primary-btn" onClick={apply} disabled={!Object.values(picked).some(Boolean)}>Fill ticked fields</button>
-              {!resumeOf && <button type="button" className="clear-btn" onClick={() => setProposal(null)}>Back</button>}
-              <button type="button" className="clear-btn" onClick={onClose}>Cancel</button>
-            </div>
-          </>
-        )}
-      </div>
+    <div className="add-job-form fill-panel" role="region" aria-labelledby="fill-title">
+      <div className="form-title" id="fill-title">{resumeOf ? 'Update from your resume' : 'Fill fields from text'}</div>
+      {!proposal && resumeOf ? (
+        <>
+          {error ? <div className="error-banner">{error}</div> : <p role="status"><span className="spinner" aria-hidden="true" /> Reading your resume…</p>}
+          <div className="settings-actions-inline">
+            {error && <button type="button" className="primary-btn" onClick={propose} disabled={busy}>Try again</button>}
+            <button type="button" className="clear-btn" onClick={onClose}>Cancel</button>
+          </div>
+        </>
+      ) : !proposal ? (
+        <>
+          <p className="settings-hint">Paste anything that describes this search: an old search skill, notes, or a resume summary. The AI proposes a value for each field; you choose what to keep. Nothing is saved until you save settings.</p>
+          <textarea className="fill-text" rows={14} value={text} onChange={e => setText(e.target.value)} disabled={busy} autoFocus />
+          {error && <div className="error-banner">{error}</div>}
+          <div className="settings-actions-inline">
+            <button type="button" className="primary-btn" onClick={propose} disabled={busy || !text.trim()}>{busy ? 'Reading…' : 'Propose values'}</button>
+            <button type="button" className="clear-btn" onClick={onClose} disabled={busy}>Cancel</button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="settings-hint">Tick the fields to fill. Unticked fields keep their current value. Nothing is saved until you save settings.</p>
+          <div className="fill-proposals">
+            {rows.map(f => (
+              <label key={f.key} className={`fill-row${proposal[f.key] ? '' : ' empty'}`}>
+                <input type="checkbox" checked={!!picked[f.key]} disabled={!proposal[f.key]} onChange={e => setPicked(p => ({ ...p, [f.key]: e.target.checked }))} />
+                <span className="fill-label">{f.label}</span>
+                <span className="fill-col">
+                  <span className="fill-head">Proposed</span>
+                  <span className="fill-value">{proposal[f.key] || '—'}</span>
+                </span>
+                <span className="fill-col">
+                  <span className="fill-head">Now</span>
+                  <span className="fill-value">{valueOf(current, f.key) || '—'}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          <div className="settings-actions-inline">
+            <button type="button" className="primary-btn" onClick={apply} disabled={!Object.values(picked).some(Boolean)}>Fill ticked fields</button>
+            {!resumeOf && <button type="button" className="clear-btn" onClick={() => setProposal(null)}>Back</button>}
+            <button type="button" className="clear-btn" onClick={onClose}>Cancel</button>
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -203,6 +201,7 @@ export default function SearchSettings({ personId, value, onChange, blocker, dir
         <button type="button" className="clear-btn" disabled={!aiReady} title={aiReady ? 'Check these answers for conflicts with each other and with the resume' : 'Set up a provider in AI first'} onClick={() => setReview(n => n + 1)}>Analyze</button>
         <button type="button" className="link-btn" onClick={() => setFillOpen('text')}>Fill fields from text…</button>
       </div>
+      {fillOpen && <FillPanel key={fillOpen} current={value} resumeOf={fillOpen === 'resume' ? personId : null} onApply={(patch) => set(patch)} onClose={() => setFillOpen(false)} />}
       {review > 0 && <SearchReview key={`${personId}-${review}`} personId={personId} value={value} onChange={onChange} discards={discards} onClose={() => setReview(0)} />}
       <p className="settings-hint">Every search checks this person's favorite companies first, then searches everywhere else. To add one, click its ★ in Companies.</p>
       <h3 className="settings-subhead">You and the work</h3>
@@ -251,7 +250,6 @@ export default function SearchSettings({ personId, value, onChange, blocker, dir
           {msg && <span className={msg.ok ? 'settings-ok' : 'settings-warn'}>{msg.text}</span>}
         </div>
       </div>
-      {fillOpen && <FillDialog current={value} resumeOf={fillOpen === 'resume' ? personId : null} onApply={(patch) => set(patch)} onClose={() => setFillOpen(false)} />}
     </section>
   );
 }

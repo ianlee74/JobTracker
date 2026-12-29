@@ -61,7 +61,7 @@
 }
 .workspace { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .secondary, .table-view { padding: var(--gutter); }
-.secondary h1, .secondary h2, .shell .modal-backdrop h2 { font-family: var(--title-font); font-weight: 400; color: var(--heading); }
+.secondary h1, .secondary h2 { font-family: var(--title-font); font-weight: 400; color: var(--heading); }
 .secondary h1 { font-size: 34px; }
 .split { display: grid; grid-template-columns: clamp(365px, 39.6%, 660px) minmax(0,1fr); flex: 1; min-height: 0; }
 
@@ -615,7 +615,7 @@ table .company-mark, .company-header .company-mark {
 .report-code { display: grid; justify-items: start; gap: 8px; padding: 12px; border: 1px solid var(--highlight); border-radius: 8px; }
 .report-code p { margin: 0; }
 .report-code code { font-size: 22px; font-weight: 700; letter-spacing: 2px; user-select: all; }
-.modal-backdrop .report-dialog { max-width: 560px; }
+.report-panel { max-width: 560px; }
 .tb-assistant { position: relative; }
 .tb-dot { position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--recent); }
 
@@ -663,3 +663,16 @@ table .company-mark, .company-header .company-mark {
   position: sticky; top: 0; z-index: 3; padding: 10px 14px; font-size: 15px;
   background: var(--card); border: 1px solid var(--highlight); border-radius: 8px;
 }
+
+/* Panels in the page, where there used to be dialogs: the app's own above everything (App.tsx),
+   a row's form under that row. */
+.page-notices {
+  grid-column: 1 / -1; flex: none; min-width: 0; max-height: 65vh; overflow: auto;
+  display: flex; flex-direction: column; gap: 12px; padding: 12px var(--gutter);
+  background: var(--list-bg); border-bottom: 1px solid var(--line);
+}
+.page-notices > .add-job-form { flex: none; margin: 0; border-color: var(--highlight); }
+.shell:not(.settings-mode):has(> .page-notices) { grid-template-rows: auto minmax(0,1fr); }
+.form-row > td { padding: 12px; }
+.form-row .add-job-form { position: sticky; left: 12px; margin: 0; }
+.attendees .add-job-form, .settings-section .fill-panel { margin: 0; }

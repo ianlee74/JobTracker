@@ -108,7 +108,7 @@ export default function SettingsPage({ personId, personName, section: requested,
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
 
-  // Closing or reloading the window with unsaved edits asks first (main shows Leave / Stay).
+  // Closing or reloading the window with unsaved edits asks first: main holds it back and App sets onLeave.
   useEffect(() => {
     if (!dirty) return undefined;
     const warn = (e) => { e.preventDefault(); e.returnValue = ''; };

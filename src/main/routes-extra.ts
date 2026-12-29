@@ -72,7 +72,7 @@ export async function extraRoutes(req: Request, url: URL, _parts: string[]): Pro
       if (url.pathname === "/api/data/backup" && method === "POST") return json(200, { file: data.backupNow() });
       if (url.pathname === "/api/data/import" && method === "POST") {
         const { BrowserWindow } = await import("electron");
-        return json(200, await data.scheduleImport(BrowserWindow.getFocusedWindow()));
+        return json(200, await data.scheduleImport(BrowserWindow.getFocusedWindow(), String((await body()).confirmed ?? "")));
       }
       if (url.pathname === "/api/data/logos" && method === "POST") {
         const { fillMissingLogos } = await import("../core/company-logos-backfill.js");

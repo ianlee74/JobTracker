@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { fetchMcpStatus, fetchDesktopPreview, connectMcp, fetchProviders, saveProviders, saveProviderKey, fetchProviderModels, fetchAppSettings, saveAppSettings, fetchDataInfo, openDataFolder, backupData, importData, fillLogos, fetchSkills, customizeSkill, resetSkill, fetchUpdateState, checkForUpdates } from './api';
 import { desktop } from './desktop';
 import { updateButton } from './chrome';
-import ConfirmButton from './InlineConfirm';
+import ConfirmButton, { InlineConfirm } from './InlineConfirm';
 
 // Settings that apply to the whole app rather than the selected person. Each section is a page
 // of its own in Settings (SettingsPage.tsx), keeps the Settings look (settings-section /
@@ -279,6 +279,7 @@ export function DataSection() {
   const [msg, setMsg] = useState<any>(null);
   const [error, setError] = useState<any>(null);
   const [logos, setLogos] = useState<any>(null);
+  const [importFrom, setImportFrom] = useState(''); // chosen, waiting for a yes
   const [busy, setBusy] = useState('');
   const load = () => fetchDataInfo().then(setInfo).catch(err => setError(err.message));
   useEffect(() => { load(); }, []);
@@ -286,6 +287,12 @@ export function DataSection() {
     setBusy(name); setError(null); setMsg(null);
     try { await fn(); } catch (err) { setError(err.message); } finally { setBusy(''); }
   };
+  const runImport = (confirmed?: string) => act('import', async () => {
+    setImportFrom('');
+    const r = await importData(confirmed);
+    if (r.confirm) setImportFrom(r.confirm);
+    if (r.restarting) setMsg('Restarting to import…');
+  });
   return (
     <section className="settings-section" aria-labelledby="settings-data">
       <h2 id="settings-data">Data</h2>
@@ -305,8 +312,10 @@ export function DataSection() {
         <div className="settings-label">Import</div>
         <div className="settings-field">
           <div className="settings-actions-inline">
-            <button type="button" className="clear-btn" disabled={!!busy} onClick={() => act('import', async () => { const r = await importData(); if (r.restarting) setMsg('Restarting to import…'); })}>Import from another folder…</button>
+            <button type="button" className="clear-btn" disabled={!!busy} onClick={() => runImport()}>Import from another folder…</button>
           </div>
+          {importFrom && <InlineConfirm ask={`Replace JobTracker's data with ${importFrom}? The current database is kept in data\\backups. JobTracker restarts to import.`}
+            yes="Import and restart" no="Cancel" disabled={!!busy} onNo={() => setImportFrom('')} onYes={() => runImport(importFrom)} />}
           <span className="settings-hint">Replaces this data with another JobTracker data folder (such as the old web app's). The current database is kept as a backup.</span>
           {info?.lastImport && <span className="settings-hint">Last import: {info.lastImport.jobs} jobs from {info.lastImport.from} on {new Date(info.lastImport.at).toLocaleDateString()}.</span>}
         </div>

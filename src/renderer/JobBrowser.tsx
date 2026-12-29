@@ -8,7 +8,7 @@ import {
   APPLIED_STATUSES, LEVELS, READY_BADGE_STATUSES, STALE_APPLIED_DAYS, STATUS_COLORS, addedTitle, docKindsOf, docsReady,
   formatSalaryRange, formatShortDate, formatWhen, isRecentlyAdded, jobHref,
 } from './constants';
-import { GENERATE_HINT, GENERATE_LABEL, GENERATE_PLACEHOLDER, generateWhat } from './GenerateDialog';
+import { GENERATE_HINT, GENERATE_LABEL, GENERATE_PLACEHOLDER, generateWhat } from './GenerateForm';
 import { checkAvailability, fetchApplicationPrompt, fetchJobInterviews } from './api';
 import { desktop } from './desktop';
 import { ApplyTag } from './BulkApply';
@@ -24,7 +24,7 @@ const sortFields = {
 };
 
 // The special-instructions box and Generate button sit inline here (the
-// table view's ✨ asks through GenerateDialog instead). The buttons stay
+// table view's ✨ asks in GenerateForm instead). The buttons stay
 // outside the form, linked by its id, so Upload can't submit it.
 function Documents({ job, actions }: any) {
   const [instructions, setInstructions] = useState('');
