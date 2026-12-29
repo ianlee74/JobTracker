@@ -125,7 +125,7 @@ Each person has search settings in Settings → Job search:
   nice-to-haves apart. "Fill fields from text…" splits pasted free text into the fields.
 - **The questions** ([SearchWizard.tsx](src/renderer/SearchWizard.tsx)) show in place of the page
   while a person's search is blank, and as the setup wizard's Job search step. They can start from
-  the resume (`draftFromResume`), which fills only empty answers. Searches never get the resume.
+  the resume (`draftFromResume`), which fills empty answers and suggests improvements to the others. Searches never get the resume.
 - **Favorite companies** (the ★ in Companies) aren't a search field: `renderPersonSection` lists
   them with their job boards, to be searched before anything else.
 - **When:** a weekly schedule (days and a time), and optionally a Windows scheduled task, so

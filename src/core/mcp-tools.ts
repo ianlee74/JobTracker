@@ -7,6 +7,7 @@ import { researchCompany, findNewCompanyLogo } from './research.js';
 import { summarizeJobs, SUMMARIES_PER_CALL } from './summary.js';
 import { generateInterviewQuestions } from './interview.js';
 import { getRun, runAllowance, countRunJobs, searchConfig, SEARCH_FIELDS } from './search.js';
+import { countryCode } from '../shared/countries.js';
 import { normalizeCriteria } from '../shared/search-criteria.js';
 import { answersPath, addAnswers, applicationProfile } from './application.js';
 import { ensureAvailable, RECHECK_HOURS } from './availability.js';
@@ -114,6 +115,7 @@ function ok(data) {
 // Location, pay, job type and benefits. A call changes only the parts it names.
 const searchCriteriaArg = z.object({
   workplace: z.array(z.enum(['remote', 'hybrid', 'onsite'])).optional().describe('The acceptable arrangements (empty = any)'),
+  countries: z.array(z.string().refine(c => countryCode(c), 'Not a known country')).optional().describe('The countries to work in, as ISO two-letter codes such as "US" (empty = any); replaces the whole list'),
   area: z.string().optional().describe('Home area, e.g. "Nashville, TN"'),
   distance: z.number().positive().nullable().optional().describe('Miles from the area that hybrid or on-site work may be'),
   travel: z.enum(['', 'none', '10', '25', '50']).optional().describe('The most travel accepted, in percent ("" = no limit)'),

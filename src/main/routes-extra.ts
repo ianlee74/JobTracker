@@ -197,9 +197,10 @@ export async function extraRoutes(req: Request, url: URL, _parts: string[]): Pro
     if (url.pathname === "/api/searches/draft-from-resume" && method === "POST") {
       const { draftFromResume } = await import("../search/fill-fields.js");
       const { getPerson } = await import("../core/db.js");
-      const person = getPerson(Number((await body()).person_id));
+      const { person_id, current } = await body();
+      const person = getPerson(Number(person_id));
       if (!person) return json(404, { error: "No such person." });
-      return json(200, await draftFromResume(person));
+      return json(200, await draftFromResume(person, current));
     }
   } catch (err) {
     return json(400, { error: err.message });

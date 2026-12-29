@@ -53,7 +53,7 @@ function FillDialog({ current, resumeOf, onApply, onClose }: any) {
     setBusy(true);
     setError(null);
     try {
-      const r = resumeOf ? await draftFromResume(resumeOf) : await fillSearchFields(text);
+      const r = resumeOf ? await draftFromResume(resumeOf, current) : await fillSearchFields(text);
       setProposal(r.fields);
       setPicked(Object.fromEntries(rows.map(f => [f.key, !!r.fields[f.key] && r.fields[f.key] !== valueOf(current, f.key)])));
     } catch (err) {

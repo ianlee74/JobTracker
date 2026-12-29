@@ -52,7 +52,11 @@ export default async (page, app) => {
   for (const h of ['What roles', 'Where do you want', 'Pay and job type', 'Which benefits', 'Anything to avoid', 'Optional extras', 'Check your answers']) {
     await next.click();
     await heading(h);
-    if (h.startsWith('Where')) { await page.getByLabel('Hybrid').check(); await page.getByLabel('Commute up to').fill('25'); }
+    if (h.startsWith('Where')) {
+      await page.getByRole('button', { name: 'Remove United States' }).waitFor();
+      await page.getByLabel('Which countries').selectOption('CA');
+      await shot('3-location');
+      await page.getByLabel('Hybrid').check(); await page.getByLabel('Commute up to').fill('25'); }
     if (h.startsWith('Pay')) await page.getByLabel("What's the least").fill('150000');
   }
   await shot('8-review');
@@ -63,6 +67,7 @@ export default async (page, app) => {
   s = await settings();
   assert.equal(s.search_profile, 'Drafted profile');
   assert.deepEqual([s.search_criteria.workplace, s.search_criteria.distance, s.search_criteria.area, s.search_criteria.salary_min], [['hybrid'], 25, 'Nashville, TN', 150000]);
+  assert.deepEqual(s.search_criteria.countries, ['US', 'CA']);
   assert.ok(await page.getByLabel('Hybrid').isChecked());
   assert.ok(await page.getByRole('button', { name: 'Save settings' }).isDisabled(), 'nothing left to save');
 
@@ -90,7 +95,23 @@ export default async (page, app) => {
   await open();
   await page.getByRole('button', { name: 'Walk me through it' }).click();
   await heading('Set up your job search');
+  // Answers already there stay, with the resume's version below to use or turn down.
+  await page.evaluate(() => { window.stub.ready = true; window.stub.profile = 'Better profile'; window.stub.roles = '- Better role'; });
+  await next.click();
+  await heading('About you');
+  const profile = page.getByRole('group', { name: 'Suggested Your background' });
+  await profile.getByText('Better profile').waitFor();
+  await shot('suggest');
+  assert.equal(await page.getByLabel('Your background', { exact: true }).inputValue(), s.search_profile);
+  await profile.getByRole('button', { name: 'Use this' }).click();
+  assert.equal(await page.getByLabel('Your background', { exact: true }).inputValue(), 'Better profile');
+  await next.click();
+  await page.getByRole('button', { name: 'Keep mine' }).click();
+  assert.equal(await page.getByLabel('Roles', { exact: true }).inputValue(), '- Drafted role');
+  assert.equal(await profile.count(), 0);
   await page.getByRole('button', { name: 'See all settings' }).click();
   await page.getByRole('button', { name: 'Walk me through it' }).waitFor();
+  // Unsaved edits would hold the window open.
+  await page.getByRole('button', { name: 'Discard' }).click();
   console.log('search wizard: all passed');
 };

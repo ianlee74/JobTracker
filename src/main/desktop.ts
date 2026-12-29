@@ -50,6 +50,9 @@ export async function desktopCall(cmd: string, args: any, win: BrowserWindow | n
     case "showItemInFolder":
       shell.showItemInFolder(String(args?.path ?? ""));
       return null;
+    // The country set in the operating system, such as "US"; "" when unknown.
+    case "country":
+      return app.getLocaleCountryCode();
     case "pickFile": {
       const r = await dialog.showOpenDialog(win ?? undefined!, {
         properties: ["openFile"],

@@ -73,6 +73,8 @@ export default function SetupWizard({ personId, firstRun, startStep, onDone }: {
   const [search, setSearch] = useState<any>(null);
   const [schedule, setSchedule] = useState(false);
   const [wantDraft, setWantDraft] = useState(true);
+  // The resume already read, so going back a step and on again doesn't read it twice.
+  const draftedFrom = useRef('');
   // How the job search questions open: at the first one, or at the answers when coming back to them.
   const [searchStart, setSearchStart] = useState({ at: FIRST_QUESTION, draft: false });
   const [ai, setAi] = useState<any>(null);
@@ -189,9 +191,11 @@ export default function SetupWizard({ personId, firstRun, startStep, onDone }: {
       if (changes || !save) load(saved);
       if (firstRun) await saveSetup({ step: to });
       if (to === SEARCH) {
+        const draft = save && step === 2 && wantDraft && aiReady && Boolean(saved.resume_path) && draftedFrom.current !== saved.resume_path;
+        if (draft) draftedFrom.current = saved.resume_path;
         setSearchStart({
           at: step === FINISH && !saved.search_blocker ? REVIEW : FIRST_QUESTION,
-          draft: save && step === 2 && wantDraft && aiReady && Boolean(saved.resume_path) && (!saved.search_profile || !saved.search_roles),
+          draft,
         });
       }
       setStep(to);
@@ -294,9 +298,9 @@ export default function SetupWizard({ personId, firstRun, startStep, onDone }: {
           <span className="setup-hint">PDF, Word, Markdown or plain text</span>
         </div>
         {resumeError && <div className="error-banner" role="alert">{resumeError}</div>}
-        {resume && aiReady && (!settings.search_profile || !settings.search_roles) && (
+        {resume && aiReady && draftedFrom.current !== resume && (
           <label className="setup-check"><input type="checkbox" checked={wantDraft} onChange={e => setWantDraft(e.target.checked)} />
-            <span>Draft my job search from this resume<span className="setup-hint">{active.title} reads it and suggests answers to the next questions, for you to check. Searches never get the resume itself.</span></span></label>
+            <span>Draft my job search from this resume<span className="setup-hint">{active.title} reads it and suggests answers to the next questions, for you to check. Answers you already have stay until you change them. Searches never get the resume itself.</span></span></label>
         )}
         <p className="setup-hint">JobTracker reads this file where it is. If you move it, choose it again in Settings.</p>
       </>

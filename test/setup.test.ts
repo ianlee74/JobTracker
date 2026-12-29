@@ -89,10 +89,16 @@ describe("the draft from a resume", () => {
     const p = db.updatePerson((db.listPeople() as any[])[0].id, { resume_path: resume });
     generate.mockResolvedValue({ text: 'Here:\n{"search_profile":" Coordinator ","search_roles":["Project coordinator","Planner"],"search_industries":"","area":"Nashville, TN","search_requirements":"Remote"}', provider: "codex" });
     const { draftFromResume } = await import("../src/search/fill-fields.js");
-    expect(await draftFromResume(p)).toEqual({ fields: { search_profile: "Coordinator", search_roles: "- Project coordinator\n- Planner", search_industries: "", search_categories: "", area: "Nashville, TN" }, provider: "codex" });
+    expect(await draftFromResume(p)).toEqual({ fields: { search_profile: "Coordinator", search_roles: "- Project coordinator\n- Planner", search_industries: "", search_categories: "", area: "Nashville, TN", country: "" }, provider: "codex" });
     expect(generate.mock.calls[0][0].blocks[0].text).toContain("Sam Rivera");
     expect(generate.mock.calls[0][0].web).toBe("none");
     expect((db.getPerson(p.id) as any).search_profile).toBe("");
+    // Nothing answered yet, so only the resume is sent; then the answers on screen go with it.
+    expect(generate.mock.calls[0][0].blocks).toHaveLength(1);
+    await draftFromResume(p, { search_profile: "I plan things", search_avoid: "Agencies", search_criteria: { area: "Antioch, TN" } });
+    const sent = generate.mock.calls[1][0];
+    for (const t of ["I plan things", "Agencies", "Antioch, TN"]) expect(sent.blocks[1].text).toContain(t);
+    expect(sent.system).toContain("improved version");
     generate.mockResolvedValue({ text: "Sorry, no.", provider: "codex" });
     await expect(draftFromResume(p)).rejects.toThrow(/wasn't JSON/);
   });
@@ -109,14 +115,26 @@ describe("the draft from a resume", () => {
     expect(await resumeProblem(path.join(home, "gone.md"))).toMatch(/cannot be read/);
   });
 
-  test("never replaces text, or fills a field the user has typed in", () => {
+  test("fills blanks, and only suggests where there is an answer or the user has typed", () => {
     const blank = { search_profile: "", search_roles: "", search_industries: "", search_categories: "", search_requirements: "", search_criteria: normalizeCriteria(null) };
     const draft = { search_profile: "P", search_roles: "R", area: "Nashville, TN", search_requirements: "Remote" };
     const all = applyDraft(blank, draft, new Set());
     expect(all.value).toEqual({ ...blank, search_profile: "P", search_roles: "R", search_criteria: { ...blank.search_criteria, area: "Nashville, TN" } });
     expect(all.filled).toEqual(["search_profile", "search_roles", "area"]);
-    expect(applyDraft({ ...blank, search_roles: "mine" }, draft, new Set()).value.search_roles).toBe("mine");
-    expect(applyDraft(blank, draft, new Set(["search_profile", "area"])).filled).toEqual(["search_roles"]);
+    expect(all.suggested).toEqual({});
+    const mine = applyDraft({ ...blank, search_roles: "mine", search_profile: "P" }, draft, new Set());
+    expect(mine.value.search_roles).toBe("mine");
+    expect(mine.suggested).toEqual({ search_roles: "R" });
+    const typed = applyDraft(blank, draft, new Set(["search_profile", "area"]));
+    expect(typed.filled).toEqual(["search_roles"]);
+    expect(typed.suggested).toEqual({ search_profile: "P", area: "Nashville, TN" });
+  });
+
+  test("the resume's country is the default, never a change", () => {
+    const from = (countries: string[], touched: string[] = []) => applyDraft({ search_criteria: normalizeCriteria({ countries }) }, { country: "CA", area: "Toronto" }, new Set(touched)).value.search_criteria;
+    expect(from([])).toMatchObject({ countries: ["CA"], area: "Toronto" });
+    expect(from(["US"]).countries).toEqual(["US"]);
+    expect(from([], ["country"]).countries).toEqual([]);
   });
 });
 

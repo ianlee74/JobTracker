@@ -38,6 +38,14 @@ test("how each answer reads to the search", () => {
   expect(lines({ benefits: { health: "must", pto: "nice" }, extras: [{ text: "Tuition help", level: "nice" }] })).toEqual({ must: ["Health insurance"], nice: ["Paid time off", "Tuition help"] });
 });
 
+test("countries: codes or names, and the commute covers only the home one", () => {
+  expect(normalizeCriteria({ countries: ["us", "United States", "UK", "Narnia", 3] }).countries).toEqual(["US", "GB"]);
+  expect(lines({ countries: ["US"], area: "Nashville, TN", workplace: ["onsite"] }).must).toEqual(["Work arrangement: on-site", "Country of work: United States only", "Hybrid or on-site work must be in or near Nashville, TN"]);
+  expect(lines({ countries: ["US", "GB"], area: "Nashville, TN", workplace: ["onsite"], distance: 30 }).must.slice(1)).toEqual(["Country of work: United States or United Kingdom", "Hybrid or on-site work in the same country as Nashville, TN must be within 30 miles of it. In the other countries above it may be anywhere"]);
+  // The default country alone is not a search.
+  expect(hasSearchBasics({ search_criteria: { countries: ["US"] } })).toBe(false);
+});
+
 test("the search prompt joins them with the free-text requirements, and they are enough to search", () => {
   const [p] = db.listPeople() as any[];
   expect(search.searchBlocker(p)).toMatch(/no candidate profile or requirements/);

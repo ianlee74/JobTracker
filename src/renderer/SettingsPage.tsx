@@ -4,7 +4,7 @@ import { desktop } from './desktop';
 import { AiSection, McpSection, SkillsSection, DataSection, AppSection, PageCodeSetting } from './AppSettings';
 import SearchSettings, { searchValuesFrom, searchPayload } from './SearchSettings';
 import SearchWizard from './SearchWizard';
-import { serializeCriteria } from '../shared/search-criteria';
+import { hasSearchBasics } from '../shared/search-criteria';
 import { SEARCH_FIELDS } from '../shared/search-fields';
 import { isValidEmail, resolveSettingsSection, settingsSectionsFor, type SettingsSectionId } from './chrome';
 import Icon from './Icon';
@@ -30,7 +30,7 @@ const valuesFrom = (s) => ({
 });
 
 // Nobody has filled in this person's job search yet.
-const searchIsBlank = (v) => SEARCH_FIELDS.every(f => !v[f.key].trim()) && !serializeCriteria(v.search_criteria);
+const searchIsBlank = (v) => SEARCH_FIELDS.every(f => !v[f.key].trim()) && !hasSearchBasics({ search_criteria: v.search_criteria });
 
 // Which form values each person section edits (for its unsaved dot).
 const SECTION_FIELDS = {
