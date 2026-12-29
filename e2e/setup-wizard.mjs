@@ -28,7 +28,7 @@ export function stubAi() {
     }
     if (p.includes('/api/searches/draft-from-resume')) {
       await new Promise(r => setTimeout(r, 400));
-      return window.stub.draft === 'ok' ? json({ fields: { search_profile: 'Drafted profile', search_roles: '- Drafted role', search_industries: '- Drafted industry', search_categories: '', area: 'Nashville, TN' }, provider: 'claude-code' }) : json({ error: 'usage limit reached.' }, 400);
+      return window.stub.draft === 'ok' ? json({ fields: { search_profile: window.stub.profile ?? 'Drafted profile', search_roles: window.stub.roles ?? '- Drafted role', search_industries: '- Drafted industry', search_categories: '', area: 'Nashville, TN', country: 'US' }, provider: 'claude-code' }) : json({ error: 'usage limit reached.' }, 400);
     }
     if (p.includes('/api/searches/run')) { window.stub.runs++; return json({ id: 1 }, 201); }
     return real(url, options);
@@ -113,9 +113,9 @@ export default async (page, app) => {
   await heading('What roles');
   await page.evaluate(() => { window.stub.draft = 'ok'; });
   await page.getByRole('button', { name: 'Try again' }).click();
-  await page.getByLabel('Roles').fill('Typed by me');
+  await page.getByLabel('Roles', { exact: true }).fill('Typed by me');
   await page.getByText('From your resume', { exact: true }).waitFor();
-  assert.equal(await page.getByLabel('Roles').inputValue(), 'Typed by me');
+  assert.equal(await page.getByLabel('Roles', { exact: true }).inputValue(), 'Typed by me');
   assert.equal(await page.getByLabel('Industries').inputValue(), '- Drafted industry');
   await shot('4-roles');
   await next.click();
@@ -163,7 +163,7 @@ export default async (page, app) => {
   await page.getByRole('button', { name: 'Change Job search' }).click();
   await heading('Check your answers');
   await page.getByRole('button', { name: 'Change Roles' }).click();
-  await page.getByLabel('Roles').fill('Changed by me');
+  await page.getByLabel('Roles', { exact: true }).fill('Changed by me');
   await next.click();
   await heading('Check your answers');
   await next.click();

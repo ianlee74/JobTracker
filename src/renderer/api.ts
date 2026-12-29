@@ -175,8 +175,9 @@ export const fillSearchFields = (text) =>
   request('/api/searches/fill-fields', { method: 'POST', body: JSON.stringify({ text }) });
 
 // The setup wizard's draft from the person's saved resume (slow). Nothing is saved.
-export const draftFromResume = (personId) =>
-  request('/api/searches/draft-from-resume', { method: 'POST', body: JSON.stringify({ person_id: personId }) });
+/** current: the answers on screen, which may not be saved yet, for the AI to improve on. */
+export const draftFromResume = (personId, current) =>
+  request('/api/searches/draft-from-resume', { method: 'POST', body: JSON.stringify({ person_id: personId, current }) });
 
 // ---- Desktop: the setup wizard ----
 export const fetchSetup = () => request('/api/setup');

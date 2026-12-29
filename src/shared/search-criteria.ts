@@ -1,6 +1,8 @@
 // A person's structured job requirements (people.search_criteria, JSON): where, pay, type of
 // work and benefits. Shared by core (storage, the search prompt) and the renderer (the questions).
-// Anything they don't cover is free text in search_requirements. No imports, so both can load it.
+// Anything they don't cover is free text in search_requirements. Only shared imports, so both can load it.
+
+import { countryCode, countryName } from './countries.js';
 
 export const WORKPLACES = [['remote', 'Remote'], ['hybrid', 'Hybrid'], ['onsite', 'On-site']] as const;
 export const EMPLOYMENT = [['full-time', 'Full-time'], ['part-time', 'Part-time'], ['contract', 'Contract'], ['internship', 'Internship']] as const;
@@ -23,6 +25,8 @@ export type Level = '' | 'nice' | 'must';
 export interface SearchCriteria {
   /** The arrangements that are acceptable; none ticked = any. */
   workplace: Workplace[];
+  /** ISO codes of the countries to work in; none = any. */
+  countries: string[];
   /** Home area, such as "Nashville, TN". */
   area: string;
   /** How far from the area hybrid or on-site work may be, in miles. */
@@ -56,6 +60,7 @@ export function normalizeCriteria(raw: unknown): SearchCriteria {
   const level = (x: unknown): Level => (x === 'must' || x === 'nice' ? x : '');
   return {
     workplace: picks(WORKPLACES, v.workplace),
+    countries: [...new Set<string>((Array.isArray(v.countries) ? v.countries : []).map(countryCode).filter(Boolean))],
     area: text(v.area),
     distance: amount(v.distance),
     travel: keysOf(TRAVEL).includes(v.travel) ? v.travel : '',
@@ -90,9 +95,16 @@ export function criteriaLines(c: SearchCriteria): { must: string[]; nice: string
   const away = c.workplace.filter(w => w !== 'remote');
   if (c.workplace.length === 1 && !away.length) must.push('Fully remote only');
   else if (c.workplace.length) must.push(`Work arrangement: ${either(c.workplace.map(w => labelOf(WORKPLACES, w).toLowerCase()))}`);
+  if (c.countries.length) must.push(`Country of work: ${either(c.countries.map(countryName))}${c.countries.length === 1 ? ' only' : ''}`);
   if (c.area) {
     // Any arrangement is fine when none is ticked, so both rules apply.
-    if (away.length || !c.workplace.length) must.push(`Hybrid or on-site work must be ${c.distance ? `within ${c.distance} miles of` : 'in or near'} ${c.area}`);
+    if (away.length || !c.workplace.length) {
+      const near = c.distance ? `within ${c.distance} miles of` : 'in or near';
+      // The commute is from home, so it can't apply to a job in another country.
+      must.push(c.countries.length > 1
+        ? `Hybrid or on-site work in the same country as ${c.area} must be ${near} it. In the other countries above it may be anywhere`
+        : `Hybrid or on-site work must be ${near} ${c.area}`);
+    }
     if (c.workplace.includes('remote') || !c.workplace.length) must.push(`Remote jobs must be open to someone living in ${c.area}`);
   }
   if (c.travel) must.push(c.travel === 'none' ? 'No travel' : `Travel of no more than ${c.travel}%`);
@@ -107,10 +119,10 @@ export function criteriaLines(c: SearchCriteria): { must: string[]; nice: string
   return { must, nice };
 }
 
-/** Whether a person row or settings payload says anything about the jobs to look for. */
+/** Whether a person row or settings payload says anything about the jobs to look for. Countries alone don't count: the wizard fills in the person's own. */
 export function hasSearchBasics(person: any): boolean {
   if (!person) return false;
   if (['search_profile', 'search_requirements'].some(k => String(person[k] ?? '').trim())) return true;
-  const { must, nice } = criteriaLines(normalizeCriteria(person.search_criteria));
+  const { must, nice } = criteriaLines({ ...normalizeCriteria(person.search_criteria), countries: [] });
   return must.length + nice.length > 0;
 }

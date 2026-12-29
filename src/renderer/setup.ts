@@ -1,12 +1,18 @@
 // Pure helpers for the setup wizard (SetupWizard.tsx). No React and no DOM, so the unit tests can
 // load them.
 
+import { countryCode } from '../shared/countries.js';
 import { hasSearchBasics } from '../shared/search-criteria.js';
 
 export const SETUP_STEPS = ['Welcome', 'AI', 'Resume', 'Job search', 'Finish'] as const;
 
 /** What the draft from a resume can fill: search fields, and the area in search_criteria. */
 export const DRAFT_KEYS = ['search_profile', 'search_roles', 'search_industries', 'search_categories', 'area'] as const;
+
+/** One draft answer in the form's values; the home area sits inside search_criteria. */
+export const answerOf = (value: any, key: string): string => String((key === 'area' ? value.search_criteria.area : value[key]) ?? '');
+export const withAnswer = (value: any, key: string, answer: string) =>
+  (key === 'area' ? { ...value, search_criteria: { ...value.search_criteria, area: answer } } : { ...value, [key]: answer });
 
 const filled = (v: unknown) => Boolean(String(v ?? '').trim());
 
@@ -26,17 +32,30 @@ export function firstMissingStep(person: any, aiReady: boolean): number | null {
   return null;
 }
 
-/** The draft goes only into answers that are empty and that the user hasn't changed. `filled` names them. */
-export function applyDraft(current: any, draft: Record<string, string>, touched: ReadonlySet<string>): { value: any; filled: string[] } {
+/**
+ * The draft goes into answers that are empty and that the user hasn't changed (`filled` names them).
+ * For the others it is only `suggested`, for the user to compare with their own. The country is
+ * filled in or dropped, never suggested: the countries to work in are the user's choice.
+ */
+export function applyDraft(current: any, draft: Record<string, string>, touched: ReadonlySet<string>): { value: any; filled: string[]; suggested: Record<string, string> } {
   const value = { ...current };
   const used: string[] = [];
+  const suggested: Record<string, string> = {};
   for (const k of DRAFT_KEYS) {
-    if (filled(k === 'area' ? current.search_criteria.area : current[k]) || touched.has(k) || !filled(draft[k])) continue;
-    if (k === 'area') value.search_criteria = { ...current.search_criteria, area: draft[k] };
-    else value[k] = draft[k];
-    used.push(k);
+    const now = answerOf(current, k);
+    if (!filled(draft[k]) || draft[k].trim() === now.trim()) continue;
+    if (filled(now) || touched.has(k)) suggested[k] = draft[k];
+    else {
+      Object.assign(value, withAnswer(value, k, draft[k]));
+      used.push(k);
+    }
   }
-  return { value, filled: used };
+  const country = countryCode(draft.country);
+  if (country && !current.search_criteria.countries.length && !touched.has('country')) {
+    value.search_criteria = { ...value.search_criteria, countries: [country] };
+    used.push('country');
+  }
+  return { value, filled: used, suggested };
 }
 
 const DAY_NAMES = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];

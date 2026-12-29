@@ -1,12 +1,15 @@
 import { useId, useState, type ReactNode } from 'react';
 import { BENEFITS, EMPLOYMENT, TRAVEL, WORKPLACES, type Level, type SearchCriteria } from '../shared/search-criteria';
+import { COUNTRIES, countryName } from '../shared/countries';
 import { SEARCH_FIELDS } from '../shared/search-fields';
 
 // The job search questions, used by Settings → Job search and the job search wizard. `drafted`
 // holds the keys whose value came from the resume and hasn't been edited since.
 
 type Options = readonly (readonly [string, string])[];
-type CriteriaProps = { value: SearchCriteria; onChange: (patch: Partial<SearchCriteria>) => void; drafted?: ReadonlySet<string> };
+type CriteriaProps = { value: SearchCriteria; onChange: (patch: Partial<SearchCriteria>) => void; drafted?: ReadonlySet<string>; suggest?: Suggest };
+/** Answers from the resume that differ from the user's own, by key, and what happens to each. */
+export type Suggest = { values: Record<string, string>; use: (key: string) => void; keep: (key: string) => void };
 
 const EXAMPLES: Record<string, string> = {
   search_profile: 'Ten years in customer support, the last four leading a team. Zendesk, SQL, fluent Spanish.',
@@ -21,8 +24,24 @@ const EXAMPLES: Record<string, string> = {
 
 const FromResume = () => <span className="q-drafted">From your resume</span>;
 
+/** A better answer from the resume, under the user's own, which stays until they choose. */
+function Suggestion({ field, label, suggest }: { field: string; label: string; suggest?: Suggest }) {
+  const text = suggest?.values[field];
+  if (!text) return null;
+  return (
+    <div className="q-suggest" role="group" aria-label={`Suggested ${label}`}>
+      <span className="q-hint">Suggested, using your resume and your answer</span>
+      <div className="q-suggest-text">{text}</div>
+      <div className="q-line">
+        <button type="button" className="clear-btn" onClick={() => suggest!.use(field)}>Use this</button>
+        <button type="button" className="link-btn" onClick={() => suggest!.keep(field)}>Keep mine</button>
+      </div>
+    </div>
+  );
+}
+
 /** One free-text search field, with its hint above and an example inside. */
-export function TextQuestion({ field, label, rows = 3, value, onChange, drafted }: { field: string; label?: string; rows?: number; value: string; onChange: (v: string) => void; drafted?: ReadonlySet<string> }) {
+export function TextQuestion({ field, label, rows = 3, value, onChange, drafted, suggest }: { field: string; label?: string; rows?: number; value: string; onChange: (v: string) => void; drafted?: ReadonlySet<string>; suggest?: Suggest }) {
   const f = SEARCH_FIELDS.find(x => x.key === field)!;
   const id = `settings-${field}`;
   return (
@@ -30,6 +49,7 @@ export function TextQuestion({ field, label, rows = 3, value, onChange, drafted 
       <div className="q-label"><label htmlFor={id}>{label ?? f.label}</label>{drafted?.has(field) && <FromResume />}</div>
       <span className="q-hint" id={`${id}-hint`}>{f.hint}</span>
       <textarea id={id} aria-describedby={`${id}-hint`} rows={rows} placeholder={`For example:\n${EXAMPLES[field]}`} value={value} onChange={e => onChange(e.target.value)} />
+      <Suggestion field={field} label={label ?? f.label} suggest={suggest} />
     </div>
   );
 }
@@ -70,19 +90,33 @@ function Radios({ options, value, onChange, label }: { options: Options; value: 
 
 const numberOrNull = (text: string) => (text === '' ? null : Number(text));
 
-export function LocationQuestions({ value: c, onChange, drafted }: CriteriaProps) {
+export function LocationQuestions({ value: c, onChange, drafted, suggest }: CriteriaProps) {
   const id = useId();
   const commutes = !c.workplace.length || c.workplace.some(w => w !== 'remote');
   return (
     <>
       <Picks label="Where would you work?" hint="Tick every arrangement you'd accept. With none ticked, any is fine." options={WORKPLACES} value={c.workplace} onChange={workplace => onChange({ workplace })} />
       <div className="q">
+        <div className="q-label"><label htmlFor={`${id}-country`}>Which countries would you work in?</label>{drafted?.has('country') && <FromResume />}</div>
+        <span className="q-hint">Add every country you'd take a job in. With none listed, any is fine.</span>
+        <div className="q-line">
+          {c.countries.map(code => (
+            <button key={code} type="button" className="q-chip" aria-label={`Remove ${countryName(code)}`} title="Remove" onClick={() => onChange({ countries: c.countries.filter(x => x !== code) })}>{countryName(code)} <span aria-hidden="true">✕</span></button>
+          ))}
+          <select id={`${id}-country`} value="" onChange={e => onChange({ countries: [...c.countries, e.target.value] })}>
+            <option value="" disabled>Add a country…</option>
+            {COUNTRIES.filter(([code]) => !c.countries.includes(code)).map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+          </select>
+        </div>
+      </div>
+      <div className="q">
         <div className="q-label"><label htmlFor={`${id}-area`}>Where do you live?</label>{drafted?.has('area') && <FromResume />}</div>
-        <span className="q-hint">City and state is enough. Some remote jobs only hire in certain states.</span>
+        <span className="q-hint">City and state is enough. Some remote jobs only hire in certain states.{commutes && c.countries.length > 1 && ' The commute applies only to jobs in your own country.'}</span>
         <div className="q-line">
           <input id={`${id}-area`} type="text" placeholder="Nashville, TN" value={c.area} onChange={e => onChange({ area: e.target.value })} />
           {commutes && <label className="q-inline">Commute up to <input type="number" min={1} value={c.distance ?? ''} onChange={e => onChange({ distance: numberOrNull(e.target.value) })} /> miles</label>}
         </div>
+        <Suggestion field="area" label="home area" suggest={suggest} />
       </div>
       <Group label="How much travel is OK?"><Radios label="Travel" options={TRAVEL} value={c.travel} onChange={travel => onChange({ travel })} /></Group>
     </>

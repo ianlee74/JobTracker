@@ -77,9 +77,10 @@ Each person's **Settings → Job search** describes what to look for:
 - **A wizard:** while a person's job search is blank, the page asks the questions one at a time.
   **Walk me through it** runs it again.
 - **Start from my resume:** the AI reads the resume once and suggests a profile, roles, industries,
-  job categories and home area for you to check. **Update from resume…** does the same later, beside
+  job categories and home area for you to check. Answers you already have stay, with a suggested
+  improvement below each to use or turn down. **Update from resume…** does the same later, beside
   what you have now. Searches use the saved answers and never get the resume.
-- **Requirements:** remote, hybrid or on-site, commute and travel, minimum pay, job type, and
+- **Requirements:** remote, hybrid or on-site, countries (starting with your own), commute and travel, minimum pay, job type, and
   benefits as must have or nice to have, plus your own. A job whose posting doesn't mention a
   must-have benefit is kept with a note to check it.
 - **Job categories:** the labels a search puts on the jobs it adds, shown in the Category column.

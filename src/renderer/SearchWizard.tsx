@@ -4,10 +4,13 @@ import { SEARCH_FIELDS } from '../shared/search-fields';
 import { draftFromResume } from './api';
 import { BenefitQuestions, LocationQuestions, PayQuestions, TextQuestion } from './SearchQuestions';
 import { ScheduleFields } from './SearchSettings';
-import { applyDraft, scheduleLabel } from './setup';
+import { desktop } from './desktop';
+import { countryCode } from '../shared/countries';
+import { applyDraft, scheduleLabel, withAnswer } from './setup';
 
 const QUESTIONS = ['About you', 'Roles', 'Location', 'Pay and job type', 'Benefits', 'What to avoid', 'Extras'] as const;
 export const FIRST_QUESTION = 1;
+const LOCATION = 3;
 export const REVIEW = QUESTIONS.length + 1;
 
 /**
@@ -42,8 +45,10 @@ export default function SearchWizard({ personId, value, onChange, start, autoDra
   // Changing one answer from the review goes straight back to it.
   const [toReview, setToReview] = useState(false);
   const [answerMyself, setAnswerMyself] = useState(false);
-  const [draft, setDraft] = useState<{ status: 'idle' | 'busy' | 'done' | 'failed'; error?: string }>({ status: 'idle' });
+  const [draft, setDraft] = useState<{ status: 'idle' | 'busy' | 'done' | 'failed'; error?: string; nothing?: boolean }>({ status: 'idle' });
   const [drafted, setDrafted] = useState<ReadonlySet<string>>(new Set());
+  // Where the resume suggests something other than the answer already there.
+  const [suggested, setSuggested] = useState<Record<string, string>>({});
   const touched = useRef(new Set<string>());
   const latest = useRef(value);
   latest.current = value;
@@ -55,12 +60,13 @@ export default function SearchWizard({ personId, value, onChange, start, autoDra
     const mine = ++run.current;
     setDraft({ status: 'busy' });
     try {
-      const r = await draftFromResume(personId);
+      const r = await draftFromResume(personId, latest.current);
       if (mine !== run.current) return;
       const applied = applyDraft(latest.current, r.fields, touched.current);
       onChange(applied.value);
       setDrafted(new Set(applied.filled));
-      setDraft({ status: 'done' });
+      setSuggested(applied.suggested);
+      setDraft({ status: 'done', nothing: !applied.filled.length && !Object.keys(applied.suggested).length });
     } catch (err) {
       if (mine === run.current) setDraft({ status: 'failed', error: err.message });
     }
@@ -70,6 +76,17 @@ export default function SearchWizard({ personId, value, onChange, start, autoDra
     return () => { run.current++; };
   }, []);
   useEffect(() => { heading.current?.focus(); }, [step]);
+  // Countries start as the person's own: the resume's, else the computer's. Clearing them sticks.
+  const askedCountry = useRef(false);
+  useEffect(() => {
+    if (step === LOCATION) askedCountry.current = true;
+    if (!askedCountry.current || draft.status === 'busy' || touched.current.has('country') || latest.current.search_criteria.countries.length) return;
+    (async () => {
+      const code = countryCode(await desktop?.call('country').catch(() => '')) || countryCode(new Intl.Locale(navigator.language).region);
+      if (!code || touched.current.has('country')) return;
+      onChange((now: any) => (now.search_criteria.countries.length ? now : { ...now, search_criteria: { ...now.search_criteria, countries: [code] } }));
+    })();
+  }, [step, draft.status]);
 
   const edited = (key: string) => {
     touched.current.add(key);
@@ -78,7 +95,20 @@ export default function SearchWizard({ personId, value, onChange, start, autoDra
   const set = (key: string, v: string) => { edited(key); onChange((now: any) => ({ ...now, [key]: v })); };
   const setCriteria = (patch: Partial<SearchCriteria>) => {
     if ('area' in patch) edited('area');
+    if ('countries' in patch) edited('country');
     onChange((now: any) => ({ ...now, search_criteria: { ...now.search_criteria, ...patch } }));
+  };
+
+  const keepMine = (key: string) => setSuggested(({ [key]: _, ...rest }) => rest);
+  const suggest = {
+    values: suggested,
+    keep: keepMine,
+    use: (key: string) => {
+      const answer = suggested[key];
+      onChange((now: any) => withAnswer(now, key, answer));
+      setDrafted(new Set([...drafted, key]));
+      keepMine(key);
+    },
   };
 
   const useResume = aiReady && Boolean(onChooseResume) && !answerMyself;
@@ -103,11 +133,18 @@ export default function SearchWizard({ personId, value, onChange, start, autoDra
   };
 
   const text = (field: string, rows: number, label?: string) => (
-    <TextQuestion key={field} field={field} label={label} rows={rows} value={value[field]} onChange={v => set(field, v)} drafted={drafted} />
+    <TextQuestion key={field} field={field} label={label} rows={rows} value={value[field]} onChange={v => set(field, v)} drafted={drafted} suggest={suggest} />
   );
   const c: SearchCriteria = value.search_criteria;
-  const criteria = { value: c, onChange: setCriteria, drafted };
-  const canDraft = aiReady && resumePath && draft.status === 'idle' && step < REVIEW && (!value.search_profile.trim() || !value.search_roles.trim());
+  const criteria = { value: c, onChange: setCriteria, drafted, suggest };
+  const canDraft = aiReady && resumePath && draft.status === 'idle' && step < REVIEW;
+  const noProfile = !value.search_profile.trim() && !suggested.search_profile && !touched.current.has('search_profile');
+  const found = [
+    drafted.size > 0 && 'Your resume filled in some answers. Check the ones marked "From your resume".',
+    Object.keys(suggested).length > 0 && 'Your own answers are kept, with a suggested improvement below each one to use or turn down.',
+  ].filter(Boolean).join(' ') || (draft.nothing ? "Your resume didn't suggest any changes to your answers." : '');
+  // Suggestions not yet used or turned down, by question.
+  const waiting = [['search_profile'], ['search_roles', 'search_industries'], ['area'], [], [], [], ['search_categories']].map(keys => keys.some(k => suggested[k]));
 
   let title = '';
   let lead = '';
@@ -120,11 +157,11 @@ export default function SearchWizard({ personId, value, onChange, start, autoDra
         <div className="q-cards" role="radiogroup" aria-label="How to start">
           <label className={`q-card${useResume ? ' on' : ''}`}>
             <input type="radio" name="search-start" checked={useResume} disabled={!aiReady} onChange={() => setAnswerMyself(false)} />
-            <span>Start from my resume<span className="setup-hint">The AI reads it once and suggests answers for you to check: your profile, roles, industries, job categories and area. Searches never get the resume itself.</span></span>
+            <span>Start from my resume<span className="setup-hint">The AI reads it once and suggests answers for you to check: your background, roles, industries, job categories and area. Answers you already have stay, with suggested improvements beside them. Searches never get the resume itself.</span></span>
           </label>
           <label className={`q-card${useResume ? '' : ' on'}`}>
             <input type="radio" name="search-start" checked={!useResume} onChange={() => setAnswerMyself(true)} />
-            <span>I'll answer myself<span className="setup-hint">The same questions, starting blank.</span></span>
+            <span>I'll answer myself<span className="setup-hint">The same questions, without suggestions.</span></span>
           </label>
         </div>
         {!aiReady && <p className="setup-notice">Reading your resume needs an AI provider. {onOpenAi && <button type="button" className="link-btn" onClick={onOpenAi}>Set one up</button>}</p>}
@@ -143,7 +180,7 @@ export default function SearchWizard({ personId, value, onChange, start, autoDra
   } else if (step === 2) {
     title = 'What roles are you looking for?';
     body = <>{text('search_roles', 5, 'Roles')}{text('search_industries', 4)}</>;
-  } else if (step === 3) {
+  } else if (step === LOCATION) {
     title = 'Where do you want to work?';
     body = <LocationQuestions {...criteria} />;
   } else if (step === 4) {
@@ -173,7 +210,7 @@ export default function SearchWizard({ personId, value, onChange, start, autoDra
     const answers = [
       texts('search_profile'),
       texts('search_roles', 'search_industries'),
-      lines({ workplace: c.workplace, area: c.area, distance: c.distance, travel: c.travel }),
+      lines({ workplace: c.workplace, countries: c.countries, area: c.area, distance: c.distance, travel: c.travel }),
       lines({ salary_min: c.salary_min, salary_period: c.salary_period, salary_unlisted: c.salary_unlisted, employment: c.employment }),
       lines({ benefits: c.benefits, extras: c.extras }),
       texts('search_avoid', 'search_requirements'),
@@ -182,7 +219,7 @@ export default function SearchWizard({ personId, value, onChange, start, autoDra
     body = (
       <div className="setup-summary">
         {QUESTIONS.map((label, i) => (
-          <div key={label}><span className="setup-hint">{label}</span><span className="q-answer">{answers[i] || <span className="setup-hint">Not answered</span>}</span>
+          <div key={label}><span className="setup-hint">{label}</span><span className="q-answer">{answers[i] || <span className="setup-hint">Not answered</span>}{waiting[i] && <span className="q-waiting">Has a suggestion from your resume</span>}</span>
             <button type="button" className="link-btn" aria-label={`Change ${label}`} onClick={() => { setToReview(true); setStep(i + 1); }}>Change</button></div>
         ))}
       </div>
@@ -200,7 +237,9 @@ export default function SearchWizard({ personId, value, onChange, start, autoDra
           <div role="status" className="q-status">
             {step > 0 && (draft.status === 'busy' ? <span><span className="spinner" aria-hidden="true" /> Reading your resume… You can start answering.</span>
               : draft.status === 'failed' ? <p className="setup-notice">Couldn't read your resume: {draft.error} <button type="button" className="link-btn" onClick={startDraft}>Try again</button>, or answer yourself.</p>
-              : draft.status === 'done' ? (drafted.size > 0 && step === FIRST_QUESTION && <span className="settings-ok">Your resume filled in some answers. Check the ones marked "From your resume".</span>)
+              : draft.status === 'done' ? (step === FIRST_QUESTION && (noProfile
+                ? <p className="setup-notice">The AI didn't write a background from your resume. <button type="button" className="link-btn" onClick={startDraft}>Try again</button>, or write your own.</p>
+                : <span className="settings-ok">{found}</span>))
               : canDraft && !answerMyself && <button type="button" className="link-btn" onClick={() => { touched.current.clear(); startDraft(); }}>Suggest answers from my resume</button>)}
           </div>
           {body}
