@@ -12,6 +12,7 @@ import {
 } from "../core/db.js";
 import { generateJobDocuments, saveUploadedDocument, deleteJobDocumentFiles, documentsDir } from "../core/generate.js";
 import { composeInterestedEmail } from "../core/email.js";
+import { normalizeCriteria } from "../shared/search-criteria.js";
 import { parseSchedule, searchBlocker, SEARCH_TEXT_FIELDS } from "../core/search.js";
 import { researchCompany, researchJob, findNewCompanyLogo } from "../core/research.js";
 import { generateInterviewQuestions } from "../core/interview.js";
@@ -92,6 +93,7 @@ export async function settingsPayload(person) {
     search_instructions: person.search_instructions,
     // Job search: the structured configuration, schedule and limits.
     ...Object.fromEntries(SEARCH_TEXT_FIELDS.map((k) => [k, person[k] ?? ""])),
+    search_criteria: normalizeCriteria(person.search_criteria),
     search_enabled: !!person.search_enabled,
     search_schedule: parseSchedule(person.search_schedule) ?? { days: [1, 2, 3, 4, 5], time: "07:00" },
     search_use_windows_task: !!person.search_use_windows_task,

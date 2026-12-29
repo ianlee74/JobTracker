@@ -118,9 +118,14 @@ model:
 
 Each person has search settings in Settings → Job search:
 
-- **What to look for:** structured fields (candidate profile, hard requirements, role
-  categories, industries, roles to avoid, report extras) and **Special
-  instructions**. "Fill fields from text…" splits pasted free text into the fields.
+- **What to look for:** text fields ([search-fields.ts](src/shared/search-fields.ts)), ending in
+  **Special instructions**, and `people.search_criteria`, the JSON answers on location, pay, job
+  type and benefits ([search-criteria.ts](src/shared/search-criteria.ts)). `renderPersonSection`
+  joins the criteria and the free-text `search_requirements` under "Hard requirements", with
+  nice-to-haves apart. "Fill fields from text…" splits pasted free text into the fields.
+- **The questions** ([SearchWizard.tsx](src/renderer/SearchWizard.tsx)) show in place of the page
+  while a person's search is blank, and as the setup wizard's Job search step. They can start from
+  the resume (`draftFromResume`), which fills only empty answers. Searches never get the resume.
 - **Favorite companies** (the ★ in Companies) aren't a search field: `renderPersonSection` lists
   them with their job boards, to be searched before anything else.
 - **When:** a weekly schedule (days and a time), and optionally a Windows scheduled task, so

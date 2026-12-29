@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { addLine, applyDraft, firstMissingStep, realName, scheduleLabel } from "../src/renderer/setup.js";
+import { applyDraft, firstMissingStep, realName, scheduleLabel } from "../src/renderer/setup.js";
+import { normalizeCriteria } from "../src/shared/search-criteria.js";
 
 const generate = vi.fn();
 vi.mock("../src/providers/index.js", () => ({ generate, aiReady: async () => true }));
@@ -47,7 +48,7 @@ describe("when the wizard is due", () => {
   test("any change to the first person, or any record, means it isn't pristine", async () => {
     const { db, setup } = await open();
     const [p] = db.listPeople() as any[];
-    for (const [k, v] of [["name", "Sam"], ["email", "sam@example.com"], ["search_avoid", "Agencies"], ["resume_path", "C:\\r.docx"]]) {
+    for (const [k, v] of [["name", "Sam"], ["email", "sam@example.com"], ["search_avoid", "Agencies"], ["search_criteria", '{"workplace":["remote"]}'], ["resume_path", "C:\\r.docx"]]) {
       const before = (db.getPerson(p.id) as any)[k];
       db.updatePerson(p.id, { [k]: v });
       expect(setup.isPristine(), k).toBe(false);
@@ -81,14 +82,14 @@ describe("when the wizard is due", () => {
 });
 
 describe("the draft from a resume", () => {
-  test("sends the resume, and returns only the profile and roles", async () => {
+  test("sends the resume, and returns only what a resume can answer", async () => {
     const { home, db } = await open();
     const resume = path.join(home, "resume.md");
     fs.writeFileSync(resume, "# Sam Rivera\nProject coordinator");
     const p = db.updatePerson((db.listPeople() as any[])[0].id, { resume_path: resume });
-    generate.mockResolvedValue({ text: 'Here:\n{"search_profile":" Coordinator ","search_roles":["Project coordinator","Planner"],"search_requirements":"Remote"}', provider: "codex" });
+    generate.mockResolvedValue({ text: 'Here:\n{"search_profile":" Coordinator ","search_roles":["Project coordinator","Planner"],"search_industries":"","area":"Nashville, TN","search_requirements":"Remote"}', provider: "codex" });
     const { draftFromResume } = await import("../src/search/fill-fields.js");
-    expect(await draftFromResume(p)).toEqual({ fields: { search_profile: "Coordinator", search_roles: "- Project coordinator\n- Planner" }, provider: "codex" });
+    expect(await draftFromResume(p)).toEqual({ fields: { search_profile: "Coordinator", search_roles: "- Project coordinator\n- Planner", search_industries: "", search_categories: "", area: "Nashville, TN" }, provider: "codex" });
     expect(generate.mock.calls[0][0].blocks[0].text).toContain("Sam Rivera");
     expect(generate.mock.calls[0][0].web).toBe("none");
     expect((db.getPerson(p.id) as any).search_profile).toBe("");
@@ -109,11 +110,13 @@ describe("the draft from a resume", () => {
   });
 
   test("never replaces text, or fills a field the user has typed in", () => {
-    const blank = { search_profile: "", search_roles: "", search_requirements: "" };
-    const draft = { search_profile: "P", search_roles: "R", search_requirements: "Remote" };
-    expect(applyDraft(blank, draft, new Set())).toEqual({ ...blank, search_profile: "P", search_roles: "R" });
-    expect(applyDraft({ ...blank, search_roles: "mine" }, draft, new Set()).search_roles).toBe("mine");
-    expect(applyDraft(blank, draft, new Set(["search_profile"])).search_profile).toBe("");
+    const blank = { search_profile: "", search_roles: "", search_industries: "", search_categories: "", search_requirements: "", search_criteria: normalizeCriteria(null) };
+    const draft = { search_profile: "P", search_roles: "R", area: "Nashville, TN", search_requirements: "Remote" };
+    const all = applyDraft(blank, draft, new Set());
+    expect(all.value).toEqual({ ...blank, search_profile: "P", search_roles: "R", search_criteria: { ...blank.search_criteria, area: "Nashville, TN" } });
+    expect(all.filled).toEqual(["search_profile", "search_roles", "area"]);
+    expect(applyDraft({ ...blank, search_roles: "mine" }, draft, new Set()).value.search_roles).toBe("mine");
+    expect(applyDraft(blank, draft, new Set(["search_profile", "area"])).filled).toEqual(["search_roles"]);
   });
 });
 
@@ -134,12 +137,11 @@ test("what the empty Jobs page still offers to set up", () => {
   expect(firstMissingStep({ ...p, name: "Sam" }, true)).toBe(2);
   expect(firstMissingStep({ ...p, name: "Sam", resume_path: "r" }, true)).toBe(3);
   expect(firstMissingStep({ ...p, name: "Sam", resume_path: "r", search_requirements: "Remote" }, true)).toBeNull();
+  expect(firstMissingStep({ ...p, name: "Sam", resume_path: "r", search_criteria: { workplace: ["remote"] } }, true)).toBeNull();
   expect(realName(" Default ")).toBe("");
 });
 
-test("must-have lines and the schedule's wording", () => {
-  expect(addLine("", "Full-time")).toBe("- Full-time");
-  expect(addLine("- Remote only", "Full-time")).toBe("- Remote only\n- Full-time");
+test("the schedule's wording", () => {
   expect(scheduleLabel({ days: [1, 2, 3, 4, 5], time: "07:00" }, "en-US").replace(/\s/g, " ")).toBe("on weekdays at 7:00 AM");
   expect(scheduleLabel({ days: [1, 6], time: "18:30" }, "en-US").replace(/\s/g, " ")).toBe("on Mon, Sat at 6:30 PM");
 });

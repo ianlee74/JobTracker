@@ -1,20 +1,12 @@
 // Pure helpers for the setup wizard (SetupWizard.tsx). No React and no DOM, so the unit tests can
 // load them.
 
+import { hasSearchBasics } from '../shared/search-criteria.js';
+
 export const SETUP_STEPS = ['Welcome', 'AI', 'Resume', 'Job search', 'Finish'] as const;
 
-/** The wizard's three of the nine search fields; the rest stay in Settings. */
-export const WIZARD_FIELDS = ['search_profile', 'search_roles', 'search_requirements'] as const;
-export type WizardField = (typeof WIZARD_FIELDS)[number];
-export type WizardFields = Record<WizardField, string>;
-
-/** The line each button under Must-haves adds. */
-export const MUST_HAVES: Record<string, string> = {
-  'Remote only': 'Remote only',
-  'Near me': 'Within 30 miles of ',
-  'Full-time': 'Full-time',
-  'Minimum salary': 'Salary of at least $',
-};
+/** What the draft from a resume can fill: search fields, and the area in search_criteria. */
+export const DRAFT_KEYS = ['search_profile', 'search_roles', 'search_industries', 'search_categories', 'area'] as const;
 
 const filled = (v: unknown) => Boolean(String(v ?? '').trim());
 
@@ -30,22 +22,21 @@ export function firstMissingStep(person: any, aiReady: boolean): number | null {
   if (!realName(person.person_name ?? person.name)) return 0;
   if (!aiReady) return 1;
   if (!filled(person.resume_path)) return 2;
-  if (!filled(person.search_profile) && !filled(person.search_requirements)) return 3;
+  if (!hasSearchBasics(person)) return 3;
   return null;
 }
 
-/** The draft goes only into fields that are empty and that the user hasn't typed in. */
-export function applyDraft(current: WizardFields, draft: Partial<WizardFields>, touched: ReadonlySet<string>): WizardFields {
-  const next = { ...current };
-  for (const k of ['search_profile', 'search_roles'] as const) {
-    if (!filled(current[k]) && !touched.has(k) && filled(draft[k])) next[k] = draft[k]!;
+/** The draft goes only into answers that are empty and that the user hasn't changed. `filled` names them. */
+export function applyDraft(current: any, draft: Record<string, string>, touched: ReadonlySet<string>): { value: any; filled: string[] } {
+  const value = { ...current };
+  const used: string[] = [];
+  for (const k of DRAFT_KEYS) {
+    if (filled(k === 'area' ? current.search_criteria.area : current[k]) || touched.has(k) || !filled(draft[k])) continue;
+    if (k === 'area') value.search_criteria = { ...current.search_criteria, area: draft[k] };
+    else value[k] = draft[k];
+    used.push(k);
   }
-  return next;
-}
-
-/** The text with one more list line, ready to be typed on. */
-export function addLine(text: string, line: string): string {
-  return `${text}${text && !text.endsWith('\n') ? '\n' : ''}- ${line}`;
+  return { value, filled: used };
 }
 
 const DAY_NAMES = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];

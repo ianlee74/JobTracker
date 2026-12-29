@@ -2,12 +2,12 @@
 
 /** The fields in display and prompt order; Special instructions (search_instructions) last. */
 export const SEARCH_FIELDS: { key: string; label: string; heading: string; hint: string }[] = [
-  { key: "search_profile", label: "Candidate profile", heading: "Candidate profile", hint: "Background, location, education, stack and skills. Used to score fit and write each job's fit note." },
-  { key: "search_requirements", label: "Hard requirements", heading: "Hard requirements", hint: "What every posting must pass: remote or location, employment type, salary floor, benefits, seniority, deal-breakers." },
+  { key: "search_profile", label: "Candidate profile", heading: "Candidate profile", hint: "Background, education, experience and skills. Used to judge how well each job fits and to explain why." },
+  { key: "search_requirements", label: "Other requirements", heading: "Hard requirements", hint: "Anything else every job must pass, such as seniority, visa sponsorship or a security clearance. Location, pay, job type and benefits have their own settings." },
   { key: "search_roles", label: "Role categories", heading: "Role categories (in priority order)", hint: "The kinds of roles to look for, most important first." },
   { key: "search_industries", label: "Industries", heading: "Industries to favor", hint: "Industries to look at first." },
-  { key: "search_avoid", label: "Avoid", heading: "Known false positives to skip", hint: "Postings that look right but aren't: titles, companies or patterns to skip." },
-  { key: "search_categories", label: "Category labels", heading: "Category labels", hint: "The category values to put on added jobs." },
-  { key: "search_report_extras", label: "Report extras", heading: "Report extras", hint: "Anything to call out in the end-of-run report." },
+  { key: "search_avoid", label: "Avoid", heading: "Known false positives to skip", hint: "Jobs to skip: titles, companies, or postings that look right but aren't." },
+  { key: "search_categories", label: "Job categories", heading: "Category labels", hint: "The search puts one of these on each job it adds. You see it in the Category column in Jobs, where you can sort and search by it. Left blank, the AI makes up its own." },
+  { key: "search_report_extras", label: "Also tell me about", heading: "Report extras", hint: "Each search ends with a short report, shown when you click the search in Searches. List anything else it should mention." },
   { key: "search_instructions", label: "Special instructions", heading: "Special instructions", hint: "Anything else, such as salary-confidence rules or a one-off focus. Adds to the hard requirements; never overrides them." },
 ];
