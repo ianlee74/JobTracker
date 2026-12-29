@@ -1500,6 +1500,8 @@ export default function App() {
           </div>}
           jobs={visibleJobs}
           allJobs={jobs}
+          personId={personId}
+          onOpenSettings={section => navigate('settings', section)}
           logos={logos}
           sort={sort}
           onSort={handleSort}
