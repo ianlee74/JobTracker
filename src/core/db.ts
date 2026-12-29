@@ -834,7 +834,7 @@ export function onlyPerson() {
 // schedule, and the run limits. All additive with defaults.
 export const SEARCH_TEXT_FIELDS = [
   'search_profile', 'search_requirements', 'search_roles', 'search_industries',
-  'search_avoid', 'search_categories', 'search_report_extras'
+  'search_avoid', 'search_categories', 'search_report_extras', 'cover_letter_instructions'
 ];
 {
   const cols = db.prepare('PRAGMA table_info(people)').all().map(c => c.name);

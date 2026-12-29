@@ -216,7 +216,9 @@ The design follows from that:
 - **Facts and injection:**
   - The standard resume is the only source of facts.
   - The posting is framed as data, not instructions.
-  - Special instructions for this one application go in their own prompt section.
+  - Special instructions for this one application go in their own prompt section. A cover letter
+    also gets the person's standing `cover_letter_instructions` (Settings → Job search) before
+    them; searches never see those.
 - **Skills are Markdown.** `model:`, `match_resume:`, `template:` and `max_words:` in each skill's frontmatter
   configure each document type. Research and posting parsing use the same pattern, and their
   skills double as the procedure Claude follows over MCP.

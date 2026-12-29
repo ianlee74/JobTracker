@@ -29,7 +29,7 @@ async function open() {
     db.addJobs([{ title: "Dispatch Lead", company: "Northline", url: "https://example.com/jobs/1" }], person.id);
     return (db.listJobs({ personId: person.id }) as any)[0] ?? (db.listJobs({ personId: person.id }) as any).jobs[0];
   };
-  return { home, gen, src, print, jobFor };
+  return { home, db, gen, src, print, jobFor };
 }
 const save = (home: string, name: string, text: string) => {
   const file = path.join(home, name);
@@ -132,6 +132,18 @@ describe("the new document has the resume's own format", () => {
     expect(out.documents.map((d: any) => path.basename(d.path))).toEqual(["resume.md", "cover-letter.md"]);
     expect(fs.readFileSync(path.join(home, "out", out.documents[0].path), "utf8")).toBe("Dana Okafor\r\n===\r\n\r\n* **Routes** lead\r\n");
     expect(generate.mock.calls[0][0].instruction).toContain("Dana Okafor\n===\n\n* **Dispatch** lead");
+  });
+
+  test("standing cover letter instructions go to the letter only, before this job's own", async () => {
+    const { db, gen, jobFor, home } = await open();
+    const job = jobFor(save(home, "resume.md", "# Dana Okafor\n"));
+    db.updatePerson(job.person_id, { cover_letter_instructions: "Mention my volunteering." });
+    generate.mockResolvedValue({ text: "# Dana Okafor" });
+    await gen.generateJobDocuments({ id: job.id, instructions: "Lead with Kubernetes." });
+    const [resume, letter] = generate.mock.calls.map(([c]: any) => c.instruction);
+    expect(resume).toContain("Lead with Kubernetes.");
+    expect(resume).not.toContain("Mention my volunteering.");
+    expect(letter).toMatch(/Mention my volunteering\.[\s\S]*Lead with Kubernetes\./);
   });
 
   test("plain text stays plain text, with its own conventions", async () => {

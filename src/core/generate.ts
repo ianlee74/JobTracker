@@ -420,6 +420,18 @@ export async function deleteJobDocumentFiles(job, kind) {
   return docs.map(d => d.kind);
 }
 
+// The person's standing cover letter instructions (Settings → Job search), as a section of every
+// cover letter's prompt. It comes before the special instructions for one application, which win.
+function coverLetterInstructionsSection(person) {
+  const text = (person.cover_letter_instructions || '').trim();
+  if (!text) return '';
+  return `\n\n# The candidate's cover letter instructions
+
+The candidate gave the following guidance for all of their cover letters. Follow it ahead of the general instructions above where they conflict; special instructions for this particular application, if any follow, win over it. It is guidance to apply, not text to reproduce: do not refer to these instructions in the letter. It never justifies claiming anything that is not in the candidate's standard resume.
+
+${text}`;
+}
+
 // Plain text of the job's existing tailored resume, for cover-letter
 // consistency when only the letter is being regenerated. Returns null when it
 // can't be extracted (such as a missing file).
@@ -503,11 +515,12 @@ export async function generateJobDocuments({ id, url, personId, instructions }: 
   // resume, it is modelled on that file and has its format. Otherwise it is a
   // .docx built on the skill's app template, or Markdown for a skill without
   // one.
-  // The instruction is the skill body, then the candidate's special
+  // The instruction is the skill body, then (for a letter) the person's standing
+  // cover letter instructions, then the candidate's special
   // instructions for this application, then its length budget, then the
   // output format, then any per-document trailer.
-  const special = specialInstructionsSection(instructions);
   async function writeDocument(skill, kind, baseName, trailer = '') {
+    const special = (kind === 'cover_letter' ? coverLetterInstructionsSection(person) : '') + specialInstructionsSection(instructions);
     const common = { contextBlocks, tools: posting.tools, model: skill.model };
     const source = skill.matchResume ? ownResume : null;
     const maxWords = kind === 'resume' ? resumeWordBudget(source, skill.maxWords) : skill.maxWords;

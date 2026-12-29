@@ -35,11 +35,12 @@ test("schedules are validated", () => {
 
 test("a search needs a profile or requirements, and renders fixed headings", () => {
   expect(searchBlocker({ name: "Ann" })).toMatch(/no candidate profile/);
-  const p = { name: "Ann", search_requirements: "Remote only", search_instructions: "Prefer startups", search_max_jobs: 5 };
+  const p = { name: "Ann", search_requirements: "Remote only", search_instructions: "Prefer startups", cover_letter_instructions: "Sound friendly", search_max_jobs: 5 };
   expect(searchBlocker(p)).toBeNull();
   const text = renderPersonSection(p);
   expect(text).toContain("## Hard requirements\n\nRemote only");
   expect(text).toContain("## Special instructions\n\nThese add to the hard requirements");
   expect(text).not.toContain("Candidate profile");
+  expect(text).not.toContain("Sound friendly"); // for generated letters only
   expect(text).toContain("at most 5 jobs");
 });

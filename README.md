@@ -88,6 +88,8 @@ Each person's **Settings → Job search** describes what to look for:
   **Searches** to read its report.
 - **Favorite companies:** star a company in **Companies** and every search checks its job boards
   first, before searching anywhere else. The report says how each one went.
+- **Cover letter instructions:** how every generated cover letter should read, such as tone, length,
+  or points to always make. Searches don't use them.
 - **Special instructions:** anything else, in free text.
 - **Fill fields from text…:** paste an old block of instructions and the AI proposes how to
   split it into the fields. You pick which ones to fill.
@@ -234,7 +236,8 @@ You can generate from:
 - the ✨ button on a table-view row;
 - Claude, with the `generate_documents` tool.
 
-Generation starts by asking for **special instructions** for that one application. You don't
+Generation starts by asking for **special instructions** for that one application. For
+guidance that applies to every letter, use **Cover letter instructions** in Settings → Job search. You don't
 have to generate: the **📎** button uploads your own resume or cover letter into the job's
 folder.
 

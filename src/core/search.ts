@@ -12,7 +12,7 @@ import { bundledSkillsDir, dataDir, userSkillsDir } from "./paths.js";
 // ---- Configuration ----
 
 export { SEARCH_FIELDS } from "../shared/search-fields.js";
-import { SEARCH_FIELDS } from "../shared/search-fields.js";
+import { SEARCH_PROMPT_FIELDS } from "../shared/search-fields.js";
 import { criteriaLines, hasSearchBasics, normalizeCriteria } from "../shared/search-criteria.js";
 
 export interface Schedule {
@@ -73,7 +73,7 @@ function renderRequirements(person: any): string[] {
 /** The person section of the search prompt, with fixed headings. Empty fields are left out. */
 export function renderPersonSection(person: any): string {
   const parts = [`# Person: ${person.name}`, "", `Pass \`person: "${person.name}"\` to every JobTracker tool that takes one.`];
-  for (const f of SEARCH_FIELDS) {
+  for (const f of SEARCH_PROMPT_FIELDS) {
     if (f.key === "search_requirements") {
       parts.push(...renderRequirements(person));
       continue;
@@ -90,7 +90,7 @@ export function renderPersonSection(person: any): string {
 }
 
 export function searchConfig(person: any) {
-  const fields = Object.fromEntries(SEARCH_FIELDS.map((f) => [f.key, person[f.key] ?? ""]));
+  const fields = Object.fromEntries(SEARCH_PROMPT_FIELDS.map((f) => [f.key, person[f.key] ?? ""]));
   return {
     person: person.name,
     person_id: person.id,
