@@ -220,7 +220,10 @@ export default function SettingsPage({ personId, personName, section: requested,
     }
   };
 
+  // Discarding undoes the recommendations used, so the analysis offers them again.
+  const [discards, setDiscards] = useState(0);
   const handleDiscard = () => {
+    setDiscards(n => n + 1);
     if (baseline) fill(baseline);
     setError(null);
   };
@@ -414,6 +417,7 @@ export default function SettingsPage({ personId, personName, section: requested,
                 onWalkThrough={() => { setError(null); setWizard(true); }}
                 hasResume={settings.resume_exists}
                 intro={intro}
+                discards={discards}
               />
             )}
             {section === 'resume' && resume}

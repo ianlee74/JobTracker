@@ -84,6 +84,9 @@ Each person's **Settings → Job search** describes what to look for:
   job categories and home area for you to check. Answers you already have stay, with a suggested
   improvement below each to use or turn down. **Update from resume…** does the same later, beside
   what you have now. Searches use the saved answers and never get the resume.
+- **Analyze:** the AI checks all the answers together for conflicts with each other and with the
+  resume. Each recommendation shows what would change, with a button for each way to settle it.
+  Nothing changes until you click one, and nothing is saved until you save settings.
 - **Requirements:** remote, hybrid or on-site, countries (starting with your own), commute and travel, minimum pay, job type, and
   benefits as must have or nice to have, plus your own. A job whose posting doesn't mention a
   must-have benefit is kept with a note to check it.

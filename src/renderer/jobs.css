@@ -468,6 +468,17 @@ table .company-mark, .company-header .company-mark {
 .q-chip { cursor: pointer; border-color: var(--primary); background: var(--primary); color: #fff; border-radius: 99px; font-size: 14px; padding: 6px 13px; }
 .q-suggest { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--accent); border-radius: 8px; background: var(--card); }
 .q-suggest-text { white-space: pre-line; overflow-wrap: anywhere; }
+.review { display: grid; gap: 12px; margin: 12px 0; padding: 14px 16px; border: 1px solid var(--accent); border-radius: 9px; background: var(--card); }
+.review-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.review-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.review-item { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.review-item p { margin: 0; }
+.review-option { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; align-items: center; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+.review-change { display: grid; gap: 2px; font-size: 14px; }
+.review-change + .review-change { margin-top: 8px; }
+.review-change del, .review-change ins { white-space: pre-line; }
+.review-change del { color: var(--text-muted); }
+.review-change ins { text-decoration: none; }
 .q-waiting { display: block; color: var(--accent); font-size: 14px; }
 .q-levels { display: grid; }
 .q-levels > div { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; padding: 10px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }

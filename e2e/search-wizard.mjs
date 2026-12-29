@@ -93,6 +93,37 @@ export default async (page, app) => {
   await page.getByRole('button', { name: 'Fill ticked fields' }).click();
   assert.equal(await page.getByLabel('Candidate profile').inputValue(), 'Drafted profile');
 
+  // Analyze: each recommendation changes the form only when its button is clicked.
+  const review = page.getByRole('region', { name: 'Analysis' });
+  await page.getByRole('button', { name: 'Analyze', exact: true }).click();
+  await review.getByText('usage limit reached.').waitFor();
+  await page.evaluate(() => {
+    window.stub.analysis = [
+      { title: 'Your minimum pay is high for the roles you list', why: 'You ask for $150,000, but most coordinator jobs pay less, so searches would skip nearly all of them.', source: 'answers', options: [
+        { label: 'Lower minimum pay', changes: [{ field: 'salary_min', value: 90000 }] },
+        { label: 'Aim for senior roles', changes: [{ field: 'search_roles', find: 'Drafted role', replace: 'Senior program manager' }] }] },
+      { title: 'Your profile leaves out your current title', why: 'Your resume says project coordinator.', source: 'resume', options: [
+        { label: 'Add the title', changes: [{ field: 'search_profile', find: '', replace: 'Project coordinator.' }] }] },
+      { title: 'Your resume lists an old city', why: 'Update the resume file.', source: 'resume', options: [] },
+    ];
+  });
+  await review.getByRole('button', { name: 'Try again' }).click();
+  await review.getByText('3 recommendations').waitFor();
+  await shot('analyze');
+  await review.getByRole('button', { name: 'Lower minimum pay' }).click();
+  assert.equal(await page.getByLabel("What's the least").inputValue(), '90000');
+  await review.getByRole('button', { name: 'Add the title' }).click();
+  assert.equal(await page.getByLabel('Candidate profile').inputValue(), 'Drafted profile\nProject coordinator.');
+  await review.getByRole('button', { name: 'Dismiss' }).click();
+  await shot('analyze-done');
+  assert.equal((await settings()).search_criteria.salary_min, 150000, 'nothing is saved yet');
+  await page.getByRole('button', { name: 'Discard' }).click();
+  assert.equal(await page.getByLabel("What's the least").inputValue(), '150000');
+  await review.getByRole('button', { name: 'Lower minimum pay' }).waitFor();
+  assert.equal(await review.getByText('Kept as is').count(), 1);
+  await review.getByRole('button', { name: 'Close' }).click();
+  assert.equal(await review.count(), 0);
+
   // Filled in, so it opens on the page; the wizard is still there to run again.
   await page.reload();
   await open();

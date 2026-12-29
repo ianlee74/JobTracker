@@ -32,16 +32,20 @@ export async function fillSearchFields(text: string): Promise<{ fields: Record<s
   return { fields: parseFields(r.text, keys), provider: r.provider };
 }
 
-/** The named fields from the AI's JSON answer, as text. Anything else in it is dropped. */
-export function parseFields(text: string, keys: string[]): Record<string, string> {
+/** The JSON object in the AI's answer. */
+export function parseJsonAnswer(text: string): any {
   const m = /\{[\s\S]*\}/.exec(text);
   if (!m) throw new Error("The AI's answer wasn't JSON. Try again.");
-  let parsed: any;
   try {
-    parsed = JSON.parse(m[0]);
+    return JSON.parse(m[0]);
   } catch {
     throw new Error("The AI's answer wasn't valid JSON. Try again.");
   }
+}
+
+/** The named fields from the AI's JSON answer, as text. Anything else in it is dropped. */
+export function parseFields(text: string, keys: string[]): Record<string, string> {
+  const parsed = parseJsonAnswer(text);
   return Object.fromEntries(keys.map((k) => [k, typeof parsed[k] === "string" ? parsed[k].trim() : Array.isArray(parsed[k]) ? parsed[k].map((x: unknown) => `- ${x}`).join("\n") : ""]));
 }
 
