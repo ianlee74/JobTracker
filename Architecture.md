@@ -119,8 +119,10 @@ model:
 Each person has search settings in Settings → Job search:
 
 - **What to look for:** structured fields (candidate profile, hard requirements, role
-  categories, industries, companies, roles to avoid, report extras) and **Special
+  categories, industries, roles to avoid, report extras) and **Special
   instructions**. "Fill fields from text…" splits pasted free text into the fields.
+- **Favorite companies** (the ★ in Companies) aren't a search field: `renderPersonSection` lists
+  them with their job boards, to be searched before anything else.
 - **When:** a weekly schedule (days and a time), and optionally a Windows scheduled task, so
   searches run while the app is closed.
 - **Limits:** how many jobs a run may add, and its time limit.

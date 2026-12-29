@@ -815,7 +815,7 @@ export function onlyPerson() {
 // schedule, and the run limits. All additive with defaults.
 export const SEARCH_TEXT_FIELDS = [
   'search_profile', 'search_requirements', 'search_roles', 'search_industries',
-  'search_companies', 'search_avoid', 'search_categories', 'search_report_extras'
+  'search_avoid', 'search_categories', 'search_report_extras'
 ];
 {
   const cols = db.prepare('PRAGMA table_info(people)').all().map(c => c.name);
@@ -831,6 +831,90 @@ export const SEARCH_TEXT_FIELDS = [
   add('answers_path', "TEXT NOT NULL DEFAULT ''");
   // How many queued applications Claude keeps open at once (core/queue.ts).
   add('apply_max_open', 'INTEGER NOT NULL DEFAULT 3');
+}
+
+// Migration: the "Companies to check" search field gave way to favorite companies, which every
+// search run checks first. Companies it named are added to the tracker if they're missing and
+// become the person's favorites (unless marked not interested). A line that says anything more
+// than names moves to Special instructions, so nothing is lost. The
+// original text stays in this migration's settings row. Runs once; the column stays, blank.
+{
+  const KEY = 'migration.companies_to_check';
+  const done = () => db.prepare('SELECT 1 FROM settings WHERE key = ?').get(KEY);
+  if (!done()) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      // Another process may have migrated while this one waited for the lock.
+      if (!done()) {
+        const hasColumn = db.prepare('PRAGMA table_info(people)').all().some(c => c.name === 'search_companies');
+        const people = hasColumn ? db.prepare("SELECT id, search_companies, search_instructions FROM people WHERE trim(search_companies) != ''").all() : [];
+        const known = new Map<string, string>(db.prepare('SELECT company AS name FROM jobs UNION SELECT name FROM companies').all().map(r => [r.name.trim().toLowerCase(), r.name]));
+        const addCompanyRow = db.prepare('INSERT OR IGNORE INTO companies (name) VALUES (?)');
+        // An existing row is already a favorite or not interested; both stay as they are.
+        const addFavorite = db.prepare('INSERT OR IGNORE INTO company_flags (company, person_id, favorite) VALUES (?, ?, 1)');
+        for (const p of people) {
+          const { names, rest } = splitCompaniesToCheck(p.search_companies, known);
+          for (const name of names) {
+            addCompanyRow.run(name);
+            addFavorite.run(name, p.id);
+            known.set(name.toLowerCase(), name); // one spelling for the next person too
+          }
+          const moved = rest.length ? `Notes on companies (moved from the old "Companies to check" setting):\n${rest.map(l => `- ${l}`).join('\n')}` : '';
+          db.prepare("UPDATE people SET search_companies = '', search_instructions = ? WHERE id = ?").run([p.search_instructions, moved].filter(Boolean).join('\n\n'), p.id);
+        }
+        db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(KEY, JSON.stringify(people.map(p => ({ person_id: p.id, text: p.search_companies }))));
+      }
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+}
+
+// The companies a "Companies to check" text names, and the lines that say more than that.
+// `known` maps lower-cased names to their tracked spelling. An untracked name counts when it
+// reads as one: a few capitalized words, no sentence.
+export function splitCompaniesToCheck(text, known: Map<string, string>) {
+  const names = new Map<string, string>();
+  const rest: string[] = [];
+  const NOT_A_NAME = /\b(?:check|also|any|all|other|others|etc|see|look|try|prefer|avoid|focus|company|companies|employers?|startups?|remote|careers?|jobs?|local|large|small|similar|none|every|top)\b|^n\/a$/i;
+  const nameOf = (value): string | null => {
+    const v = value.trim().replace(/^and\s+/i, '').replace(/[\s:–—-]+$/, '');
+    const tracked = known.get(v.toLowerCase()) ?? known.get(v.replace(/\.$/, '').toLowerCase());
+    if (tracked) return tracked;
+    const words = v.split(/\s+/);
+    if (!v || v.length > 50 || words.length > 5 || NOT_A_NAME.test(v) || /[:;,()!?"]/.test(v)) return null;
+    if (!/[A-Z]/.test(v) || !words.every(w => /[A-Z0-9&]/.test(w) || /^(?:of|the|for|de)$/.test(w))) return null;
+    return /(?:Inc|Co|Corp|Ltd)\.$/.test(v) ? v : v.replace(/\.$/, '');
+  };
+  const add = (n) => { if (n && !names.has(n.toLowerCase())) names.set(n.toLowerCase(), n); };
+  // "Acme, Inc." is one name, not two.
+  const items = (value) => value.replace(/,\s+(?=(?:Inc|LLC|Ltd|Corp|Co)\b)/gi, ' ').split(/[,;]/).filter(p => p.trim());
+  for (const raw of String(text || '').split(/\r?\n/)) {
+    const line = raw.trim().replace(/^(?:[-*•]|\d+[.)])\s+/, '').trim();
+    if (!line) continue;
+    const whole = known.get(line.toLowerCase());
+    if (whole) { add(whole); continue; }
+    // Read the names without Markdown and links; a line that has them is kept as well.
+    const plain = line.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/https?:\/\/\S+/g, '').replace(/\*\*|__|`/g, '').trim();
+    const parts = items(plain);
+    const found = parts.map(nameOf);
+    if (found.length && found.every(Boolean) && !plain.endsWith(':')) {
+      found.forEach(add);
+      if (/https?:\/\//.test(line)) rest.push(line);
+      continue;
+    }
+    rest.push(line);
+    const colon = plain.indexOf(':');
+    const after = colon < 0 ? [] : items(plain.slice(colon + 1)).map(nameOf);
+    const lead = plain.split(/:|\(|\s[-–—]\s/)[0]!;
+    if (known.has(lead.trim().toLowerCase())) add(nameOf(lead)); // "Acme: remote roles only"
+    else if (after.length && after.every(Boolean)) after.forEach(add); // "Airlines: Delta, Southwest"
+    else if (lead !== plain && !plain.endsWith(':')) add(nameOf(lead)); // "Acme (remote only)"
+    else if (found.length > 1 && found[0]) found.forEach(add); // "Delta, Southwest, any other airline"
+  }
+  return { names: [...names.values()], rest };
 }
 
 // Migration: automated job search runs, one row per run. The running row's heartbeat is
@@ -1555,6 +1639,17 @@ function companyFlagsFor(personId) {
   if (personId == null) return new Map();
   const rows = db.prepare('SELECT company, favorite, not_interested FROM company_flags WHERE person_id = ?').all(personId);
   return new Map(rows.map(r => [r.company, { favorite: r.favorite, not_interested: r.not_interested }]));
+}
+
+// The companies a person starred, with the job boards saved for each: what every search run
+// checks before it searches anywhere else.
+export function favoriteCompanies(personId): { name: string; website: string; job_boards: string[] }[] {
+  if (personId == null) return [];
+  return db.prepare(`
+    SELECT f.company AS name, COALESCE(c.website, '') AS website, COALESCE(c.job_boards, '') AS job_boards
+    FROM company_flags f LEFT JOIN companies c ON c.name = f.company
+    WHERE f.person_id = ? AND f.favorite = 1 ORDER BY f.company COLLATE NOCASE
+  `).all(personId).map(r => ({ ...r, job_boards: parseJobBoards(r.job_boards) }));
 }
 
 // Every company referenced by a job (with defaults when it has no saved row)

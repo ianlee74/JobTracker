@@ -299,7 +299,7 @@ export default function CompanyPage({ company, jobs, contacts = [], personName, 
             <button
               className={`fav-toggle${company.favorite ? ' is-favorite' : ''}`}
               onClick={() => onSave({ favorite: !company.favorite })}
-              title={company.favorite ? `Remove from favorites${who}` : `Mark as favorite${who} — its jobs are listed first${company.not_interested ? ' (clears Not Interested)' : ''}`}
+              title={company.favorite ? `Remove from favorites${who}` : `Mark as favorite${who} — searched first in every job search, and its jobs are listed first${company.not_interested ? ' (clears Not Interested)' : ''}`}
               aria-label={company.favorite ? 'Remove from favorites' : 'Mark as favorite'}
             >
               {company.favorite ? '★' : '☆'}

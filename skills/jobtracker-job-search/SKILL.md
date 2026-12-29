@@ -18,7 +18,8 @@ This skill is the engine. Everything about the person comes from their **search 
 | **Person** | The exact `person` value to pass to every jobtracker tool (e.g. `"Ian"`). |
 | **Candidate profile** | Background, location, education, stack/skills — used for fit-scoring and the `fit` rationale. |
 | **Hard requirements** | Filters a posting must pass before it can be logged (remote/location, employment type, salary floor, benefits, seniority ceiling, etc.). |
-| **Role categories, industries, companies to check, avoid** | The search targets: role categories in priority order, industries to favor, specific companies to check every run, and known false-positive patterns to deprioritize. |
+| **Favorite companies** | The companies the person starred, each with its saved job boards. Searched first, every run. |
+| **Role categories, industries, avoid** | The search targets: role categories in priority order, industries to favor, and known false-positive patterns to deprioritize. |
 | **Selection policy** | `limits.max_jobs`: the curated top N (default 10). |
 | **Category labels** | The `category` values to use in `add_jobs`. |
 | **Report extras** | Anything the person wants called out in the end-of-run summary. |
@@ -43,14 +44,19 @@ From the data:
 - **Employer signal:** jobs marked Rejected (the employer passed) or No Response (the application went quiet) say something about how competitive the candidate is for that kind of role — weigh them, but they are not the candidate's preference the way Not Moving Forward is.
 - **Duplicate jobs:** ignore them as a signal either way — they're second copies of jobs already tracked. Their URLs still count as tracked.
 - **`not_interested: true` companies:** never search for, verify, or add jobs from these, even if a posting looks like a perfect fit. (Both company flags are per person — `list_companies` reports the flags of the `person` you pass, so always pass it.)
-- **`favorite: true` companies:** give their careers pages an extra look, even outside the category priorities.
+- **`favorite: true` companies:** search every one of them first, before any general search (Step 1), even outside the category priorities.
 - **`job_boards`:** each company's list of the sites that list its openings, filtered to that company. Start a company's search from these instead of rediscovering them (they come with the full profile: `list_companies` with `names`).
 - **Dedupe lists:** build a list of already-tracked company names, and already-tracked URLs for any company you'll search deeply. `add_jobs` skips exact URL duplicates automatically, so this is about not wasting search effort re-finding the same req, not correctness.
 - **Previously rejected titles:** build a list of company + job title pairs the person has marked Not Interested or Not Moving Forward (whatever the `rejection_reason`). The same role is often reposted under a new URL; treat a posting with the same title at the same company as a duplicate and drop it, rather than resurfacing it. `add_jobs` also skips these server-side (ignoring case and punctuation) and lists them in `skipped_previously_rejected`, but filtering during search saves the verification effort. A genuinely different title at that company is fine.
 
 ## Step 1 — Search and verify
 
-Using web search and fetch, find CURRENT, LIVE, OPEN postings across the configuration's search targets. Skip `not_interested` companies. Vary queries: `site:greenhouse.io`, `site:jobs.ashbyhq.com`, `site:lever.co`, `site:myworkdayjobs.com`, plus general search and the careers pages of the companies to check.
+Work in this order:
+
+1. **Favorite companies.** For every company in the configuration's favorites, open each of its saved job boards and look for matching openings. If it has none saved, find its careers page. If a board can't be read (an error, or a page that loads without its listings), try a web search limited to that company's careers site. Keep each check quick and note the result for the report: checked, couldn't be read, or not reached.
+2. **General search.** Only after every favorite, search everywhere else. With no favorites, start here.
+
+Using web search and fetch, find CURRENT, LIVE, OPEN postings across the configuration's search targets. Skip `not_interested` companies. Vary queries: `site:greenhouse.io`, `site:jobs.ashbyhq.com`, `site:lever.co`, `site:myworkdayjobs.com`, plus general web search.
 
 **Verify every candidate on the employer's own ATS page** (Greenhouse/Lever/Ashby/Workday/company careers site) — not a search snippet or aggregator. LinkedIn/Indeed listings go stale fast; open the real page to confirm the req is still live. **Every logged URL must be one specific opening** — never a careers portal, a hiring-program landing page (e.g. "Autism at Work"), a "search results" page, or a "job openings at X" listing, even when the program itself is a great fit. Open the program's portal, find an individual live req, and log that; if no specific req qualifies, mention the program in the Step 4 summary instead of logging it. For each candidate, check every hard requirement in the configuration. When a posting is silent on something that matters (salary, employment type, benefits eligibility, remote eligibility), record that it needs verification rather than assuming it qualifies — use `salary_confidence: "flag"` for undisclosed-but-plausible salaries, and put other open questions in the `fit`/note text.
 
@@ -98,4 +104,4 @@ For the jobs whose postings you opened and found still taking applications, call
 
 ## Step 5 — Report
 
-Reply with a short summary: how many jobs were added today for the person, a one-line highlight of the strongest 1–3 matches, honest gaps and caveats, which new companies got research profiles, strong-but-disqualified leads (e.g. a great company whose posting was part-time or under the salary floor), the configuration's report extras. `get_summary` for the person is a fine source for the counts.
+Reply with a short summary: how many jobs were added today for the person, a one-line highlight of the strongest 1–3 matches, honest gaps and caveats, which new companies got research profiles, strong-but-disqualified leads (e.g. a great company whose posting was part-time or under the salary floor), a **Favorite companies** list giving each favorite's result (checked with the number of matches, couldn't be read, or not reached), the configuration's report extras. `get_summary` for the person is a fine source for the counts.

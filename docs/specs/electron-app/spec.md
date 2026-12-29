@@ -246,7 +246,7 @@ multi-line text field, and empty means "not specified".
 | `search_requirements` | Hard requirements a posting must pass: remote or location, employment type, salary floor, benefits, seniority ceiling, deal-breakers |
 | `search_roles` | Role categories, in priority order |
 | `search_industries` | Industries to favor |
-| `search_companies` | Companies to check every run |
+| `search_companies` | Companies to check every run (since replaced by favorite companies) |
 | `search_avoid` | Known false-positive patterns to deprioritize or skip |
 | `search_categories` | `category` labels to use in `add_jobs` |
 | `search_report_extras` | What to call out in the end-of-run report |

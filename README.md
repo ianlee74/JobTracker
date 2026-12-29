@@ -74,8 +74,10 @@ Each provider has a model setting; leave it on the default unless you have a rea
 
 Each person's **Settings → Job search** describes what to look for:
 
-- **Fields:** candidate profile, hard requirements, role categories, industries, companies to
-  watch, roles to avoid, and extras for the report.
+- **Fields:** candidate profile, hard requirements, role categories, industries, roles to
+  avoid, and extras for the report.
+- **Favorite companies:** star a company in **Companies** and every search checks its job boards
+  first, before searching anywhere else. The report says how each one went.
 - **Special instructions:** anything else, in free text.
 - **Fill fields from text…:** paste an old block of instructions and the AI proposes how to
   split it into the fields. You pick which ones to fill.
@@ -96,7 +98,7 @@ A search follows the `jobtracker-job-search` skill:
 
 1. It reads the person's configuration.
 2. It learns from the statuses and company flags already tracked.
-3. It searches live postings and checks them on the employer's own pages.
+3. It searches the person's favorite companies first, then everywhere else, and checks them on the employer's own pages.
 4. It adds the best matches straight to the person's jobs, and fills in profiles for new
    companies.
 5. It may mark an older New or Interested job "No Longer Available" when its posting has closed.
@@ -136,7 +138,7 @@ same configuration.
 | `get_summary` | Counts by status + latest find date (optionally per person) |
 | `list_companies` | Every company with tracked jobs or saved info, incl. profile fields and the given person's favorite / not-interested flags; `names` picks companies, `brief: true` drops the long text fields |
 | `add_company` | Add a company before any of its jobs are tracked, optionally with profile fields |
-| `update_company` | Save company info (website, type, size, ticker, revenue, interview questions), notes, and referrals; mark it a person's favorite (its jobs win sort ties for them) or "not interested" (its jobs hide for them) — both flags are per person and mutually exclusive: setting one clears the other |
+| `update_company` | Save company info (website, type, size, ticker, revenue, interview questions), notes, and referrals; mark it a person's favorite (every search checks it first, and its jobs win sort ties for them) or "not interested" (its jobs hide for them) — both flags are per person and mutually exclusive: setting one clears the other |
 | `research_company` | Have JobTracker research a company on the web (with the AI provider, following the `research-company` skill) and propose its profile; `apply: true` saves it |
 | `list_people` | The tracked candidates, with job counts, per-person config and their job-search configuration |
 | `add_person` | Add a person to track jobs for |
@@ -178,7 +180,7 @@ The closed-out statuses (`Not Interested`, `Declined Offer`, `Rejected`, `Withdr
 
 ## Companies
 
-**Companies** in the sidebar opens a page that lists every company — those with tracked jobs and those added directly — with its type, employee count, ticker symbol, revenue, website, and how many of the selected person's jobs it has; filter by text, sort by any column, star favorites in place, and click a name to open the company's page. Favorites and **Not Interested** are per person — starring a company for the selected person leaves everyone else's view alone, and a signed-in user sets their own. They are also mutually exclusive: starring a not-interested company clears that flag, and marking a favorite not interested drops the star. **+ Add company** creates a company before any of its jobs are tracked (only the name is required; spell it the way its postings will, since jobs are matched to companies by name) and opens its page, where the rest can be filled in or researched. Claude can do the same with the `add_company` MCP tool or `POST /api/companies`.
+**Companies** in the sidebar opens a page that lists every company — those with tracked jobs and those added directly — with its type, employee count, ticker symbol, revenue, website, and how many of the selected person's jobs it has; filter by text, sort by any column, star favorites in place, and click a name to open the company's page. Every job search checks the person's favorites first, using their saved job boards, before searching anywhere else. Favorites and **Not Interested** are per person — starring a company for the selected person leaves everyone else's view alone, and a signed-in user sets their own. They are also mutually exclusive: starring a not-interested company clears that flag, and marking a favorite not interested drops the star. **+ Add company** creates a company before any of its jobs are tracked (only the name is required; spell it the way its postings will, since jobs are matched to companies by name) and opens its page, where the rest can be filled in or researched. Claude can do the same with the `add_company` MCP tool or `POST /api/companies`.
 
 Each company's page (click its name on a job or on the companies page) has its **website**, **company type**, **employee count**, **ticker symbol** (`ticker` — if the company is publicly traded; it links to Fidelity's research page for that symbol), **gross revenue** (`gross_revenue` — the current annual figure as free text, e.g. `$245.1B (FY2024)`), notes, **interview questions** (`interview_questions` — questions to ask the company if you interview with them, one per line), and referrals. **✨ Research with Claude** on that page has Claude search the web for the company (it needs an AI provider, see below) and come back with a proposal: values for the profile fields, shown next to what is saved now, a set of interview questions grounded in what it found, plus a short briefing — what the company does, size and ownership, engineering signals, employer reputation, recent news — with its sources. Nothing changes until you click **Apply**, which fills the fields, adds the questions to the list (duplicates skipped), and appends the dated briefing to the notes; **Discard** throws it away. A confidence badge appears when Claude wasn't sure it found the right company (the tracked job postings' URLs are given to it to disambiguate). The same research is available to Claude through the `research_company` MCP tool.
 
