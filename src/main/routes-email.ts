@@ -55,8 +55,8 @@ export async function emailRoutes(url: URL, method: string, body: () => Promise<
     const id = Number(email[1]);
     if (email[2] === "dismiss") return json(200, dismissEmail(id));
     if (email[2] === "restore") return json(200, restoreEmail(id));
-    const { kind, job_id } = await body();
-    return json(200, verifyEmail(id, { kind, job_id: job_id == null ? undefined : Number(job_id) }));
+    const { kind, job_id, status } = await body();
+    return json(200, verifyEmail(id, { kind, job_id: job_id == null ? undefined : Number(job_id), status }));
   }
   return null;
 }

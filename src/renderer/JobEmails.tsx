@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { checkEmail, dismissEmail, fetchEmailSettings, fetchJobEmails, restoreEmail, verifyEmail } from './api';
-import { STATUS_COLORS } from './constants';
+import { STATUSES, STATUS_COLORS } from './constants';
 import { desktop, onDbChanged } from './desktop';
-import { EMAIL_KINDS, INCOMING_KINDS, statusFor, type EmailKind } from '../shared/email-kinds';
+import { EMAIL_KINDS, INCOMING_KINDS, asksStatus, statusFor, type EmailKind } from '../shared/email-kinds';
 
 // Employers' emails about jobs: a job's Emails tab, the Emails page, and the tag in the job lists.
 
@@ -21,14 +21,36 @@ export function EmailTag({ job }: any) {
 
 const when = (iso) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 
+const statusName = (status) => (status === 'new' ? 'New' : status);
+
+/** Asked in the card before a next step is verified: does the job stay where it is, or move, and where to? */
+function StatusChoice({ from, suggested, busy, onChoose, onBack }: any) {
+  const [to, setTo] = useState(suggested);
+  return <div className="email-status" role="group" aria-label="Where should this job go?"
+    onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onBack(); } }}>
+    <p><strong>Where should this job go?</strong> It is {statusName(from)} now. A pre-screen may not be a reason to move it.</p>
+    <div className="email-choose">
+      <label>Move it to<select value={to} disabled={busy} onChange={e => setTo(e.target.value)}>
+        {STATUSES.filter(s => s !== from).map(s => <option key={s} value={s}>{statusName(s)}</option>)}
+      </select></label>
+    </div>
+    <div className="settings-actions-inline">
+      <button type="button" className="primary-btn" autoFocus disabled={busy} onClick={() => onChoose(null)}>Keep at {statusName(from)}</button>
+      <button type="button" className="primary-btn" disabled={busy} onClick={() => onChoose(to)}>Move to {statusName(to)}</button>
+      <button type="button" className="clear-btn" disabled={busy} onClick={onBack}>Back</button>
+    </div>
+  </div>;
+}
+
 /** One email. jobs: the person's jobs, to say which one it is about. */
 function Email({ email, jobs, showJob, onOpenJob }: any) {
   const [editing, setEditing] = useState(false);
   const [kind, setKind] = useState(email.kind);
   const [jobId, setJobId] = useState(email.job_id ?? '');
+  const [placing, setPlacing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  useEffect(() => { setKind(email.kind); setJobId(email.job_id ?? ''); setEditing(false); }, [email.kind, email.job_id, email.review]);
+  useEffect(() => { setKind(email.kind); setJobId(email.job_id ?? ''); setEditing(false); setPlacing(false); }, [email.kind, email.job_id, email.review, email.verified_at]);
 
   const pending = email.review === 'pending';
   const dismissed = email.review === 'dismissed';
@@ -37,6 +59,10 @@ function Email({ email, jobs, showJob, onOpenJob }: any) {
   // What the status will be: an earlier wrong change by this email is taken back first.
   const from = job && email.job_id === job.id && email.status_after === job.status ? email.status_before : job?.status;
   const status = job && statusFor(kind, from);
+  const asks = Boolean(status) && asksStatus(kind);
+  const asking = placing && asks;
+  // to: the status chosen; left out, the email's kind decides.
+  const verify = (to?: string | null) => run(() => verifyEmail(email.id, { kind, job_id: Number(jobId), status: to }));
   const run = async (fn) => {
     setBusy(true);
     setError('');
@@ -54,9 +80,9 @@ function Email({ email, jobs, showJob, onOpenJob }: any) {
     {showJob && email.job_id != null && <p className="email-from">
       <button type="button" className="link-btn" onClick={() => onOpenJob(email.job_id)}>{email.job_title} at {email.job_company}</button> · {email.job_status}</p>}
     {email.reason && <p>{email.reason}</p>}
-    {email.status_after && <p className="settings-hint">Changed the job from {email.status_before === 'new' ? 'New' : email.status_before} to {email.status_after}.</p>}
+    {email.status_after && <p className="settings-hint">Changed the job from {statusName(email.status_before)} to {statusName(email.status_after)}.</p>}
     <details><summary>Read the email</summary><div className="email-body">{email.body || '(no text)'}</div></details>
-    {choosing && <div className="email-choose">
+    {choosing && !asking && <div className="email-choose">
       <label>It says<select value={kind} onChange={e => setKind(e.target.value)}>
         {INCOMING_KINDS.map(k => <option key={k} value={k}>{EMAIL_KINDS[k].label}</option>)}
       </select></label>
@@ -65,18 +91,20 @@ function Email({ email, jobs, showJob, onOpenJob }: any) {
         {jobs.map(j => <option key={j.id} value={j.id}>{j.company}: {j.title} (#{j.id})</option>)}
       </select></label>
     </div>}
-    {(pending || editing) && <p className="settings-hint">{!job ? 'Choose the job to go on.'
-      : status ? `Verifying sets the job to ${status}.` : `The job stays ${from === 'new' ? 'New' : from}.`}</p>}
+    {(pending || editing) && !asking && <p className="settings-hint">{!job ? 'Choose the job to go on.'
+      : asks ? `The job is ${statusName(from)}. Verify asks whether it stays there or moves.`
+      : status ? `Verifying sets the job to ${status}.` : `The job stays ${statusName(from)}.`}</p>}
     {error && <p role="alert" className="settings-warn">{error}</p>}
-    <div className="settings-actions-inline">
+    {asking ? <StatusChoice key={`${jobId} ${from}`} from={from} suggested={status} busy={busy} onChoose={verify} onBack={() => setPlacing(false)} />
+    : <div className="settings-actions-inline">
       {(pending || editing) && <button type="button" className="primary-btn" disabled={busy || !job}
-        onClick={() => run(() => verifyEmail(email.id, { kind, job_id: Number(jobId) }))}>✓ Verify</button>}
+        onClick={() => (asks ? setPlacing(true) : verify())}>✓ Verify</button>}
       {email.link && <a className="clear-btn" href={email.link} target="_blank" rel="noopener noreferrer">Open email ↗</a>}
       {email.kind !== 'sent' && !dismissed && !choosing && <button type="button" className="clear-btn" onClick={() => setEditing(true)}>Correct it</button>}
       {editing && <button type="button" className="clear-btn" onClick={() => { setEditing(false); setKind(email.kind); setJobId(email.job_id ?? ''); }}>Cancel</button>}
       {(pending || editing) && <button type="button" className="clear-btn" disabled={busy} onClick={() => run(() => dismissEmail(email.id))}>Not about a job</button>}
       {dismissed && <button type="button" className="clear-btn" disabled={busy} onClick={() => run(() => restoreEmail(email.id))}>Put back</button>}
-    </div>
+    </div>}
   </article>;
 }
 

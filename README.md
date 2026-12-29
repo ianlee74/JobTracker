@@ -438,7 +438,7 @@ What an email says shows as a tag on the job:
 | The email says | Verify it? | The job becomes |
 |---|---|---|
 | Application received | No | `Applied`, at once |
-| Next step (a call, an interview, an assessment) | Yes | `Interviewing` |
+| Next step (a call, an interview, an assessment) | Yes | what you choose: it stays, or moves to `Interviewing` or another status |
 | Offer | Yes | `Offer` |
 | Rejected | Yes | `Rejected` |
 | Position closed | Yes | `No Longer Available` |
@@ -446,7 +446,8 @@ What an email says shows as a tag on the job:
 
 - **Emails** in the sidebar lists what waits for you, with a count, and every email so far. A
   notification tells you when one comes in. **✓ Verify** confirms it and updates the job; the email
-  shows when you verified it.
+  shows when you verified it. For a **Next step** it first asks, in the same card, whether the job
+  stays where it is (an online pre-screen, say) or moves, and to which status.
 - If it was sorted wrong, choose what it says or which job it is about first, or press **Not about a
   job**. **Correct it** does the same later, and takes back the status change the email made.
 - A confirmation also waits when it isn't clear which job it is about.

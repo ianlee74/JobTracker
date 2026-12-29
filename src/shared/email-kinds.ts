@@ -25,6 +25,9 @@ export const INCOMING_KINDS = (Object.keys(EMAIL_KINDS) as EmailKind[]).filter((
 
 export const isIncomingKind = (kind: unknown): kind is EmailKind => INCOMING_KINDS.includes(kind as EmailKind);
 
+/** A next step can be an interview or only an online pre-screen, so the person says where the job goes. */
+export const asksStatus = (kind: EmailKind): boolean => kind === "next_step";
+
 /** The status an email of this kind moves a job to, or null when the job stays as it is. */
 export function statusFor(kind: EmailKind, current: string): string | null {
   const k = EMAIL_KINDS[kind];
