@@ -152,6 +152,8 @@ export function decide(request: any, ctx: PolicyContext): Decision {
         return { act: "deny", message: `Not possible, so the person wasn't asked: ${(err as Error).message}` };
       }
     }
+    // It only fills in what postings say, for the person this conversation is for.
+    if (name === "summarize_jobs") return { act: "allow", input: { ...input, person: ctx.person ?? input.person } };
     // The recruiter flag is what keeps a job from being applied to, so only the person changes it.
     if (name === "update_job" && input.via_recruiter === undefined && input.person === undefined && input.person_id === undefined && ctx.queued?.(Number(input.id))) return { act: "allow" };
     return { act: "ask", title: `Let Claude ${name.replace(/_/g, " ")} in JobTracker?`, detail: plain(input), allowLabel: "Allow" };

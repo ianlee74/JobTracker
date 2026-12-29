@@ -1,7 +1,7 @@
 import CompanyMark from './CompanyMark';
 import React, { useEffect, useRef, useState } from 'react';
 import JobTable, {
-  AppliedDetails, DOC_KINDS, DocLinks, NoteInput, RECRUITER_HINT, ReadOnlyNote, RecruiterTag, ReferredBy,
+  AppliedDetails, DOC_KINDS, DocLinks, JobSummary, NoteInput, RECRUITER_HINT, ReadOnlyNote, RecruiterTag, ReferredBy,
   RejectionReason, StatusPicker, UploadDocButton,
 } from './JobTable';
 import {
@@ -229,6 +229,7 @@ function Overview({ job, actions }: any) {
       <div><h3>{job.status === 'No Longer Available' ? 'No longer available' : "Couldn't confirm it's still open"}</h3><p>{job.availability_note}</p></div>
     </div>}
     {job.fit && <div className="overview-line"><Icon name="star" /><div><h3>Fit</h3><p>{job.fit}</p></div></div>}
+    {(job.summary || job.expectations) && <div className="overview-line"><Icon name="Jobs" /><div className="job-summary"><h3>Summary</h3><JobSummary job={job} /></div></div>}
     {['note', 'user_note'].map(field => {
       const adminNote = field === 'note';
       const label = adminNote ? (isAdmin ? 'Notes' : 'Admin notes') : (isAdmin ? 'Candidate notes' : 'My notes');
@@ -274,6 +275,8 @@ function Detail({ job, actions }: any) {
   const salary = formatSalaryRange(job) || job.salary || 'Not listed';
   const posting = job.url && jobHref(job.url);
   const prompt = actions.promptIds.has(job.id);
+  const summarizing = actions.summarizingIds.has(job.id);
+  const notStated = job.summary ? 'Not stated' : '—'; // the posting was read, or not yet
   useEffect(() => { if (prompt) setTab('Overview'); }, [prompt, job.status]);
   const applyRow = actions.applyRows.get(job.id);
   // New → Interested opens the Documents tab once the change saves: its
@@ -323,12 +326,19 @@ function Detail({ job, actions }: any) {
           {LEVELS.map(level => <option key={level}>{level}</option>)}
         </select> : job.level || '—'}
       </dd></div>
+      <div><Icon name="Companies" /><dt>Workplace</dt><dd>{job.work_mode || notStated}</dd></div>
+      <div><Icon name="Applied" /><dt>Travel</dt><dd>{job.travel || notStated}</dd></div>
       <div><Icon name="tag" /><dt>Category</dt><dd>{job.category || '—'}</dd></div>
       <div><Icon name="Interviewing" /><dt>Found</dt><dd title={job.date_found}>{formatWhen(job.date_found) || job.date_found}</dd></div>
     </dl>
-    {posting && <a className="posting-cta" href={posting} target="_blank" rel="noopener noreferrer"
+    {posting && <div className="posting-actions"><a className="posting-cta" href={posting} target="_blank" rel="noopener noreferrer"
       title={job.via_recruiter ? 'Open the original job posting to read the full description' : 'Open the original job posting to read the full description or apply'}>
-      <Icon name="link" />{job.via_recruiter ? 'View job posting ↗' : 'View job posting & apply ↗'}</a>}
+      <Icon name="link" />{job.via_recruiter ? 'View job posting ↗' : 'View job posting & apply ↗'}</a>
+      <button type="button" className="clear-btn" disabled={summarizing || !actions.canSummarize} onClick={() => actions.onSummarize(job)}
+        title={actions.canSummarize ? 'Claude reads the posting and fills in the summary, expectations, workplace and travel' : 'Turn on an AI provider in Settings → AI first'}>
+        {summarizing ? '⏳ Reading the posting…' : job.summary ? '✨ Summarize again' : '✨ Summarize'}
+      </button>
+    </div>}
     <div className="detail-tabs">
       {['Overview', 'Documents', 'Interviews', 'Apply'].map(name => <button key={name} aria-pressed={name === tab} onClick={() => setTab(name)}>
         {name}{name === 'Documents' && (actions.generatingIds.has(job.id) ? ' …' : job.doc_kinds ? ' •' : '')}

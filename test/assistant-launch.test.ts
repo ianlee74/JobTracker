@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { subscriptionEnv } from "../src/providers/cli.js";
-import { assistantArgs, carriesOn, newIntro, readSaved, resumedIntro, startRequest, writeSaved } from "../src/main/assistant.js";
+import { assistantArgs, carriesOn, messageIntro, newIntro, readSaved, resumedIntro, startRequest, writeSaved } from "../src/main/assistant.js";
 
 // How the app starts Claude Code for the assistant (main/assistant.ts).
 test("only Claude Code's saved sign-in is used, so everything runs on one account", () => {
@@ -62,4 +62,8 @@ test("it has no shell or file writing, and asks the app about everything else", 
   expect(value("--permission-prompt-tool")).toBe("stdio");
   expect(value("--allowedTools")).not.toMatch(/delete|update|save|chrome|finish/);
   expect(args).toContain("--strict-mcp-config");
+});
+
+test("a conversation that starts with a message doesn't start on the queue by itself", () => {
+  expect(messageIntro("QUEUE")).toMatch(/applying to jobs[^]*"QUEUE"[^]*job summaries[^]*take no job from the queue/);
 });

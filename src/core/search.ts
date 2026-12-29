@@ -111,6 +111,7 @@ export function searchSystemPrompt(person: any, now = new Date()): string {
     `- You are running ${person.name}'s automated job search inside the JobTracker app, with no one watching. Don't ask questions; make reasonable choices and say what you assumed in the report.`,
     `- Today is ${date}.`,
     `- add_jobs accepts at most ${person.search_max_jobs ?? 10} jobs this run; when it reports "limit reached", stop adding and write the report.`,
+    "- In add_jobs, give every job its summary, expectations, work_mode and travel, from the posting you read. The expectations are only what is unusual or doesn't match the candidate profile.",
     `- You have about ${person.search_max_minutes ?? 30} minutes. Leave time for Step 3 (writing) and the report.`,
     "- There are no subagents here: do the work yourself.",
     "- update_job in this run can only mark a `new` or `Interested` job \"No Longer Available\" (Step 4). Record the ones you found still open with confirm_jobs_open.",

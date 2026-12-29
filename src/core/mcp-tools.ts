@@ -1,9 +1,10 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { listJobs, getJob, addJobs, updateJob, recordAvailability, deleteJob, getStats, listCompanies, getCompany, addCompany, upsertCompany, addCompanyReferrals, addCompanyInterviewQuestions, addCompanyJobBoards, listPeople, getPerson, findPersonByName, onlyPerson, addPerson, updatePerson, listContacts, getContact, findContact, addContact, updateContact, listInterviews, getInterview, addInterview, updateInterview, deleteInterview, linkInterviewJob, unlinkInterviewJob, addInterviewAttendee, removeInterviewAttendee, addInterviewQuestions, updateInterviewQuestion, deleteInterviewQuestion, STATUSES, LEVELS, REJECTION_REASONS, COMPANY_TYPES, EMPLOYEE_COUNTS, INTERVIEW_TYPES } from './db.js';
+import { listJobs, getJob, addJobs, updateJob, recordAvailability, deleteJob, getStats, listCompanies, getCompany, addCompany, upsertCompany, addCompanyReferrals, addCompanyInterviewQuestions, addCompanyJobBoards, listPeople, getPerson, findPersonByName, onlyPerson, addPerson, updatePerson, listContacts, getContact, findContact, addContact, updateContact, listInterviews, getInterview, addInterview, updateInterview, deleteInterview, linkInterviewJob, unlinkInterviewJob, addInterviewAttendee, removeInterviewAttendee, addInterviewQuestions, updateInterviewQuestion, deleteInterviewQuestion, STATUSES, LEVELS, REJECTION_REASONS, COMPANY_TYPES, EMPLOYEE_COUNTS, INTERVIEW_TYPES, WORK_MODES } from './db.js';
 import { generateJobDocuments, documentsDir, hasApiCredentials } from './generate.js';
 import { composeInterestedEmail } from './email.js';
 import { researchCompany, findNewCompanyLogo } from './research.js';
+import { summarizeJobs, SUMMARIES_PER_CALL } from './summary.js';
 import { generateInterviewQuestions } from './interview.js';
 import { getRun, runAllowance, countRunJobs, searchConfig, SEARCH_FIELDS } from './search.js';
 import { answersPath, addAnswers, applicationProfile } from './application.js';
@@ -71,6 +72,16 @@ function flagsPerson(person) {
 
 const flagsPersonArg = z.string().optional().describe('The person whose favorite / not_interested flags are meant — their name (or numeric id). Optional while only one person is tracked; with several, required when setting either flag.');
 
+// What the posting says, in short; shown under the fit note and in the job's header.
+const workModeEnum = z.enum(['Not stated', ...WORK_MODES]);
+const SUMMARY_FIELDS = {
+  summary: z.string().describe('One or two plain sentences on what the person would do in this job, from the posting. Not salary, location or why it fits.'),
+  expectations: z.array(z.string()).describe('What the posting expects that is unusual for this kind of role or doesn\'t match the candidate\'s profile, one short phrase each, most important first, at most six (e.g. "On-call every third week", "Requires a security clearance"). An empty array when nothing stands out.'),
+  work_mode: workModeEnum.describe('Where the work is done, as the posting states it. A remote job with regular required office days is Hybrid.'),
+  travel: z.string().describe('What the posting says about travel, in a few words, e.g. "Up to 25%" or "None". Empty when it says nothing.')
+};
+const optionalSummaryFields = Object.fromEntries(Object.entries(SUMMARY_FIELDS).map(([k, v]) => [k, v.optional().describe(v.description!)]));
+
 const jobInput = {
   title: z.string().describe('Job title'),
   company: z.string().describe('Company name'),
@@ -82,6 +93,8 @@ const jobInput = {
   salary_max: z.number().int().optional().describe('Annual salary maximum in dollars (overrides auto-parsing of `salary`)'),
   salary_confidence: z.enum(['ok', 'flag']).optional().describe('"flag" if salary is undisclosed/inferred/uncertain'),
   fit: z.string().optional().describe('Why this job fits the candidate'),
+  // A search has just read the posting, so it must say what is in it.
+  ...(run ? SUMMARY_FIELDS : optionalSummaryFields),
   level: z.string().optional().describe(`Seniority level, ideally one of: ${LEVELS.join(', ')}. If omitted it is classified automatically from the job title.`),
   status: statusEnum.optional().describe(`Initial status (defaults to "new"). ${STATUS_GUIDE}`),
   note: z.string().optional().describe('Free-form note'),
@@ -156,7 +169,7 @@ server.registerTool('list_jobs', {
     status: z.union([statusEnum, z.array(statusEnum).min(1)]).optional().describe('Filter by status — a single value or an array of values (jobs matching any of them are returned)'),
     company: z.string().optional().describe('Filter by company name (substring match)'),
     level: z.string().optional().describe(`Filter by seniority level (exact match), e.g. ${LEVELS.slice(0, 4).join(', ')}`),
-    q: z.string().optional().describe('Free-text search across title, company, category, fit, notes, salary, rejection reason, missing skills, application notes, and referred_by'),
+    q: z.string().optional().describe('Free-text search across title, company, category, fit, summary, expectations, work mode, travel, notes, salary, rejection reason, missing skills, application notes, and referred_by'),
     since: z.string().optional().describe('Only jobs found on/after this date (YYYY-MM-DD)'),
     until: z.string().optional().describe('Only jobs found on/before this date (YYYY-MM-DD); with since, reads a long history one date range at a time'),
     limit: z.number().int().positive().optional().describe('Max rows to return'),
@@ -240,6 +253,7 @@ server.registerTool('update_job', {
     salary_max: z.number().int().nullable().optional().describe('Annual salary maximum in dollars (null to clear)'),
     salary_confidence: z.enum(['ok', 'flag']).optional(),
     fit: z.string().optional(),
+    ...optionalSummaryFields,
     level: z.string().optional().describe(`Seniority level, ideally one of: ${LEVELS.join(', ')}`),
     date_found: z.string().optional()
   }
@@ -281,6 +295,23 @@ server.registerTool('confirm_jobs_open', {
   for (const job of jobs) recordAvailability(job.id, { status: 'open' });
   return ok({ confirmed: jobs.map(job => job.id) });
 });
+
+server.registerTool('summarize_jobs', {
+  title: 'Summarize jobs from their postings',
+  description: `Have JobTracker read jobs' postings and fill in each job's summary, expectations (what is unusual or doesn't match the candidate), work_mode (remote, hybrid or on-site) and travel. Use it when asked for job summaries, e.g. for every Interested job: pass status "Interested". Jobs that already have a summary are passed over unless refresh is true. Slow: each call reads up to ${SUMMARIES_PER_CALL} postings and takes a minute or two. While remaining_job_ids isn't empty, call again with those ids as job_ids (and the same refresh). Don't retry the ones in failed; tell the person which they are and why, and stop early if everything fails for the same reason.`,
+  inputSchema: {
+    person: personArg,
+    job_ids: z.array(z.number().int()).optional().describe('The jobs to summarize. Omit to pick them by status.'),
+    status: z.union([statusEnum, z.array(statusEnum).min(1)]).optional().describe('Without job_ids: summarize the person\'s jobs with this status, or any of these'),
+    refresh: z.boolean().optional().describe('true reads the posting again for jobs that already have a summary. Default false.')
+  }
+}, async ({ person, job_ids, status, refresh }) => ok(await summarizeJobs({
+  // Job ids say whose they are; a person given with them must match.
+  personId: person || !job_ids?.length ? resolvePerson(person).id : undefined,
+  jobIds: job_ids,
+  status: ([status ?? []] as any[]).flat(2),
+  refresh
+})));
 
 server.registerTool('delete_job', {
   title: 'Delete a job',

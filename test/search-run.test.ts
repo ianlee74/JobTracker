@@ -42,10 +42,14 @@ test("a search run's tools: withheld writes, job cap, person lock, limited updat
     expect(names).not.toContain("update_person");
     expect(names).not.toContain("generate_documents");
 
-    const job = (n: number) => ({ title: `Engineer ${n}`, company: "Initech", url: `https://initech.example/jobs/${n}` });
+    const job = (n: number) => ({ title: `Engineer ${n}`, company: "Initech", url: `https://initech.example/jobs/${n}`, summary: "Builds the TPS platform.", expectations: ["On-call every third week"], work_mode: "Hybrid", travel: "Up to 10%" });
+    // The search has read the posting, so every job comes with what it says.
+    expect((await t.call("add_jobs", { person: "Ann Example", jobs: [{ title: "Bare", company: "Initech", url: "https://initech.example/jobs/bare" }] })).isError).toBe(true);
+    expect(names).not.toContain("summarize_jobs");
     const first = JSON.parse((await t.call("add_jobs", { person: "Ann Example", jobs: [job(1), job(2), job(3)] })).text);
     expect(first.added).toBe(2);
     expect(first.limit_reached).toBe(true);
+    expect(first.added_jobs[0]).toMatchObject({ summary: "Builds the TPS platform.", expectations: "On-call every third week", work_mode: "Hybrid", travel: "Up to 10%" });
     const second = JSON.parse((await t.call("add_jobs", { person: "Ann Example", jobs: [job(4)] })).text);
     expect(second.limit_reached).toBe(true);
     expect(second.added).toBe(0);

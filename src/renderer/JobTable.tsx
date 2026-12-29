@@ -379,6 +379,18 @@ function RecruiterToggle({ job, onUpdate }: any) {
   );
 }
 
+// What the posting says, in short: read-only, under the fit note.
+export function JobSummary({ job }: any) {
+  const expectations = (job.expectations || '').split('\n').filter(Boolean);
+  return <>
+    <p>{job.summary}</p>
+    {expectations.length > 0 && <>
+      <b>Expectations to note</b>
+      <ul>{expectations.map(text => <li key={text}>{text}</li>)}</ul>
+    </>}
+  </>;
+}
+
 const DOC_LABELS = { resume: 'Resume', cover_letter: 'Cover letter' };
 // DOC_KINDS lives in constants.js; re-exported so existing imports keep working.
 export { DOC_KINDS };
@@ -641,6 +653,7 @@ function JobRow({ job, selected, onToggleSelect, logo, wide, isAdmin, knownSkill
       <td className="cell-title" rowSpan={span}>
         <a href={jobHref(job.url)} target="_blank" rel="noopener noreferrer">{job.title}</a>
         {job.fit && <div className="fit">{job.fit}</div>}
+        {job.summary && <div className="fit job-summary"><JobSummary job={job} /></div>}
         <DocLinks job={job} onUpload={onUploadDocument} onDelete={onDeleteDocuments} />
       </td>
       <td>

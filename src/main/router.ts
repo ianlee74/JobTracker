@@ -19,6 +19,7 @@ import { clearQueue, enqueueApplications, listQueue, queueCommand } from "../cor
 import { aiReady } from "../core/ai.js";
 import { answersPath, applicationPrompt, applyRefusal, applyUrl, jobDocumentPaths } from "../core/application.js";
 import { checkAvailability } from "../core/availability.js";
+import { summarizeJob } from "../core/summary.js";
 import { files } from "../core/paths.js";
 import { extraRoutes } from "./routes-extra.js";
 
@@ -525,6 +526,17 @@ async function route(req: Request): Promise<Response> {
       return json(200, await checkAvailability(job));
     } catch (err) {
       return json(500, { error: err.message });
+    }
+  }
+
+  // The job's Summarize button: reads the posting and saves what it says.
+  if (method === "POST" && parts[0] === "api" && parts[1] === "jobs" && parts.length === 4 && parts[3] === "summarize") {
+    const id = Number(parts[2]);
+    if (!Number.isInteger(id)) return json(400, { error: "Invalid job id" });
+    try {
+      return json(200, await summarizeJob(id));
+    } catch (err) {
+      return json(err.message === "Job not found" ? 404 : 500, { error: err.message });
     }
   }
 

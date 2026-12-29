@@ -149,6 +149,12 @@ exports[`lists the same tools with the same arguments 1`] = `
     "answers",
     "person",
   ],
+  "summarize_jobs": [
+    "job_ids",
+    "person",
+    "refresh",
+    "status",
+  ],
   "update_application_answers": [
     "changes",
     "person",
@@ -204,6 +210,7 @@ exports[`lists the same tools with the same arguments 1`] = `
     "category",
     "company",
     "date_found",
+    "expectations",
     "fit",
     "id",
     "level",
@@ -218,9 +225,12 @@ exports[`lists the same tools with the same arguments 1`] = `
     "salary_max",
     "salary_min",
     "status",
+    "summary",
     "title",
+    "travel",
     "url",
     "via_recruiter",
+    "work_mode",
   ],
   "update_person": [
     "email",

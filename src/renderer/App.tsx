@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { createPortal } from 'react-dom';
 import { RAIL_HIDDEN_KEY, RAIL_MODE_KEY, parseRailHidden, parseRailMode, resolveSettingsSection, type RailMode } from './chrome';
 import { TITLEBAR_SLOT_END, TITLEBAR_SLOT_START } from './TitleBar';
-import { clearApplicationQueue, fetchApplicationQueue, startApplications, fetchJobs, fetchStats, fetchCompanies, fetchMissingSkills, fetchPeople, fetchAiStatus, fetchSetup, fetchContacts, fetchJob, addPerson, addJob, updateJob, deleteJob, addCompany, updateCompany, addContact, updateContact, deleteContact, generateDocuments, uploadJobDocument, deleteJobDocuments } from './api';
+import { clearApplicationQueue, fetchApplicationQueue, startApplications, fetchJobs, fetchStats, fetchCompanies, fetchMissingSkills, fetchPeople, fetchAiStatus, fetchSetup, fetchContacts, fetchJob, addPerson, addJob, updateJob, deleteJob, addCompany, updateCompany, addContact, updateContact, deleteContact, generateDocuments, summarizeJob, uploadJobDocument, deleteJobDocuments } from './api';
 import Assistant from './Assistant';
 import { ASSISTANT_WIDTH, bulkTargets, canSelect, stillWantsDocs, unfinished, wantsDocs } from './bulk';
 import { apiUrl, callError, desktop, onDbChanged } from './desktop';
@@ -336,6 +336,7 @@ export default function App() {
   const [savedFlash, setSavedFlash] = useState(false);
   const [editingJob, setEditingJob] = useState<any>(null);
   const [generatingIds, setGeneratingIds] = useState(new Set<any>()); // jobs with a generation in flight
+  const [summarizingIds, setSummarizingIds] = useState(new Set<any>()); // jobs whose posting is being read
   const [generateFor, setGenerateFor] = useState<any>(null); // job whose special-instructions dialog is open
   // Applying to several jobs: the ticked jobs, "Generate docs" progress, and the queue Claude works through.
   const [checkedIds, setCheckedIds] = useState(new Set<any>());
@@ -628,6 +629,25 @@ export default function App() {
       return result;
     } finally {
       setGeneratingIds(prev => {
+        const next = new Set(prev);
+        next.delete(job.id);
+        return next;
+      });
+    }
+  };
+
+  // Claude reads the posting and fills in the job's summary, expectations, workplace and travel.
+  const handleSummarize = async (job) => {
+    setError(null);
+    setSummarizingIds(prev => new Set(prev).add(job.id));
+    try {
+      const updated = await summarizeJob(job.id);
+      setJobs(prev => prev.map(j => (j.id === job.id ? { ...j, ...updated } : j)));
+      flashSaved();
+    } catch (err) {
+      setError(`${job.title} (${job.company}): ${err.message}`);
+    } finally {
+      setSummarizingIds(prev => {
         const next = new Set(prev);
         next.delete(job.id);
         return next;
@@ -1043,7 +1063,7 @@ export default function App() {
       const idMatch = text.match(/^#\s*(\d+)$/);
       if (idMatch) return job.id === Number(idMatch[1]);
       if (/^\d+$/.test(text) && job.id === Number(text)) return true;
-      return [job.title, job.company, job.category, job.fit, job.note, job.user_note, job.salary, job.rejection_reason, job.missing_skills, job.application_notes, job.referred_by]
+      return [job.title, job.company, job.category, job.fit, job.summary, job.expectations, job.work_mode, job.travel, job.note, job.user_note, job.salary, job.rejection_reason, job.missing_skills, job.application_notes, job.referred_by]
         .some(v => (v || '').toLowerCase().includes(text));
     });
 
@@ -1473,6 +1493,9 @@ export default function App() {
           onGenerateNow={handleGenerateOne}
           onUploadDocument={handleUploadDocument}
           onDeleteDocuments={handleDeleteDocuments}
+          onSummarize={handleSummarize}
+          canSummarize={aiReady}
+          summarizingIds={summarizingIds}
           generatingIds={generatingIds}
           applyRows={new Map(applyQueue.queue.map(row => [row.job_id, row]))}
           flaggedCompanies={flaggedCompanies}

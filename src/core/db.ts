@@ -91,6 +91,14 @@ export function normalizeQuestions(value) {
   return parseQuestions(value).join('\n');
 }
 
+// Where a job is done (jobs.work_mode); '' = the posting doesn't say, or nobody has looked yet.
+export const WORK_MODES = ['Remote', 'Hybrid', 'On-site'];
+
+export function normalizeWorkMode(value) {
+  const key = (v) => String(v ?? '').toLowerCase().replace(/[^a-z]/g, '');
+  return WORK_MODES.find(m => key(m) === key(value)) ?? '';
+}
+
 // Job boards (companies.job_boards) are the places a company's openings are
 // listed, filtered to that company — its careers site, its Greenhouse/Lever/
 // Ashby/Workday board, a LinkedIn or Indeed search for its name — stored one
@@ -512,6 +520,16 @@ if (!db.prepare('SELECT 1 FROM people LIMIT 1').get()) {
   const cols = db.prepare('PRAGMA table_info(jobs)').all().map(c => c.name);
   if (!cols.includes('via_recruiter')) {
     db.exec('ALTER TABLE jobs ADD COLUMN via_recruiter INTEGER NOT NULL DEFAULT 0');
+  }
+}
+
+// Migration: what the posting says, in short, written by the search that adds a job or by
+// summary.ts. summary is a sentence or two; expectations is a newline-delimited list of what is
+// unusual or doesn't match the person; work_mode is one of WORK_MODES; travel is short free text.
+{
+  const cols = db.prepare('PRAGMA table_info(jobs)').all().map(c => c.name);
+  for (const col of ['summary', 'expectations', 'work_mode', 'travel']) {
+    if (!cols.includes(col)) db.exec(`ALTER TABLE jobs ADD COLUMN ${col} TEXT NOT NULL DEFAULT ''`);
   }
 }
 
@@ -1055,9 +1073,9 @@ export function listJobs({ personId, status, company, level, q, since, until, li
   if (since) { where.push('date_found >= ?'); params.push(since); }
   if (until) { where.push('date_found <= ?'); params.push(until); }
   if (q) {
-    where.push('(title LIKE ? OR company LIKE ? OR category LIKE ? OR fit LIKE ? OR note LIKE ? OR user_note LIKE ? OR salary LIKE ? OR rejection_reason LIKE ? OR missing_skills LIKE ? OR application_notes LIKE ? OR referred_by LIKE ?)');
+    where.push('(title LIKE ? OR company LIKE ? OR category LIKE ? OR fit LIKE ? OR note LIKE ? OR user_note LIKE ? OR salary LIKE ? OR rejection_reason LIKE ? OR missing_skills LIKE ? OR application_notes LIKE ? OR referred_by LIKE ? OR summary LIKE ? OR expectations LIKE ? OR work_mode LIKE ? OR travel LIKE ?)');
     const like = `%${q}%`;
-    params.push(like, like, like, like, like, like, like, like, like, like, like);
+    params.push(...Array(15).fill(like));
   }
   // doc_kinds: comma-joined kinds of generated documents ("resume,cover_letter")
   // so callers know what exists without a second query. person_name saves a
@@ -1133,8 +1151,8 @@ export function addJobs(jobs, defaultPersonId, { skipPreviouslyRejected = false 
     return rejectedKeys.get(personId);
   };
   const insert = db.prepare(`
-    INSERT INTO jobs (person_id, date_found, title, company, url, category, salary, salary_min, salary_max, salary_confidence, fit, status, note, level, rejection_reason, missing_skills, proposed_salary, application_notes, referred_by, via_recruiter, availability_checked_at, status_changed_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    INSERT INTO jobs (person_id, date_found, title, company, url, category, salary, salary_min, salary_max, salary_confidence, fit, status, note, level, rejection_reason, missing_skills, proposed_salary, application_notes, referred_by, via_recruiter, summary, expectations, work_mode, travel, availability_checked_at, status_changed_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
     ON CONFLICT(person_id, url) DO NOTHING
   `);
   const results: any = { added: 0, skipped: 0, skippedRejected: [], jobs: [] };
@@ -1176,6 +1194,10 @@ export function addJobs(jobs, defaultPersonId, { skipPreviouslyRejected = false 
       job.application_notes || '',
       referredBy,
       job.via_recruiter ? 1 : 0,
+      String(job.summary ?? '').trim(),
+      normalizeQuestions(job.expectations),
+      normalizeWorkMode(job.work_mode),
+      String(job.travel ?? '').trim(),
       // Whoever adds a job has just seen its posting, unless they say it was found earlier.
       !job.date_found || job.date_found >= new Date().toLocaleDateString('en-CA') ? new Date().toISOString() : ''
     );
@@ -1193,7 +1215,7 @@ export function addJobs(jobs, defaultPersonId, { skipPreviouslyRejected = false 
   return results;
 }
 
-const EDITABLE_FIELDS = ['person_id', 'date_found', 'title', 'company', 'url', 'category', 'salary', 'salary_min', 'salary_max', 'salary_confidence', 'fit', 'status', 'note', 'user_note', 'level', 'rejection_reason', 'missing_skills', 'proposed_salary', 'application_notes', 'referred_by', 'via_recruiter'];
+const EDITABLE_FIELDS = ['person_id', 'date_found', 'title', 'company', 'url', 'category', 'salary', 'salary_min', 'salary_max', 'salary_confidence', 'fit', 'status', 'note', 'user_note', 'level', 'rejection_reason', 'missing_skills', 'proposed_salary', 'application_notes', 'referred_by', 'via_recruiter', 'summary', 'expectations', 'work_mode', 'travel'];
 
 // The subset of job fields a non-admin user may change on their own jobs.
 // The application details and the referral belong to the candidate — they're
@@ -1255,6 +1277,8 @@ export function updateJob({ id, url, personId }: any, fields) {
   if ('via_recruiter' in fields) {
     fields = { ...fields, via_recruiter: fields.via_recruiter ? 1 : 0 };
   }
+  if ('expectations' in fields) fields = { ...fields, expectations: normalizeQuestions(fields.expectations) };
+  if ('work_mode' in fields) fields = { ...fields, work_mode: normalizeWorkMode(fields.work_mode) };
   const updates = Object.entries(touch(fields)).filter(([k]) => EDITABLE_FIELDS.includes(k) || ['updated_at', 'status_changed_at', 'availability_checked_at', 'availability_note'].includes(k));
   if (!updates.length) return job;
   const sql = `UPDATE jobs SET ${updates.map(([k]) => `${k} = ?`).join(', ')} WHERE id = ?`;

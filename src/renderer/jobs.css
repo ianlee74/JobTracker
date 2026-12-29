@@ -177,8 +177,9 @@
 .facts dt { font-size: 16px; color: var(--text-muted); }
 .facts dd { color: var(--heading); margin: 0; font-size: 18px; min-width: 0; }
 .facts select { font: inherit; color: inherit; cursor: pointer; background: transparent; border: 0; max-width: 100%; margin-left: -4px; }
+.posting-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 20px; }
 .posting-cta {
-  display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; margin: 0 0 20px;
+  display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px;
   border: 1px solid var(--primary); border-radius: 8px; color: var(--primary); font-weight: 600; text-decoration: none;
 }
 .posting-cta:hover, .posting-cta:focus-visible { background: var(--primary); color: white; text-decoration: none; }
@@ -194,6 +195,9 @@
 .job-detail h3 { color: var(--heading); font: 400 19px var(--title-font); letter-spacing: -.035em; margin: 0; }
 .overview-line { display: grid; grid-template-columns: 32px minmax(0,1fr); margin: 23px 0; }
 .overview-line p, .detail-section p { white-space: pre-wrap; line-height: 1.5; color: var(--text); margin: 6px 0 12px; }
+.overview-line .job-summary { color: var(--text); line-height: 1.5; }
+.overview-line .job-summary b { font-weight: 600; }
+.overview-line .job-summary ul { margin: 4px 0 12px; padding-left: 20px; }
 .overview-line .referral-summary, .overview-line .applied-summary, .overview-line .referral-summary.referral-empty {
   opacity: 1; color: var(--text); font: inherit; margin-top: 6px; text-align: left; white-space: normal; overflow-wrap: anywhere;
 }
