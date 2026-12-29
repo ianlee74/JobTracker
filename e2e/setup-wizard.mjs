@@ -30,6 +30,10 @@ export function stubAi() {
       await new Promise(r => setTimeout(r, 400));
       return window.stub.draft === 'ok' ? json({ fields: { search_profile: window.stub.profile ?? 'Drafted profile', search_roles: window.stub.roles ?? '- Drafted role', search_industries: '- Drafted industry', search_categories: '', area: 'Nashville, TN', country: 'US' }, provider: 'claude-code' }) : json({ error: 'usage limit reached.' }, 400);
     }
+    if (p.includes('/api/searches/analyze')) {
+      await new Promise(r => setTimeout(r, 400));
+      return window.stub.analysis ? json({ recommendations: window.stub.analysis, resume_checked: true, provider: 'claude-code' }) : json({ error: 'usage limit reached.' }, 400);
+    }
     if (p.includes('/api/searches/run')) { window.stub.runs++; return json({ id: 1 }, 201); }
     return real(url, options);
   };

@@ -4,6 +4,7 @@ import { SEARCH_FIELDS } from '../shared/search-fields';
 import { draftFromResume, fillSearchFields, runSearchNow } from './api';
 import { desktop } from './desktop';
 import { BenefitQuestions, LocationQuestions, PayQuestions, TextQuestion } from './SearchQuestions';
+import SearchReview from './SearchReview';
 import { DRAFT_KEYS } from './setup';
 
 // Settings → Job search for one person: the structured search configuration (Special
@@ -159,8 +160,10 @@ export function ScheduleFields({ value, onChange: set }) {
   );
 }
 
-export default function SearchSettings({ personId, value, onChange, blocker, dirty, aiReady, onOpenSearches, onOpenSection, onWalkThrough, hasResume, intro }: any) {
+export default function SearchSettings({ personId, value, onChange, blocker, dirty, aiReady, onOpenSearches, onOpenSection, onWalkThrough, hasResume, intro, discards }: any) {
   const [fillOpen, setFillOpen] = useState<false | 'text' | 'resume'>(false);
+  // Counts the clicks on Analyze: each one starts the review over.
+  const [review, setReview] = useState(0);
   const [running, setRunning] = useState(false);
   const [msg, setMsg] = useState<any>(null);
   const set = (patch) => onChange({ ...value, ...patch });
@@ -197,8 +200,10 @@ export default function SearchSettings({ personId, value, onChange, blocker, dir
       <div className="settings-actions-inline">
         <button type="button" className="clear-btn" onClick={onWalkThrough}>Walk me through it</button>
         <button type="button" className="clear-btn" disabled={!aiReady || !hasResume} title={!hasResume ? 'Choose a resume in Resume & documents first' : !aiReady ? 'Set up a provider in AI first' : undefined} onClick={() => setFillOpen('resume')}>Update from resume…</button>
+        <button type="button" className="clear-btn" disabled={!aiReady} title={aiReady ? 'Check these answers for conflicts with each other and with the resume' : 'Set up a provider in AI first'} onClick={() => setReview(n => n + 1)}>Analyze</button>
         <button type="button" className="link-btn" onClick={() => setFillOpen('text')}>Fill fields from text…</button>
       </div>
+      {review > 0 && <SearchReview key={`${personId}-${review}`} personId={personId} value={value} onChange={onChange} discards={discards} onClose={() => setReview(0)} />}
       <p className="settings-hint">Every search checks this person's favorite companies first, then searches everywhere else. To add one, click its ★ in Companies.</p>
       <h3 className="settings-subhead">You and the work</h3>
       {text('search_profile', 5)}

@@ -127,6 +127,10 @@ Each person has search settings in Settings → Job search:
 - **The questions** ([SearchWizard.tsx](src/renderer/SearchWizard.tsx)) show in place of the page
   while a person's search is blank, and as the setup wizard's Job search step. They can start from
   the resume (`draftFromResume`), which fills empty answers and suggests improvements to the others. Searches never get the resume.
+- **Analyze** ([analyze.ts](src/search/analyze.ts)) has the AI look for conflicts among the answers on
+  screen and with the resume. It returns recommendations whose options are lists of small changes.
+  [search-review.ts](src/shared/search-review.ts) drops options that don't fit the answers, and
+  applies the one the user clicks to the unsaved form.
 - **Favorite companies** (the ★ in Companies) aren't a search field: `renderPersonSection` lists
   them with their job boards, to be searched before anything else.
 - **When:** a weekly schedule (days and a time), and optionally a Windows scheduled task, so
