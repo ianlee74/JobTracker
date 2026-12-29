@@ -5,13 +5,14 @@ import Icon from './Icon';
 import ReportForm from './ReportForm';
 import { dollars, rangeText, salaryAmounts, salaryProblems } from '../shared/salary';
 import { renderMarkdown } from './markdown';
+import ConfirmButton, { InlineConfirm } from './InlineConfirm';
 
 // The assistant's panel: the conversation with Claude, the questions and permissions it waits on,
 // and the applications waiting for the person. Its state lives in the main process
 // (main/assistant-session.ts); this only draws it and sends answers back.
 export default function Assistant({ state, queue, onCall, onStart, stopped, onReview, canReview, onHide, onSelect, width, onWidth }: any) {
   const [text, setText] = useState('');
-  const [clearing, setClearing] = useState(false); // asked to clear while applications are in process
+  const [clearing, setClearing] = useState(false); // asked to clear while Claude is busy or applications are in process
   const log = useRef<any>(null);
   const atEnd = useRef(true);
   const running = Boolean(state && state.status !== 'stopped');
@@ -36,7 +37,8 @@ export default function Assistant({ state, queue, onCall, onStart, stopped, onRe
   const clear = () => {
     if (started.length) return setClearing(true);
     const busy = ['starting', 'working'].includes(state.status) || pending.length > 0;
-    if (!busy || window.confirm('Clear this session? Claude stops what it is doing, and questions you haven\'t answered are dropped.')) onCall('clear');
+    if (busy) setClearing(true);
+    else onCall('clear');
   };
 
   return <aside className="assistant" aria-label="Assistant">
@@ -58,7 +60,10 @@ export default function Assistant({ state, queue, onCall, onStart, stopped, onRe
       {assistantBusy(state) && <Sniffing />}
     </div>
 
-    {clearing && <ClearCard started={started} submitting={state?.submitting ?? []} onKeep={() => setClearing(false)}
+    {clearing && !started.length && <InlineConfirm className="assistant-ask" ask="Clear this session? Claude stops what it is doing, and questions you haven't answered are dropped."
+      yes="Clear" no="Keep working" onNo={() => setClearing(false)} onYes={() => { setClearing(false); onCall('clear'); }} />}
+
+    {clearing && started.length > 0 && <ClearCard started={started} submitting={state?.submitting ?? []} onKeep={() => setClearing(false)}
       onCancel={() => { setClearing(false); onCall('clear', { cancel: started.map(q => q.job_id) }); }} />}
 
     {state?.signIn && <SignInCard now={state.signIn} />}
@@ -246,9 +251,8 @@ function Question({ ask, onAnswer, onInterview }: any) {
   if (interviewing) return <Interview ask={ask} onSend={onInterview} onUse={text => onAnswer(text, true)} onBack={() => { setInterviewing(false); onInterview({ leave: true }); }} />;
   const iv = ask.interview;
   // The person's version of one draft is kept, so only going over to another one loses anything.
+  const replaces = label => Boolean(iv?.draft && iv.from?.label !== label && iv.draft.text !== iv.from?.text);
   const customize = (label, text) => {
-    if (iv?.draft && iv.from?.label !== label && iv.draft.text !== iv.from?.text
-      && !window.confirm('Start from this draft instead? It replaces the answer you were working on.')) return;
     setInterviewing(true);
     onInterview({ from: { label, text } });
   };
@@ -263,8 +267,9 @@ function Question({ ask, onAnswer, onInterview }: any) {
             <input type={q.multiSelect ? 'checkbox' : 'radio'} name={ask.id} checked={picked.includes(o.label)} onChange={() => pick(o.label)} />
             <span><b>{o.label}</b>{o.description && <small>{o.description}</small>}{o.preview && <pre>{o.preview}</pre>}</span>
           </label>
-          {draft && <button type="button" className="link-btn" disabled={iv?.busy} aria-label={`Customize ${o.label}`}
-            title="Edit this draft yourself, or tell Claude what to change" onClick={() => customize(o.label, draft)}>Customize</button>}
+          {draft && <ConfirmButton className="link-btn" disabled={iv?.busy} when={replaces(o.label)}
+            ask="Start from this draft instead? It replaces the answer you were working on." yes="Start from this" no="Keep mine" aria-label={`Customize ${o.label}`}
+            title="Edit this draft yourself, or tell Claude what to change" onConfirm={() => customize(o.label, draft)}>Customize</ConfirmButton>}
         </div>;
       })}
       <textarea rows={2} aria-label={`Your own answer to: ${q.question}`} placeholder="Your own answer" value={own} onChange={e => {

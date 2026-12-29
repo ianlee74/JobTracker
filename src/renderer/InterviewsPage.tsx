@@ -3,6 +3,7 @@ import { INTERVIEW_TYPES, STATUS_COLORS, formatDollars, formatSalaryRange, forma
 import { documentUrl, fetchJobInterviews, fetchInterview, updateContact, addInterview, updateInterview, deleteInterview, addInterviewJob, removeInterviewJob, addInterviewAttendee, removeInterviewAttendee, addInterviewQuestions, reorderInterviewQuestions, updateInterviewQuestion, deleteInterviewQuestion, generateInterviewQuestions } from './api';
 import { renderMarkdown } from './markdown';
 import { ContactForm, ContactAvatar } from './ContactsPage';
+import ConfirmButton from './InlineConfirm';
 
 // Autosave helper: returns [value, setValue, flush] for a text field whose
 // saves are debounced while typing and flushed on blur/unmount. `stored` is
@@ -628,14 +629,15 @@ function InterviewPanel({ interview, job, jobs, types, contacts, companies, canG
           When
           <input type="datetime-local" value={interview.scheduled_at} onChange={e => save({ scheduled_at: e.target.value })} />
         </label>
-        <button
+        <ConfirmButton
+          key={interview.id}
           className="clear-btn interview-delete"
-          onClick={() => {
-            if (window.confirm(`Delete this ${interview.type ? interview.type + ' ' : ''}interview and its notes and questions?`)) onDelete(interview);
-          }}
+          ask={`Delete this ${interview.type ? interview.type + ' ' : ''}interview and its notes and questions?`}
+          yes="Delete"
+          onConfirm={() => onDelete(interview)}
         >
           Delete interview
-        </button>
+        </ConfirmButton>
       </div>
       <InterviewJobs interview={interview} job={job} jobs={jobs} onChange={onChange} onError={onError} />
       <Attendees interview={interview} contacts={contacts} job={job} companies={companies} onChange={onChange} onContactsChanged={onContactsChanged} onError={onError} />

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { QUEUE_LABELS, applyBlockers, applyTag, bulkTargets, queueSummary, resumeLabel, unfinished } from './bulk';
 import { desktop } from './desktop';
+import ConfirmButton from './InlineConfirm';
 
 export async function copyText(text: string) {
   if (desktop) await desktop.call('copyText', { text });
@@ -70,9 +71,7 @@ export function ApplicationQueue({ queue, command, canResume, onResume, onClear,
   return <div className="bulk-panel">
     <div className="bulk-panel-head">
       <span><b>Applications</b> · {queueSummary(queue)}</span>
-      <button type="button" className="link-btn" onClick={() => {
-        if (!left.length || window.confirm('Clear the application queue? The jobs keep their statuses and documents.')) onClear();
-      }}>Clear</button>
+      <ConfirmButton className="link-btn" when={left.length > 0} ask="Clear the application queue? The jobs keep their statuses and documents." yes="Clear" onConfirm={onClear}>Clear</ConfirmButton>
     </div>
     {left.length > 0 && <>
       <p className="settings-hint">Claude fills in each application in Chrome and leaves it open for you to review and submit.

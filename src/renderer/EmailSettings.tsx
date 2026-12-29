@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { cancelOutlook, checkEmail, connectGmail, connectOutlook, disconnectEmail, fetchEmailSettings, saveEmailSettings } from './api';
 import { desktop } from './desktop';
+import ConfirmButton from './InlineConfirm';
 
 // Settings → Email: the mailboxes JobTracker reads for employers' replies. Saves itself.
 
@@ -25,9 +26,8 @@ function Account({ account, busy, onRun, onReconnect }: any) {
         : <button type="button" className="clear-btn" disabled={busy || account.checking} onClick={() => onRun(() => checkEmail(account.id))}>Check now</button>}
       {!account.needs_sign_in && <button type="button" className="clear-btn" disabled={busy || account.checking} onClick={() => onRun(() => checkEmail(account.id, true))}
         title="For jobs you added after their emails came in">Check the last 30 days again</button>}
-      <button type="button" className="clear-btn" disabled={busy} onClick={() => {
-        if (window.confirm(`Stop monitoring ${account.address}?\n\nIts saved sign-in is removed. Emails already kept with your jobs stay.`)) onRun(() => disconnectEmail(account.id));
-      }}>Disconnect</button>
+      <ConfirmButton className="clear-btn" disabled={busy} ask={`Stop monitoring ${account.address}? Its saved sign-in is removed. Emails already kept with your jobs stay.`}
+        yes="Disconnect" no="Keep it" onConfirm={() => onRun(() => disconnectEmail(account.id))}>Disconnect</ConfirmButton>
     </div>
   </li>;
 }

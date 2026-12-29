@@ -506,7 +506,7 @@ table .company-mark, .company-header .company-mark {
 .bulk-count .link-btn { margin-left: 8px; }
 .bulk-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .bulk-actions button { font-size: 13px; padding: 7px 10px; }
-.bulk-panel-head { display: flex; justify-content: space-between; gap: 12px; }
+.bulk-panel-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
 .bulk-panel > .clear-btn { align-self: flex-start; }
 .bulk-panel p { margin: 0; }
 .bulk-hint { margin: 12px 0; color: var(--text-muted); font-size: 14px; }
@@ -615,8 +615,6 @@ table .company-mark, .company-header .company-mark {
 .report-code { display: grid; justify-items: start; gap: 8px; padding: 12px; border: 1px solid var(--highlight); border-radius: 8px; }
 .report-code p { margin: 0; }
 .report-code code { font-size: 22px; font-weight: 700; letter-spacing: 2px; user-select: all; }
-.report-discard { align-items: center; font-size: 13px; }
-.report-discard .report-discard-btn { color: var(--danger-text); }
 .modal-backdrop .report-dialog { max-width: 560px; }
 .tb-assistant { position: relative; }
 .tb-dot { position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--recent); }
@@ -647,3 +645,21 @@ table .company-mark, .company-header .company-mark {
 .email-add { margin: 14px 0; }
 .email-code { display: flex; align-items: center; gap: 12px; }
 .email-code code { font-size: 24px; letter-spacing: 2px; user-select: all; }
+
+/* A question asked in place, instead of a pop-up (InlineConfirm.tsx). */
+.inline-confirm { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; line-height: 1.4; text-align: left; white-space: normal; }
+.inline-confirm > span { min-width: 0; overflow-wrap: anywhere; }
+.inline-confirm > .inline-confirm-buttons { display: flex; flex: none; gap: 8px; }
+.inline-confirm .inline-confirm-yes { color: var(--danger-text); }
+.doc-menu .inline-confirm { max-width: 236px; padding: 6px 10px; }
+.job-menu .inline-confirm { display: flex; color: var(--text); }
+.job-menu .inline-confirm button { width: auto; border: 1px solid var(--border); }
+.job-menu .inline-confirm button:not(.inline-confirm-yes) { color: var(--text-muted); }
+.cell-actions .inline-confirm { width: 150px; margin: 4px auto 0; }
+.interview-panel-head .inline-confirm, .form-actions .inline-confirm { margin-left: auto; }
+.form-actions:has(.inline-confirm) { flex-wrap: wrap; align-items: center; }
+.assistant-option .inline-confirm { margin: 4px 0 0 29px; }
+.settings-leave {
+  position: sticky; top: 0; z-index: 3; padding: 10px 14px; font-size: 15px;
+  background: var(--card); border: 1px solid var(--highlight); border-radius: 8px;
+}

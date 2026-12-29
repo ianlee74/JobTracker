@@ -304,6 +304,9 @@ export default function App() {
   const [view, setView] = useState('jobs'); // jobs | companies | contacts | emails | searches | settings
   // Whether the Settings page holds unsaved edits; leaving it then asks first.
   const [settingsDirty, setSettingsDirty] = useState(false);
+  // Leaving Settings with unsaved changes: what to do once the person says so (see confirmLeaveSettings).
+  const [leavingSettings, setLeavingSettings] = useState<{ proceed: () => void } | null>(null);
+  useEffect(() => { if (!settingsDirty) setLeavingSettings(null); }, [settingsDirty]);
   // The Settings page's current section (chrome.ts SETTINGS_SECTIONS).
   const [settingsSection, setSettingsSection] = useState<string>('profile');
   const [activeCompany, setActiveCompany] = useState<any>(null);
@@ -532,13 +535,12 @@ export default function App() {
     else {
       // The select is controlled by personId, so a cancelled leave keeps it
       // on the current person.
-      if (!confirmLeaveSettings()) return;
-      confirmLeaveApplied(() => {
+      confirmLeaveSettings(() => confirmLeaveApplied(() => {
         setSelectedId(null);
         setDetailOpen(false);
         setCheckedIds(new Set());
         setPersonId(Number(value));
-      });
+      }));
     }
   };
 
@@ -967,22 +969,23 @@ export default function App() {
 
   // Every user-triggered way off the Settings page checks this exactly once,
   // first, so unsaved settings are never dropped silently (showView itself
-  // stays unguarded).
-  const confirmLeaveSettings = () => {
-    if (view !== 'settings' || !settingsDirty) return true;
-    return window.confirm('You have unsaved changes in Settings. Leave without saving?');
+  // stays unguarded). The Settings page asks, at its top.
+  const confirmLeaveSettings = (proceed: () => void) => {
+    if (view !== 'settings' || !settingsDirty) proceed();
+    else setLeavingSettings({ proceed });
   };
 
   // Rail navigation, the ⚙ and the Settings page's back button. Entering
   // Settings isn't leaving it, so it doesn't ask; the ⚙ does nothing while
   // Settings is open (Back leaves it). section picks the Settings page to open.
   const navigate = (next, section?) => {
-    if (next !== 'settings' && !confirmLeaveSettings()) return;
     if (next === 'settings' && view === 'settings' && !section) return;
-    confirmLeaveApplied(() => {
+    const go = () => confirmLeaveApplied(() => {
       if (next === 'settings') setSettingsSection(resolveSettingsSection(section, personId != null));
       showView(next);
     });
+    if (next === 'settings') go();
+    else confirmLeaveSettings(go);
   };
 
   // Jobs just marked Applied whose application questions are still open (Done not
@@ -1137,13 +1140,10 @@ export default function App() {
     return (
       <button key={stage} aria-pressed={statusFilters.includes(stage)}
         title={railTip(label, tileCounts[stage])} aria-label={railTip(label, tileCounts[stage])}
-        onClick={() => {
-          if (!confirmLeaveSettings()) return; // before the filter changes
-          confirmLeaveApplied(() => {
-            toggleStatus(stage);
-            showView('jobs');
-          });
-        }}>
+        onClick={() => confirmLeaveSettings(() => confirmLeaveApplied(() => {
+          toggleStatus(stage);
+          showView('jobs');
+        }))}>
         <Icon name={stage} /><span className="rail-label">{label}</span><span className="rail-count">{tileCounts[stage]}</span>
       </button>
     );
@@ -1258,7 +1258,7 @@ export default function App() {
           <h2>Stages</h2>
           <button title={railTip('All jobs', allCount) ?? (stats?.lastFound ? 'Latest found ' + stats.lastFound : undefined)}
             aria-label={railTip('All jobs', allCount)}
-            onClick={() => { if (!confirmLeaveSettings()) return; confirmLeaveApplied(() => { clearFilters(); showView('jobs'); }); }}>
+            onClick={() => confirmLeaveSettings(() => confirmLeaveApplied(() => { clearFilters(); showView('jobs'); }))}>
             <Icon name="layers" /><span className="rail-label">All jobs</span><span className="rail-count">{allCount}</span>
           </button>
           {MAIN_STAGES.map(stageButton)}
@@ -1285,7 +1285,9 @@ export default function App() {
           onOpenSearches={() => navigate('searches')}
           onReviewAnswers={desktop && reviewAnswers}
           canReviewAnswers={canReviewAnswers}
-          onRunSetup={() => { if (confirmLeaveSettings()) setWizard({ firstRun: false, step: 0 }); }}
+          onRunSetup={() => confirmLeaveSettings(() => setWizard({ firstRun: false, step: 0 }))}
+          onLeave={leavingSettings && (() => { setLeavingSettings(null); leavingSettings.proceed(); })}
+          onStay={() => setLeavingSettings(null)}
         />
       )}
       {settingsOpen && <div role="status" className={savedFlash ? 'saved-flash visible' : 'saved-flash'}>{savedFlash && '✓ Saved'}</div>}
@@ -1545,7 +1547,7 @@ export default function App() {
         onReview={reviewAnswers}
         canReview={canReviewAnswers}
         onHide={() => setAssistantOpen(false)}
-        onSelect={id => { if (confirmLeaveSettings()) confirmLeaveApplied(() => { showView('jobs'); setSelectedId(id); setDetailOpen(true); }, id); }}
+        onSelect={id => confirmLeaveSettings(() => confirmLeaveApplied(() => { showView('jobs'); setSelectedId(id); setDetailOpen(true); }, id))}
       />}
 
       {reporting && <ReportDialog onClose={() => setReporting(false)} />}

@@ -15,6 +15,7 @@ import { ApplyTag } from './BulkApply';
 import { applyTag, canSelect } from './bulk';
 import { EmailTag, JobEmails } from './JobEmails';
 import Icon from './Icon';
+import ConfirmButton from './InlineConfirm';
 
 
 const sortFields = {
@@ -270,6 +271,7 @@ function JobIdCopy({ id }: { id: number }) {
 
 function Detail({ job, actions }: any) {
   const [tab, setTab] = useState('Overview');
+  const [menuToggles, setMenuToggles] = useState(0); // closing the ⋯ menu drops Delete's question
   const [applyOpened, setApplyOpened] = useState(false); // the Apply tab has opened the application page
   const { isAdmin, onUpdate, onDelete, onEdit, onFavorite, favoriteCompanies, flaggedCompanies } = actions;
   const favorite = favoriteCompanies.has(job.company);
@@ -301,15 +303,13 @@ function Detail({ job, actions }: any) {
       <div className="job-actions">
         <StatusPicker job={job} onUpdate={onStatusUpdate}onStatusFocus={id => { actions.onSelect(id); actions.onStatusFocus(id); }} onStatusBlur={actions.onStatusBlur} />
         {isAdmin && <button className="icon-btn" title="Edit job" onClick={() => onEdit(job)}><Icon name="edit" /></button>}
-        <details onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false; }}
+        <details onToggle={() => setMenuToggles(n => n + 1)} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false; }}
           onKeyDown={e => { if (e.key === 'Escape') e.currentTarget.open = false; }}>
           <summary className="icon-btn" aria-label="More job actions"><Icon name="more" /></summary>
           <div className="job-menu">
             <JobIdCopy key={job.id} id={job.id} />
             {posting && <a href={posting} target="_blank" rel="noopener noreferrer">Open posting</a>}
-            {isAdmin && <button onClick={() => {
-              if (window.confirm('Delete "' + job.title + '" at ' + job.company + '?')) onDelete(job.id);
-            }}>Delete job</button>}
+            {isAdmin && <ConfirmButton key={job.id + '-' + menuToggles} ask="Delete this job?" yes="Delete" onConfirm={() => onDelete(job.id)}>Delete job</ConfirmButton>}
           </div>
         </details>
       </div>

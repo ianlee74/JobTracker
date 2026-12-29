@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { callError, desktop } from './desktop';
 import type { Report } from '../shared/report';
+import { InlineConfirm } from './InlineConfirm';
 
 const feedback = (op: 'info' | 'open' | 'send' | 'signedIn' | 'cancel', report?: Report) => desktop!.call('feedback', { op, report });
 const GONE = 'The sign-in to GitHub was cancelled.';
@@ -18,6 +19,7 @@ export default function ReportForm({ initial, onKeep, onSent, onCancel, askDisca
   const [signIn, setSignIn] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const details = useRef<HTMLTextAreaElement>(null);
   const [discarding, setDiscarding] = useState(false);
   useEffect(() => { feedback('info').then(setInfo).catch(err => setError(callError(err))); }, []);
   const change = (now: Partial<Report>) => { const next = { ...report, ...now }; setReport(next); setDiscarding(false); return next; };
@@ -67,7 +69,7 @@ export default function ReportForm({ initial, onKeep, onSent, onCancel, askDisca
         <input type="text" value={report.title} maxLength={200} autoFocus={!initial} onChange={e => change({ title: e.target.value })} onBlur={() => onKeep?.(report)} />
       </label>
       <label>{report.type === 'bug' ? 'What happened, and what did you expect?' : 'What should JobTracker do, and why?'}
-        <textarea rows={7} value={report.details} maxLength={10000} onChange={e => change({ details: e.target.value })} onBlur={() => onKeep?.(report)} />
+        <textarea ref={details} rows={7} value={report.details} maxLength={10000} onChange={e => change({ details: e.target.value })} onBlur={() => onKeep?.(report)} />
       </label>
     </fieldset>
     <p className="settings-hint">Anyone can read reports on GitHub, so leave out personal details.{info && ` Added below it: ${info.about}.`}</p>
@@ -78,11 +80,8 @@ export default function ReportForm({ initial, onKeep, onSent, onCancel, askDisca
       <button type="button" className="primary-btn" onClick={() => void continueOnGitHub().catch(err => setError(callError(err)))}>Copy code and open GitHub</button>
     </div>}
     {error && <div className="assistant-error" role="alert">{error}</div>}
-    {discarding ? <div className="bulk-actions report-discard" role="group" aria-labelledby="report-discard">
-      <span id="report-discard">Discard this report?</span>
-      <button type="button" className="clear-btn" autoFocus onClick={e => { e.currentTarget.form!.querySelector('textarea')!.focus(); setDiscarding(false); }}>Keep editing</button>
-      <button type="button" className="clear-btn report-discard-btn" onClick={() => onCancel(report)}>Discard</button>
-    </div> : <div className="bulk-actions">
+    {discarding ? <InlineConfirm ask="Discard this report?" yes="Discard" no="Keep editing"
+      onYes={() => onCancel(report)} onNo={() => { details.current?.focus(); setDiscarding(false); }} /> : <div className="bulk-actions">
       {!signIn && <button type="submit" className="primary-btn" disabled={!filled || !info || busy}>{busy ? 'Sending…' : info && !info.canSend ? 'Continue on GitHub' : 'Send'}</button>}
       <button type="button" className="clear-btn" disabled={busy && !signIn} onClick={cancel}>{signIn ? 'Cancel sign-in' : cancelLabel}</button>
       {error && info?.canSend && !busy && <button type="button" className="link-btn" disabled={!filled} onClick={openPage}>Open it on GitHub instead</button>}

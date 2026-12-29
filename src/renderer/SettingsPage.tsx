@@ -9,6 +9,7 @@ import { hasSearchBasics } from '../shared/search-criteria';
 import { SEARCH_FIELDS } from '../shared/search-fields';
 import { isValidEmail, resolveSettingsSection, settingsSectionsFor, type SettingsSectionId } from './chrome';
 import Icon from './Icon';
+import { InlineConfirm } from './InlineConfirm';
 
 // Settings store plain paths, not file:// URLs; strip the scheme if one was
 // pasted (Node handles forward or back slashes either way).
@@ -50,8 +51,8 @@ const PERSON_INTRO = 'These settings apply only to the selected person; every pe
 //
 // App mounts this with key={personId}, so switching person remounts it with
 // a fresh form. Edits are kept until Save settings; dirty state is reported
-// through onDirtyChange so App can ask before navigating away.
-export default function SettingsPage({ personId, personName, section: requested, onSection, onBack, onDirtyChange, onSaved, aiReady, onOpenSearches, onReviewAnswers, canReviewAnswers, onRunSetup }: any) {
+// through onDirtyChange; App sets onLeave while the page has to ask before leaving.
+export default function SettingsPage({ personId, personName, section: requested, onSection, onBack, onDirtyChange, onSaved, aiReady, onOpenSearches, onReviewAnswers, canReviewAnswers, onRunSetup, onLeave, onStay }: any) {
   const [settings, setSettings] = useState<any>(null);
   const [baseline, setBaseline] = useState<any>(null);
   const [name, setName] = useState(personName || '');
@@ -448,6 +449,9 @@ export default function SettingsPage({ personId, personName, section: requested,
     .map(g => ({ g, items: sections.filter(s => s.group === g) }))
     .filter(x => x.items.length);
 
+  const leaveAsk = onLeave && <InlineConfirm className="settings-leave" ask="You have unsaved changes in Settings. Leave without saving?"
+    yes="Leave" no="Stay" onYes={onLeave} onNo={onStay} />;
+
   return (
     <div className="settings-shell">
       <nav className="settings-nav" aria-label="Settings sections">
@@ -479,6 +483,7 @@ export default function SettingsPage({ personId, personName, section: requested,
       </nav>
       {showWizard ? (
         <main className="settings-main setup setup-embed">
+          {leaveAsk}
           <SearchWizard
             personId={personId}
             value={search}
@@ -500,7 +505,7 @@ export default function SettingsPage({ personId, personName, section: requested,
         </main>
       ) : (
         <main className="secondary settings-main">
-          <div className="settings-page">{body}</div>
+          <div className="settings-page">{leaveAsk}{body}</div>
         </main>
       )}
     </div>

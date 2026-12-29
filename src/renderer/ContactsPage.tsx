@@ -1,5 +1,6 @@
 import { apiUrl } from './desktop';
 import React, { useMemo, useRef, useState } from 'react';
+import ConfirmButton from './InlineConfirm';
 
 // Where a contact's photo is served; the timestamp makes each version's URL
 // unique, so the browser can cache it for good.
@@ -186,15 +187,15 @@ export function ContactForm({ contact, initial = {}, companies = [], onSubmit, o
           </button>
           <button type="button" className="clear-btn" onClick={onClose}>Cancel</button>
           {contact && isAdmin && onDelete && (
-            <button
-              type="button"
+            <ConfirmButton
+              key={contact.id}
               className="clear-btn contact-delete-btn"
-              onClick={() => {
-                if (window.confirm(`Delete ${contact.name}?${contact.interview_count ? `\n\nThey are listed as an attendee of ${contact.interview_count} interview${contact.interview_count === 1 ? '' : 's'}; they will be removed from those.` : ''}`)) onDelete(contact);
-              }}
+              ask={`Delete ${contact.name}?${contact.interview_count ? ` They are listed as an attendee of ${contact.interview_count} interview${contact.interview_count === 1 ? '' : 's'}; they will be removed from those.` : ''}`}
+              yes="Delete"
+              onConfirm={() => onDelete(contact)}
             >
               Delete
-            </button>
+            </ConfirmButton>
           )}
         </div>
       </form>
