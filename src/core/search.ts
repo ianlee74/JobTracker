@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { db, favoriteCompanies, getPerson, SEARCH_TEXT_FIELDS } from "./db.js";
+import { db, favoriteCompanies, getCompany, getPerson, listCompanies, parseJobBoards, SEARCH_TEXT_FIELDS } from "./db.js";
 import { bundledSkillsDir, dataDir, userSkillsDir } from "./paths.js";
 
 /**
@@ -40,7 +40,15 @@ export function searchBlocker(person: any): string | null {
   return null;
 }
 
-/** The favorites every run checks before its general search. Kept in the person section, not only the skill, so a customized skill follows it too. */
+/** The tracked company a one-company search is for, by its exact name. Throws when it can't be searched. */
+export function searchableCompany(personId: number, name: string): string {
+  const [company] = listCompanies({ personId, names: [name] });
+  if (!company) throw new Error(`${name} isn't a tracked company.`);
+  if (company.not_interested) throw new Error(`${company.name} is marked Not Interested, so its jobs would stay hidden. Clear that first.`);
+  return company.name;
+}
+
+/** The favorites every full run checks before its general search. Kept in the person section, not only the skill, so a customized skill follows it too. */
 function renderFavorites(personId: number | undefined): string[] {
   const favorites = favoriteCompanies(personId);
   if (!favorites.length) return [];
@@ -70,8 +78,8 @@ function renderRequirements(person: any): string[] {
   return parts;
 }
 
-/** The person section of the search prompt, with fixed headings. Empty fields are left out. */
-export function renderPersonSection(person: any): string {
+/** The person section of the search prompt, with fixed headings. Empty fields are left out, and so are the favorites when the run is for one company. */
+export function renderPersonSection(person: any, company = ""): string {
   const parts = [`# Person: ${person.name}`, "", `Pass \`person: "${person.name}"\` to every JobTracker tool that takes one.`];
   for (const f of SEARCH_FIELDS) {
     if (f.key === "search_requirements") {
@@ -84,7 +92,7 @@ export function renderPersonSection(person: any): string {
     if (f.key === "search_instructions") parts.push("These add to the hard requirements above; they never relax them.", "");
     parts.push(v);
   }
-  parts.push(...renderFavorites(person.id));
+  if (!company) parts.push(...renderFavorites(person.id));
   parts.push("", "## Selection policy", "", `Curate at most ${person.search_max_jobs ?? 10} jobs (a curated top ${person.search_max_jobs ?? 10}).`);
   return parts.join("\n");
 }
@@ -114,15 +122,35 @@ export function searchSkill(): string {
   throw new Error("The jobtracker-job-search skill is missing from this installation.");
 }
 
-/** The whole system prompt for one run. */
-export function searchSystemPrompt(person: any, now = new Date()): string {
+/** What a one-company run does differently. Last in the prompt, because it overrides the skill's wider search. */
+function renderCompanyScope(person: any, name: string): string[] {
+  if (!name) return [];
+  const c = getCompany(name, { personId: person.id });
+  const boards = parseJobBoards(c.job_boards);
+  return [
+    "",
+    `## Only one company: ${name}`,
+    "",
+    `This run is a search of ${name} alone. Where the workflow above says to search favorites, other companies or everywhere, don't.`,
+    "",
+    `- Its job boards: ${boards.length ? boards.join(" , ") : `none saved${c.website ? `. Its website is ${c.website}` : ""}. Find its careers page and save it with \`update_company\` (\`add_job_boards\`)`}.`,
+    "- Search the boards thoroughly: every role category, and every page of matching results. The hard requirements still apply.",
+    `- In Step 0, only look up this company: \`list_jobs\` with \`company: "${name}"\` for what is already tracked, and \`list_companies\` with \`names: ["${name}"]\`.`,
+    `- In add_jobs, set \`company\` to exactly "${name}". Jobs under any other company name are refused.`,
+    `- In Step 4, only check ${name}'s jobs.`,
+    `- The report covers only ${name}: what was added, openings that came close and why they were left out, and whether its boards could be read. Leave out the Favorite companies list.`,
+  ];
+}
+
+/** The whole system prompt for one run: a full search, or one company's. */
+export function searchSystemPrompt(person: any, { company = "", now = new Date() }: { company?: string; now?: Date } = {}): string {
   const date = now.toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
   return [
     searchSkill(),
     "",
     "---",
     "",
-    renderPersonSection(person),
+    renderPersonSection(person, company),
     "",
     "---",
     "",
@@ -137,6 +165,7 @@ export function searchSystemPrompt(person: any, now = new Date()): string {
     "- When a job board or posting comes back empty, cut off or without its listings from a plain fetch, open it with `read_web_page`, which runs the page's scripts. Do that before falling back to a web search or reporting that it couldn't be read.",
     "- update_job in this run can only mark a `new` or `Interested` job \"No Longer Available\" (Step 4). Record the ones you found still open with confirm_jobs_open.",
     "- The report is shown in JobTracker's Searches view: Markdown, short, no link to localhost.",
+    ...renderCompanyScope(person, company),
   ].join("\n");
 }
 
@@ -160,7 +189,7 @@ export function sweepStaleRuns(personId?: number) {
 }
 
 /** Claims the person's lock and creates the run row, or throws RunLockedError. Atomic across processes. */
-export function startRun(personId: number, triggeredBy: Trigger, provider: string, model: string): any {
+export function startRun(personId: number, triggeredBy: Trigger, provider: string, model: string, company = ""): any {
   db.exec("BEGIN IMMEDIATE");
   try {
     sweepStaleRuns(personId);
@@ -168,8 +197,8 @@ export function startRun(personId: number, triggeredBy: Trigger, provider: strin
     if (running) throw new RunLockedError(`A search for ${getPerson(personId)?.name ?? "this person"} is already running.`);
     const t = now();
     const info = db
-      .prepare("INSERT INTO search_runs (person_id, triggered_by, provider, model, status, started_at, heartbeat_at, pid) VALUES (?, ?, ?, ?, 'running', ?, ?, ?)")
-      .run(personId, triggeredBy, provider, model, t, t, process.pid);
+      .prepare("INSERT INTO search_runs (person_id, triggered_by, provider, model, status, started_at, heartbeat_at, pid, company) VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?)")
+      .run(personId, triggeredBy, provider, model, t, t, process.pid, company);
     db.exec("COMMIT");
     return getRun(Number(info.lastInsertRowid));
   } catch (err) {
@@ -179,9 +208,9 @@ export function startRun(personId: number, triggeredBy: Trigger, provider: strin
 }
 
 /** A run that never started (locked, not configured), recorded so the Searches view shows why. */
-export function recordSkippedRun(personId: number, triggeredBy: Trigger, error: string) {
+export function recordSkippedRun(personId: number, triggeredBy: Trigger, error: string, company = "") {
   const t = now();
-  db.prepare("INSERT INTO search_runs (person_id, triggered_by, provider, status, started_at, finished_at, error) VALUES (?, ?, '', 'failed', ?, ?, ?)").run(personId, triggeredBy, t, t, error);
+  db.prepare("INSERT INTO search_runs (person_id, triggered_by, provider, status, started_at, finished_at, error, company) VALUES (?, ?, '', 'failed', ?, ?, ?, ?)").run(personId, triggeredBy, t, t, error, company);
 }
 
 export function heartbeat(runId: number) {
@@ -232,9 +261,15 @@ export function listRuns({ personId, limit = 100 }: { personId?: number; limit?:
     .all(...([...(personId ? [personId] : []), limit] as any[]));
 }
 
-/** The latest run of any kind for a person that started at or after `since` (catch-up). */
+/** Whether a one-company search is running for a person, in any process. */
+export function companyRunActive(personId: number): boolean {
+  sweepStaleRuns(personId);
+  return !!db.prepare("SELECT 1 FROM search_runs WHERE person_id = ? AND status = 'running' AND company != ''").get(personId);
+}
+
+/** The latest full run for a person that started at or after `since` (catch-up). One company's search doesn't stand in for it. */
 export function runSince(personId: number, since: Date): any {
-  return db.prepare("SELECT * FROM search_runs WHERE person_id = ? AND started_at >= ? ORDER BY started_at DESC LIMIT 1").get(personId, since.toISOString()) ?? null;
+  return db.prepare("SELECT * FROM search_runs WHERE person_id = ? AND company = '' AND started_at >= ? ORDER BY started_at DESC LIMIT 1").get(personId, since.toISOString()) ?? null;
 }
 
 export function transcriptDir(): string {

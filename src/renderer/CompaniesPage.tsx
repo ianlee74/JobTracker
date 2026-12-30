@@ -1,4 +1,5 @@
 import CompanyMark from './CompanyMark';
+import { CompanySearchButton } from './CompanySearch';
 import React, { useMemo, useState } from 'react';
 import { COMPANY_TYPES, EMPLOYEE_COUNTS, tickerHref } from './constants';
 
@@ -104,7 +105,7 @@ const COMPARATORS = {
 // the filter work in place. `jobs` is the selected person's job list, for
 // the per-company count; the favorite / not-interested flags are that
 // person's too (`personName` names them in the tooltips).
-export default function CompaniesPage({ companies, jobs, personName, isAdmin = true, onOpenCompany, onAdd, onSave }: any) {
+export default function CompaniesPage({ companies, jobs, personName, isAdmin = true, onOpenCompany, onAdd, onSave, search }: any) {
   const who = personName ? ` for ${personName}` : '';
   const [filter, setFilter] = useState('');
   const [hideNotInterested, setHideNotInterested] = useState(false);
@@ -160,7 +161,7 @@ export default function CompaniesPage({ companies, jobs, personName, isAdmin = t
         )}
         <span className="hint">
           {filtersActive ? `${rows.length} of ${companies.length} shown` : `${companies.length} compan${companies.length === 1 ? 'y' : 'ies'}`}
-          {' · '}Every search checks ★ favorites first.
+          {' · '}Every full search checks ★ favorites first.
         </span>
         {isAdmin && (
           <button className="add-job-btn add-company-btn" onClick={() => setAdding(true)}>+ Add company</button>
@@ -180,18 +181,19 @@ export default function CompaniesPage({ companies, jobs, personName, isAdmin = t
           <thead>
             <tr>
               <th style={{ width: '4%' }} title={`Favorite${who} — searched first in every job search, and its jobs are listed first`}>★</th>
-              <SortableHeader label="Company" sortKey="name" sort={sort} onSort={handleSort} width="24%" />
-              <SortableHeader label="Type" sortKey="company_type" sort={sort} onSort={handleSort} width="15%" />
-              <SortableHeader label="Employees" sortKey="employee_count" sort={sort} onSort={handleSort} width="11%" />
-              <SortableHeader label="Ticker" sortKey="ticker" sort={sort} onSort={handleSort} width="9%" />
-              <SortableHeader label="Revenue" sortKey="gross_revenue" sort={sort} onSort={handleSort} width="14%" />
-              <th style={{ width: '16%' }}>Website</th>
+              <SortableHeader label="Company" sortKey="name" sort={sort} onSort={handleSort} width="22%" />
+              <SortableHeader label="Type" sortKey="company_type" sort={sort} onSort={handleSort} width="13%" />
+              <SortableHeader label="Employees" sortKey="employee_count" sort={sort} onSort={handleSort} width="10%" />
+              <SortableHeader label="Ticker" sortKey="ticker" sort={sort} onSort={handleSort} width="8%" />
+              <SortableHeader label="Revenue" sortKey="gross_revenue" sort={sort} onSort={handleSort} width="12%" />
+              <th style={{ width: '14%' }}>Website</th>
               <SortableHeader label="Jobs" sortKey="jobs" sort={sort} onSort={handleSort} width="7%" title="Tracked jobs for the selected person" />
+              <th style={{ width: '130px' }} aria-label="Search jobs" />
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 && (
-              <tr><td colSpan={8} className="companies-empty">{companies.length ? 'No companies match the filter.' : 'No companies yet — add a job or a company to get started.'}</td></tr>
+              <tr><td colSpan={9} className="companies-empty">{companies.length ? 'No companies match the filter.' : 'No companies yet — add a job or a company to get started.'}</td></tr>
             )}
             {rows.map(c => (
               <tr key={c.name} className={c.not_interested ? 'company-row-ni' : ''}>
@@ -224,6 +226,7 @@ export default function CompaniesPage({ companies, jobs, personName, isAdmin = t
                     : <span className="muted">—</span>}
                 </td>
                 <td>{c.jobs || <span className="muted">0</span>}</td>
+                <td><CompanySearchButton company={c} search={search} personName={personName} /></td>
               </tr>
             ))}
           </tbody>

@@ -28,12 +28,14 @@ function toast(title: string, body: string) {
 
 /**
  * Starts a run and resolves once it has started (or failed to start), so callers get the run
- * id at once; the run itself carries on. `quiet` skips the "already running" toast.
+ * id at once; the run itself carries on. `quiet` skips the "already running" toast; `company`
+ * searches only that company.
  */
-export function startSearch(personId: number, trigger: Trigger, o: { quiet?: boolean } = {}): Promise<any> {
+export function startSearch(personId: number, trigger: Trigger, o: { quiet?: boolean; company?: string } = {}): Promise<any> {
   return new Promise((resolve, reject) => {
     let started = false;
     const done = runSearch(personId, trigger, {
+      company: o.company,
       onStart: (run) => {
         started = true;
         broadcast("search.changed", { runId: run.id });
@@ -45,10 +47,10 @@ export function startSearch(personId: number, trigger: Trigger, o: { quiet?: boo
       (run) => {
         broadcast("search.changed", { runId: run.id });
         broadcast("db.changed");
-        const who = run.person_name ?? "";
-        if (run.status === "succeeded") toast(`${who}'s job search finished`, `${run.jobs_added} job${run.jobs_added === 1 ? "" : "s"} added.`);
-        else if (run.status === "timed_out") toast(`${who}'s job search hit its time limit`, `${run.jobs_added} job${run.jobs_added === 1 ? "" : "s"} added before it stopped.`);
-        else if (run.status === "failed") toast(`${who}'s job search failed`, String(run.error).slice(0, 200));
+        const search = `${run.person_name ?? ""}'s ${run.company || "job"} search`;
+        if (run.status === "succeeded") toast(`${search} finished`, `${run.jobs_added} job${run.jobs_added === 1 ? "" : "s"} added.`);
+        else if (run.status === "timed_out") toast(`${search} hit its time limit`, `${run.jobs_added} job${run.jobs_added === 1 ? "" : "s"} added before it stopped.`);
+        else if (run.status === "failed") toast(`${search} failed`, String(run.error).slice(0, 200));
       },
       (err) => {
         broadcast("search.changed", {});

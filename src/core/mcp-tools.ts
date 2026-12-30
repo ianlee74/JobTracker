@@ -243,6 +243,11 @@ server.registerTool('add_jobs', {
   const personId = resolvePerson(person).id;
   if (run) {
     runPerson(personId);
+    if (run.company) {
+      const other = jobs.find(j => j.company.trim().toLowerCase() !== run.company.toLowerCase());
+      if (other) throw new Error(`This run only searches ${run.company}, so "${other.title}" at ${other.company} can't be added and nothing was. Send only ${run.company}'s own jobs, with company set to exactly "${run.company}".`);
+      jobs = jobs.map(j => ({ ...j, company: run.company }));
+    }
     const { remaining } = runAllowance(run.id);
     if (remaining <= 0) return ok({ added: 0, limit_reached: true, message: 'limit reached: this run already added its maximum number of jobs. Stop adding jobs and write the report.' });
     const accepted = jobs.slice(0, remaining);
@@ -294,6 +299,7 @@ server.registerTool('update_job', {
     const job = getJob({ id, url, personId });
     if (!job) throw new Error('Job not found');
     runPerson(job.person_id);
+    if (run.company && job.company !== run.company) throw new Error(`This run only covers ${run.company}'s jobs.`);
     const other = Object.keys(fields).filter(k => k !== 'status' && k !== 'note' && fields[k] !== undefined);
     if (fields.status !== 'No Longer Available' || other.length || !['new', 'Interested'].includes(job.status) || job.created_at >= run.started_at) {
       throw new Error('In a search run, update_job can only set status "No Longer Available" (with append_note) on a new or Interested job added before this run.');

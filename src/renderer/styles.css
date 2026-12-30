@@ -1176,6 +1176,11 @@ tr:hover .referral-summary.referral-empty, .referral-summary.referral-empty:focu
 .companies-table .company-row-ni .cell-company { color: var(--text-muted); font-weight: 400; }
 .companies-empty { text-align: center; color: var(--text-muted); padding: 24px 12px !important; }
 .fav-toggle-sm { font-size: 18px; }
+.company-search-btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.company-search-btn:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); }
+.company-search-btn:disabled { cursor: default; opacity: 0.6; }
+.companies-table .company-search-btn { padding: 5px 10px; }
+.company-search-notice { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; padding: 10px 14px; border: 1px solid var(--accent); border-radius: 8px; background: var(--card); font-size: 14px; }
 .company-form { max-width: 560px; }
 
 /* Ticker symbol → Fidelity research page. */

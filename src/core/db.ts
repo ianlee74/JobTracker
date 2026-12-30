@@ -960,6 +960,10 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_search_runs_person ON search_runs(person_id, started_at);
 `);
+// Migration: the one company a run searched; '' = a full search.
+if (!db.prepare('PRAGMA table_info(search_runs)').all().some(c => c.name === 'company')) {
+  db.exec("ALTER TABLE search_runs ADD COLUMN company TEXT NOT NULL DEFAULT ''");
+}
 
 // Migration: the application queue, one row per job waiting to be applied to (core/queue.ts).
 db.exec(`

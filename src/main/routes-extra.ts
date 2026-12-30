@@ -168,8 +168,9 @@ export async function extraRoutes(req: Request, url: URL, _parts: string[]): Pro
     }
     if (url.pathname === "/api/searches/run" && method === "POST") {
       const { startSearch } = await import("./search-schedule.js");
-      const { person_id } = await body();
-      return json(201, await startSearch(Number(person_id), "manual"));
+      // company: search only that one (the Companies pages).
+      const { person_id, company } = await body();
+      return json(201, await startSearch(Number(person_id), "manual", { company: String(company ?? "").trim() }));
     }
     const runMatch = /^\/api\/searches\/(\d+)(\/cancel|\/transcript)?$/.exec(url.pathname);
     if (runMatch) {

@@ -1,5 +1,8 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron";
 
+// Every `on` adds a listener to the one channel; the default warning at 11 is just a busy page.
+ipcRenderer.setMaxListeners(50);
+
 /**
  * The renderer's only door to the desktop. Data still goes through fetch('/api/...') on the
  * jobtracker:// origin; this adds the window buttons, events from main, desktop calls, and the

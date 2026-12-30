@@ -81,3 +81,41 @@ test("a search run's tools: withheld writes, job cap, person lock, limited updat
     search.finishRun(run.id, "succeeded");
   }
 });
+
+test("a one-company run: scoped prompt, other companies refused, and the day's search still due", async () => {
+  db.addCompany("Umbrella", { job_boards: "https://jobs.lever.co/umbrella" });
+  db.upsertCompany("Hooli", { favorite: true }, { personId: ann.id });
+  expect(search.searchableCompany(ann.id, "umbrella")).toBe("Umbrella");
+  expect(() => search.searchableCompany(ann.id, "Nowhere Inc")).toThrow(/isn't a tracked company/);
+
+  const person = db.getPerson(ann.id);
+  const prompt = search.searchSystemPrompt(person, { company: "Umbrella" });
+  expect(prompt).toContain("## Only one company: Umbrella");
+  expect(prompt).toContain("https://jobs.lever.co/umbrella");
+  expect(prompt).toContain("Remote only");
+  expect(prompt).not.toContain("- Hooli:");
+  expect(search.searchSystemPrompt(person)).toContain("- Hooli:");
+  expect(search.searchSystemPrompt(person)).not.toContain("Only one company");
+
+  const since = new Date();
+  since.setFullYear(since.getFullYear() + 1); // nothing earlier in this file counts
+  const run = search.startRun(ann.id, "manual", "anthropic", "", "Umbrella");
+  db.db.prepare("UPDATE search_runs SET started_at = ? WHERE id = ?").run(new Date(since.getTime() + 1000).toISOString(), run.id);
+  expect(search.companyRunActive(ann.id)).toBe(true);
+  const t = await runTools(run.id);
+  try {
+    const job = (company: string) => ({ title: `Engineer at ${company}`, company, url: `https://jobs.example/${encodeURIComponent(company)}`, summary: "Builds things.", expectations: [], work_mode: "Remote", travel: "" });
+    expect((await t.call("add_jobs", { person: "Ann Example", jobs: [job("umbrella"), job("Hooli")] })).isError).toBe(true);
+    expect(search.getRun(run.id).jobs_added).toBe(0);
+    const added = JSON.parse((await t.call("add_jobs", { person: "Ann Example", jobs: [job("umbrella")] })).text);
+    expect(added.added_jobs[0].company).toBe("Umbrella");
+  } finally {
+    await t.close();
+    search.finishRun(run.id, "succeeded");
+  }
+  expect(search.companyRunActive(ann.id)).toBe(false);
+  expect(search.runSince(ann.id, since)).toBeNull();
+
+  db.upsertCompany("Umbrella", { not_interested: true }, { personId: ann.id });
+  expect(() => search.searchableCompany(ann.id, "Umbrella")).toThrow(/Not Interested/);
+});

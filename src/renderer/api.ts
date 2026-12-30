@@ -167,8 +167,9 @@ export const fetchProviderModels = (provider) => request(`/api/ai/models?provide
 // ---- Desktop: job searches ----
 export const fetchSearches = (personId?) => request(`/api/searches${personId ? `?person=${personId}` : ''}`);
 export const fetchSearchRun = (id) => request(`/api/searches/${id}`);
-export const runSearchNow = (personId) =>
-  request('/api/searches/run', { method: 'POST', body: JSON.stringify({ person_id: personId }) });
+// With company, searches only that one.
+export const runSearchNow = (personId, company?) =>
+  request('/api/searches/run', { method: 'POST', body: JSON.stringify({ person_id: personId, company }) });
 export const cancelSearch = (id) => request(`/api/searches/${id}/cancel`, { method: 'POST' });
 export const openSearchTranscript = (id) => request(`/api/searches/${id}/transcript`, { method: 'POST' });
 export const fillSearchFields = (text) =>

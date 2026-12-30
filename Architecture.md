@@ -133,6 +133,9 @@ Each person has search settings in Settings → Job search:
   applies the one the user clicks to the unsaved form.
 - **Favorite companies** (the ★ in Companies) aren't a search field: `renderPersonSection` lists
   them with their job boards, to be searched before anything else.
+- **One company:** Search jobs in Companies starts a run with `search_runs.company` set. The prompt
+  limits it to that company, and `add_jobs` and `update_job` refuse any other. It doesn't count as the
+  day's scheduled search, which waits for it to finish.
 - **When:** a weekly schedule (days and a time), and optionally a Windows scheduled task, so
   searches run while the app is closed.
 - **Limits:** how many jobs a run may add, and its time limit.

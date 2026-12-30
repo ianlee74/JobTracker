@@ -15,6 +15,7 @@ import Icon from './Icon';
 import AddJobPage, { JobForm } from './AddJobForm';
 import CompanyPage from './CompanyPage';
 import CompaniesPage from './CompaniesPage';
+import { CompanySearchNotice, useCompanySearch } from './CompanySearch';
 import ContactsPage from './ContactsPage';
 import InterviewsPage from './InterviewsPage';
 import SettingsPage from './SettingsPage';
@@ -330,6 +331,7 @@ export default function App() {
   // Whether an AI provider is ready (shows the AI-backed
   // actions in the job form).
   const [aiReady, setAiReady] = useState(false);
+  const companySearch = useCompanySearch(personId, aiReady);
   const [aiKnown, setAiKnown] = useState(false);
   // The setup wizard, over everything else: undefined until main says whether the first run is
   // still pending, null when it isn't open.
@@ -1417,6 +1419,8 @@ export default function App() {
         />
       )}
 
+      {(activeCompany || view === 'companies') && <CompanySearchNotice search={companySearch} onOpenSearches={() => navigate('searches')} />}
+
       {activeCompany && (
         <CompanyPage
           company={
@@ -1429,6 +1433,7 @@ export default function App() {
           onBack={() => setActiveCompany(null)}
           backLabel={view === 'companies' ? 'Back to companies' : view === 'contacts' ? 'Back to contacts' : interviewJobId != null ? 'Back to interviews' : 'Back to jobs'}
           onSave={(fields) => handleCompanySave(activeCompany, fields)}
+          search={companySearch}
           isAdmin={isAdmin}
         />
       )}
@@ -1442,6 +1447,7 @@ export default function App() {
           onOpenCompany={setActiveCompany}
           onAdd={handleAddCompany}
           onSave={handleCompanySave}
+          search={companySearch}
         />
       )}
 
