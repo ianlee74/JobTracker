@@ -2,6 +2,7 @@ import { db, getJob, updateJob } from './db.js';
 import { loadSkill } from './generate.js';
 import { aiReady, generate, NotConfiguredError } from '../providers/index.js';
 import { EMAIL_KINDS, isIncomingKind, statusFor, type EmailKind } from '../shared/email-kinds.js';
+import { plain } from '../shared/job-search.js';
 import type { MailMessage, MailProvider } from '../mail/types.js';
 
 // Employers' emails about a person's applications: which job each is about, what it says, and
@@ -13,7 +14,6 @@ const SKILL = 'classify-job-email';
 
 export interface Verdict { kind: EmailKind; job_id: number | null; reason: string; by: 'ai' | 'rules' }
 
-const plain = (text) => String(text ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
 const compact = (text) => plain(text).replace(/ /g, '');
 
 /** A company's name as an email would write it: no "(YC W21)", no "Inc.". */
@@ -29,21 +29,55 @@ const hostOf = (url) => { try { return new URL(/^https?:/.test(url) ? url : `htt
 // Words an email about an application has. Keeps receipts and newsletters away from the AI.
 const JOB_WORDS = /\b(?:appl(?:y|ied|ying|ication|icant)|interview|position|role|candida(?:te|cy)|recruit\w*|hiring|talent|assessment|offer|resume)\b/i;
 
-/** The person's jobs an email could be about, the ones applied to first. */
-export function jobsForEmail(personId: number, m: MailMessage): any[] {
-  if (!JOB_WORDS.test(`${m.subject}\n${m.body}`)) return [];
+/**
+ * The person's jobs at the companies an email names or comes from, the ones applied to first.
+ * upfront: the sender or the subject says the company, not only the text.
+ */
+function jobsNamedIn(personId: number, m: Pick<MailMessage, 'fromName' | 'fromAddress' | 'subject' | 'body'>): { job: any; upfront: boolean }[] {
   const jobs = db.prepare(`SELECT jobs.id, jobs.title, jobs.company, jobs.status, c.website FROM jobs LEFT JOIN companies c ON c.name = jobs.company
     WHERE person_id = ? AND status NOT IN ('Not Interested', 'Duplicate')
     ORDER BY status IN ('new', 'Interested', 'Not Moving Forward', 'No Longer Available'), jobs.id DESC`).all(personId);
+  const head = ` ${plain(`${m.fromName} ${m.subject}`)} `;
   const text = ` ${plain(`${m.fromName} ${m.subject} ${m.body}`)} `;
   const [local = '', domain = ''] = m.fromAddress.split('@');
   const labels = new Set([compact(local), ...domain.split('.').slice(0, -1).map(compact)]);
-  return jobs.filter(job => {
+  return jobs.flatMap(job => {
     const name = companyName(job.company);
-    if (!name) return false;
+    if (!name) return [];
     const site = job.website ? hostOf(job.website) : '';
-    return labels.has(compact(name)) || (site && (domain === site || domain.endsWith(`.${site}`))) || text.includes(` ${name} `);
-  }).slice(0, 20);
+    const upfront = Boolean(labels.has(compact(name)) || (site && (domain === site || domain.endsWith(`.${site}`))) || head.includes(` ${name} `));
+    return upfront || text.includes(` ${name} `) ? [{ job, upfront }] : [];
+  });
+}
+
+/** The person's jobs an email could be about, the ones applied to first. */
+export function jobsForEmail(personId: number, m: MailMessage): any[] {
+  if (!JOB_WORDS.test(`${m.subject}\n${m.body}`)) return [];
+  return jobsNamedIn(personId, m).map(n => n.job).slice(0, 20);
+}
+
+/**
+ * The few jobs to offer the person for a kept email, likeliest first. A company only the text
+ * mentions counts when no company is upfront, or when the text has the job's title too.
+ */
+export function suggestJobs(id: number): number[] {
+  const email = getJobEmail(id);
+  if (!email) throw new Error('No such email');
+  const named = jobsNamedIn(email.person_id, { fromName: email.from_name, fromAddress: email.from_address, subject: email.subject, body: email.body });
+  const text = ` ${plain(`${email.subject} ${email.body}`)} `;
+  // 2: the whole title is there. Less than that: how much of it is.
+  const titled = (job) => {
+    const title = plain(job.title);
+    if (!title) return 0;
+    if (text.includes(` ${title} `)) return 2;
+    const words = title.split(' ');
+    return words.filter(w => text.includes(` ${w} `)).length / words.length;
+  };
+  const anyUpfront = named.some(n => n.upfront);
+  return named.map(n => ({ ...n, titled: titled(n.job) }))
+    .filter(n => n.upfront || !anyUpfront || n.titled === 2)
+    .sort((a, b) => Number(b.upfront) - Number(a.upfront) || b.titled - a.titled)
+    .slice(0, 8).map(n => n.job.id);
 }
 
 // Plain wording, for when no AI provider is on, and to double-check a "received" from the AI.

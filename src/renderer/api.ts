@@ -220,6 +220,8 @@ export const checkEmail = (accountId, again = false) => request(`/api/email/${ac
 export const disconnectEmail = (accountId) => request(`/api/email/${accountId}`, { method: 'DELETE' });
 // query: "job=<id>" for a job's history, "person=<id>" for all of a person's.
 export const fetchJobEmails = (query) => request(`/api/job-emails?${query}`);
+/** The ids of the jobs an email is most likely about, likeliest first. */
+export const fetchSuggestedJobs = (id) => request(`/api/job-emails/${id}/suggested-jobs`);
 export const verifyEmail = (id, fields) => request(`/api/job-emails/${id}/verify`, { method: 'POST', body: JSON.stringify(fields) });
 export const dismissEmail = (id) => request(`/api/job-emails/${id}/dismiss`, { method: 'POST' });
 export const restoreEmail = (id) => request(`/api/job-emails/${id}/restore`, { method: 'POST' });

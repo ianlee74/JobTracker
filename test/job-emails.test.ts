@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { statusFor } from "../src/shared/email-kinds.js";
+import { searchJobs } from "../src/shared/job-search.js";
 import { finishSignIn, readOutlook, startSignIn } from "../src/mail/outlook.js";
 import { appPassword, gmailLink } from "../src/mail/gmail.js";
 import { MailSignInError, type MailMessage } from "../src/mail/types.js";
@@ -112,6 +113,22 @@ describe("without an AI provider", () => {
     expect([status(0), status(1)]).toEqual(["new", "Applied"]);
   });
 
+  test("suggests jobs at the sender's company, the one named first, and not one only mentioned", async () => {
+    const { take, emails, ids } = await open([
+      { title: "Designer", company: "Initech, Inc.", url: "https://initech.example/1" },
+      { title: "Data Engineer", company: "Initech, Inc.", url: "https://initech.example/2" },
+      { title: "Writer", company: "Globex", url: "https://globex.example/1" },
+      { title: "Cook", company: "Hooli", url: "https://hooli.example/1" },
+    ]);
+    ai.ready = true;
+    ai.generate.mockResolvedValue({ text: '{"about_application":true,"job_id":null,"kind":"other","reason":""}' });
+    const e = await take({ body: "About your application as a data engineer. Globex is a customer of ours." });
+    expect(emails.suggestJobs(e.id)).toEqual([ids[1], ids[0]]);
+    const f = await take({ fromName: "Recruiting", subject: "Your application", body: "Globex got your application." });
+    expect(emails.suggestJobs(f.id)).toEqual([ids[2]]);
+    expect(() => emails.suggestJobs(9999)).toThrow(/No such email/);
+  });
+
   test("a correction or a dismissal takes back what the email did", async () => {
     const { take, emails, status, ids } = await open();
     const e = await take({ body: ACK });
@@ -190,6 +207,22 @@ describe("with an AI provider", () => {
     await expect(take({ body: REJECTION })).rejects.toThrow("usage limit");
     expect(emails.listJobEmails({ personId: person })).toHaveLength(1);
   });
+});
+
+test("jobs are found by company, title or both", () => {
+  const jobs = [
+    { id: 1, company: "Acme", title: "Globex Liaison" },
+    { id: 2, company: "Globex, Inc.", title: "Senior Engineer" },
+    { id: 3, company: "Café Olé", title: "Engineer" },
+  ];
+  const found = (q: string) => searchJobs(jobs, q).map((j) => j.id);
+  expect(found("globex")).toEqual([2, 1]);
+  expect(found("ENGINEER glob")).toEqual([2]);
+  expect(found("cafe")).toEqual([3]);
+  expect(found("gin")).toEqual([2, 3]);
+  expect(found("#3")).toEqual([3]);
+  expect(found("nothing")).toEqual([]);
+  expect(found("  ")).toEqual([]);
 });
 
 test("an email never moves a job back", () => {
