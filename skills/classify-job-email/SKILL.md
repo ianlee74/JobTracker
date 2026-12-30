@@ -36,5 +36,6 @@ Reply with ONLY a JSON object, no Markdown fences and no other text, with exactl
 
 - `"about_application"`: `true` or `false`.
 - `"job_id"`: the job's number from the list, or `null`.
+- `"names_job"`: `false` when the email says nothing about which job it is, only the company. `true` when it gives a title, a requisition number or another detail of the job, also when that job isn't on the list.
 - `"kind"`: one of the kinds above, or `null` when it isn't about an application.
 - `"reason"`: one short sentence for the person, saying what the email says. Include a date, deadline or what they are asked to do when there is one.
