@@ -1274,7 +1274,7 @@ export default function App() {
       {!isChildWindow && slots.start && createPortal(startControls, slots.start)}
       {!isChildWindow && slots.end && createPortal(endControls, slots.end)}
       {/* What the app shows or asks from anywhere, above the page and the rail. The page under it stays usable. */}
-      {(reporting || whatsNew.news || addPersonOpen || leaveCheck) && <div className="page-notices" key="notices">
+      {(reporting || addPersonOpen || leaveCheck) && <div className="page-notices" key="notices">
         {leaveCheck && (
           <section className="add-job-form leave-check" aria-labelledby="leave-check-title"
             onKeyDown={e => { if (e.key === 'Escape') finishLeaveCheck(false); }}>
@@ -1293,8 +1293,8 @@ export default function App() {
         )}
         {addPersonOpen && <AddPersonForm onSubmit={handleAddPerson} onClose={() => setAddPersonOpen(false)} />}
         {reporting && <ReportPanel onClose={() => setReporting(false)} />}
-        {whatsNew.news && <WhatsNew news={whatsNew.news} onClose={whatsNew.close} />}
       </div>}
+      {whatsNew.news && <WhatsNew news={whatsNew.news} onClose={whatsNew.close} />}
       <datalist id={CUSTOM_REASONS_LIST_ID}>
         {customReasons.map(r => <option key={r} value={r} />)}
       </datalist>

@@ -695,7 +695,12 @@ tr:hover .referral-summary.referral-empty, .referral-summary.referral-empty:focu
 .delete-btn:hover { color: #dc2626; background: rgba(220, 38, 38, 0.08); }
 .edit-btn:hover { color: var(--accent); background: rgba(37, 99, 235, 0.08); }
 
-.whats-new { max-width: 620px; }
+/* Floats in the center of the window (below the title bar's menus) instead of pushing the page down. */
+.whats-new {
+  position: fixed; z-index: 50; inset: 0; height: fit-content; margin: auto;
+  width: min(620px, calc(100vw - 48px));
+  border-color: var(--highlight); box-shadow: 0 12px 40px var(--shadow-strong);
+}
 .whats-new > p { margin: -6px 0 12px; }
 .whats-new-list { max-height: 30vh; overflow-y: auto; }
 .whats-new-list h3 { margin: 0 0 4px; font-size: 14px; }
