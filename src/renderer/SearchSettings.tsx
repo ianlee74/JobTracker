@@ -217,8 +217,6 @@ export default function SearchSettings({ personId, value, onChange, blocker, dir
       <h3 className="settings-subhead">Avoid or insist on</h3>
       {text('search_avoid')}
       {text('search_requirements', 5)}
-      <h3 className="settings-subhead">Cover letters</h3>
-      {text('cover_letter_instructions', 5)}
       <h3 className="settings-subhead">Optional extras</h3>
       {text('search_categories')}
       {text('search_report_extras')}

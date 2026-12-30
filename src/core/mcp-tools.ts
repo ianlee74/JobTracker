@@ -7,6 +7,7 @@ import { researchCompany, findNewCompanyLogo } from './research.js';
 import { summarizeJobs, SUMMARIES_PER_CALL } from './summary.js';
 import { generateInterviewQuestions } from './interview.js';
 import { getRun, runAllowance, countRunJobs, searchConfig, SEARCH_FIELDS } from './search.js';
+import { COVER_LETTER_FIELD } from '../shared/search-fields.js';
 import { countryCode } from '../shared/countries.js';
 import { normalizeCriteria } from '../shared/search-criteria.js';
 import { answersPath, addAnswers, applicationProfile } from './application.js';
@@ -135,9 +136,9 @@ const mergeCriteria = (person, patch) => {
   return { ...now, ...patch, benefits: { ...now.benefits, ...patch.benefits } };
 };
 
-// The structured search configuration fields (optional on add_person and update_person).
+// The structured search configuration fields and the cover letter instructions (optional on add_person and update_person).
 const searchFieldArgs = Object.fromEntries(
-  SEARCH_FIELDS.filter(f => f.key !== 'search_instructions').map(f => [f.key, z.string().optional().describe(`${f.label}: ${f.hint} Replaces the existing value (empty string to clear).`)])
+  [...SEARCH_FIELDS.filter(f => f.key !== 'search_instructions'), COVER_LETTER_FIELD].map(f => [f.key, z.string().optional().describe(`${f.label}: ${f.hint} Replaces the existing value (empty string to clear).`)])
 );
 
 server.registerTool('list_people', {

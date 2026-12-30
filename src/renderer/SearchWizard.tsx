@@ -8,7 +8,7 @@ import { desktop } from './desktop';
 import { countryCode } from '../shared/countries';
 import { applyDraft, scheduleLabel, withAnswer } from './setup';
 
-const QUESTIONS = ['About you', 'Roles', 'Location', 'Pay and job type', 'Benefits', 'What to avoid', 'Cover letters', 'Extras'] as const;
+const QUESTIONS = ['About you', 'Roles', 'Location', 'Pay and job type', 'Benefits', 'What to avoid', 'Extras'] as const;
 export const FIRST_QUESTION = 1;
 const LOCATION = 3;
 export const REVIEW = QUESTIONS.length + 1;
@@ -144,7 +144,7 @@ export default function SearchWizard({ personId, value, onChange, start, autoDra
     Object.keys(suggested).length > 0 && 'Your own answers are kept, with a suggested improvement below each one to use or turn down.',
   ].filter(Boolean).join(' ') || (draft.nothing ? "Your resume didn't suggest any changes to your answers." : '');
   // Suggestions not yet used or turned down, by question.
-  const waiting = [['search_profile'], ['search_roles', 'search_industries'], ['area'], [], [], [], [], ['search_categories']].map(keys => keys.some(k => suggested[k]));
+  const waiting = [['search_profile'], ['search_roles', 'search_industries'], ['area'], [], [], [], ['search_categories']].map(keys => keys.some(k => suggested[k]));
 
   let title = '';
   let lead = '';
@@ -193,10 +193,6 @@ export default function SearchWizard({ personId, value, onChange, start, autoDra
     title = 'Anything to avoid, or insist on?';
     body = <>{text('search_avoid', 4)}{text('search_requirements', 4)}</>;
   } else if (step === 7) {
-    title = 'How should your cover letters read?';
-    lead = 'Fine to leave blank. You can still add instructions for a single job when you generate its documents.';
-    body = text('cover_letter_instructions', 6);
-  } else if (step === 8) {
     title = 'Optional extras';
     lead = 'Fine to leave blank.';
     body = <>{text('search_categories', 4)}{text('search_report_extras', 3)}{text('search_instructions', 3)}
@@ -218,7 +214,6 @@ export default function SearchWizard({ personId, value, onChange, start, autoDra
       lines({ salary_min: c.salary_min, salary_period: c.salary_period, salary_unlisted: c.salary_unlisted, employment: c.employment }),
       lines({ benefits: c.benefits, extras: c.extras }),
       texts('search_avoid', 'search_requirements'),
-      texts('cover_letter_instructions'),
       [texts('search_categories', 'search_report_extras', 'search_instructions'), schedule && value.search_enabled && value.days.length ? `Search automatically ${scheduleLabel(value)}` : ''].filter(Boolean).join('\n'),
     ];
     body = (
