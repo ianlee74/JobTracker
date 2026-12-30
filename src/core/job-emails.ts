@@ -26,12 +26,36 @@ function companyName(name) {
 
 const hostOf = (url) => { try { return new URL(/^https?:/.test(url) ? url : `https://${url}`).hostname.replace(/^www\./, ''); } catch { return ''; } };
 
+// Services that send employers' emails for them: their address says nothing about the employer.
+const HIRING_SERVICES = new Set(('ashbyhq.com greenhouse.io greenhouse-mail.io lever.co workday.com myworkday.com icims.com smartrecruiters.com '
+  + 'workable.com workablemail.com jobvite.com bamboohr.com breezy.hr breezy-mail.com teamtailor.com teamtailor-mail.com recruitee.com rippling.com '
+  + 'gem.com successfactors.com successfactors.eu taleo.net oraclecloud.com ultipro.com ukg.com paylocity.com paycomonline.net adp.com dayforce.com '
+  + 'applytojob.com jazzhr.com personio.de personio.com pinpointhq.com comeet.co comeet-notifications.com dover.com '
+  + 'indeed.com indeedemail.com linkedin.com ziprecruiter.com glassdoor.com wellfound.com').split(' '));
+
+// Words around a company's name in a sender's name or address, not part of it.
+const SENDER_WORDS = /^(?:the|at|from|via|of|and|no|not|reply|noreply|donotreply|do|talent|acquisition|people|team|teams|careers?|jobs?|recruit(?:ing|ment|er|ers)?|hiring|hr|human|resources|notifications?|applications?|applicants?|candidates?|support|info|hello|mail|email|gmail|outlook|hotmail|yahoo|icloud)$/;
+
+/** What an email calls its employer, when that is all a name says: "Rula" for "Rula Talent Team" and "Thanks for applying to Rula!". */
+function namesSaid(m: Pick<MailMessage, 'fromName' | 'fromAddress' | 'subject'>, service: boolean): string[] {
+  const [local = '', domain = ''] = m.fromAddress.split('@');
+  const said = [m.fromName, local, service ? '' : domain.split('.').at(-2)];
+  for (const [, name] of m.subject.matchAll(/\b(?:to|at|with|from|joining)\s+((?:[A-Z0-9][\w&.'’-]*\s*)+)/g)) said.push(name);
+  return said.map(name => {
+    const words = companyName(name).split(' ');
+    while (words.length && SENDER_WORDS.test(words[0])) words.shift();
+    while (words.length && SENDER_WORDS.test(words.at(-1)!)) words.pop();
+    return words.join(' ');
+  }).filter(name => name.length > 2);
+}
+
 // Words an email about an application has. Keeps receipts and newsletters away from the AI.
 const JOB_WORDS = /\b(?:appl(?:y|ied|ying|ication|icant)|interview|position|role|candida(?:te|cy)|recruit\w*|hiring|talent|assessment|offer|resume)\b/i;
 
 /**
  * The person's jobs at the companies an email names or comes from, the ones applied to first.
  * upfront: the sender or the subject says the company, not only the text.
+ * job.short_name: they say only the start of its name, so it may be another company.
  */
 function jobsNamedIn(personId: number, m: Pick<MailMessage, 'fromName' | 'fromAddress' | 'subject' | 'body'>): { job: any; upfront: boolean }[] {
   const jobs = db.prepare(`SELECT jobs.id, jobs.title, jobs.company, jobs.status, c.website FROM jobs LEFT JOIN companies c ON c.name = jobs.company
@@ -39,14 +63,17 @@ function jobsNamedIn(personId: number, m: Pick<MailMessage, 'fromName' | 'fromAd
     ORDER BY status IN ('new', 'Interested', 'Not Moving Forward', 'No Longer Available'), jobs.id DESC`).all(personId);
   const head = ` ${plain(`${m.fromName} ${m.subject}`)} `;
   const text = ` ${plain(`${m.fromName} ${m.subject} ${m.body}`)} `;
-  const [local = '', domain = ''] = m.fromAddress.split('@');
-  const labels = new Set([compact(local), ...domain.split('.').slice(0, -1).map(compact)]);
+  const [local = '', domain = ''] = m.fromAddress.toLowerCase().split('@');
+  const service = HIRING_SERVICES.has(domain.split('.').slice(-2).join('.'));
+  const labels = new Set([compact(local), ...(service ? [] : domain.split('.').slice(0, -1).map(compact))]);
+  const said = namesSaid(m, service);
   return jobs.flatMap(job => {
     const name = companyName(job.company);
     if (!name) return [];
     const site = job.website ? hostOf(job.website) : '';
-    const upfront = Boolean(labels.has(compact(name)) || (site && (domain === site || domain.endsWith(`.${site}`))) || head.includes(` ${name} `));
-    return upfront || text.includes(` ${name} `) ? [{ job, upfront }] : [];
+    const full = Boolean(labels.has(compact(name)) || (site && !service && (domain === site || domain.endsWith(`.${site}`))) || head.includes(` ${name} `));
+    const short = !full && said.some(n => name.startsWith(`${n} `));
+    return full || short || text.includes(` ${name} `) ? [{ job: { ...job, short_name: short }, upfront: full || short }] : [];
   });
 }
 
@@ -99,7 +126,7 @@ function byRules(m: MailMessage, jobs: any[]): Verdict | null {
   if (!kind) return null;
   const text = ` ${plain(`${m.subject} ${m.body}`)} `;
   const named = jobs.filter(j => text.includes(` ${plain(j.title)} `));
-  const pick = named.length === 1 ? named[0] : jobs.length === 1 ? jobs[0] : null;
+  const pick = named.length === 1 ? named[0] : jobs.length === 1 && !jobs[0].short_name ? jobs[0] : null;
   return { kind, job_id: pick?.id ?? null, reason: '', by: 'rules' };
 }
 

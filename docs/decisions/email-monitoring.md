@@ -9,6 +9,7 @@
 - An email is untrusted text. The AI can only pick one of six kinds and a job from the list it was given, and the only change made without the person is `new` or `Interested` to `Applied`. A "received" whose wording reads like more than that waits for the person too.
 - Statuses only move forward (`EMAIL_KINDS` in `src/shared/email-kinds.ts`), so a backlog can be verified in any order. Each email records the change it made, so a correction can take it back.
 - A next step can be an interview or only an online pre-screen, so verifying one asks in the card whether the job stays or moves, and where to. `Interviewing` is only the suggestion. The other kinds have one clear status and don't ask.
+- A company is also known by the start of its name ("Rula" for Rula Health), but only when that is all the sender or subject calls it, and without the AI it never settles the job alone. The address of a hiring service such as Ashby or Greenhouse says nothing about the employer, even when that service is a tracked company.
 - An email with an unclear job offers at most eight likely ones: jobs at the company in the sender or subject, else at companies the text names. They are never chosen for the person, and a search by company or title covers every other job.
 - When no AI provider can answer, the check stops before that email and tries again next time, instead of sorting it by wording and hiding a miss.
 

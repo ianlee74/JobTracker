@@ -129,6 +129,34 @@ describe("without an AI provider", () => {
     expect(() => emails.suggestJobs(9999)).toThrow(/No such email/);
   });
 
+  test("knows a company by its short name, and not by the hiring service that sent the email", async () => {
+    const { take, emails, db, ids, status } = await open([
+      { title: "Engineering Manager, Americas", company: "Ashby", url: "https://ashby.example/1" },
+      { title: "Staff Software Engineer", company: "Rula Health", url: "https://rula.example/1" },
+      { title: "Senior Forward Deployed Engineer, Applied AI", company: "Rula Health", url: "https://rula.example/2" },
+      { title: "Buyer", company: "General Motors", url: "https://gm.example/1" },
+    ]);
+    db.upsertCompany("Ashby", { website: "https://www.ashbyhq.com" });
+    const from = { fromName: "Rula Talent Team", fromAddress: "no-reply@ashbyhq.com", subject: "Thanks for applying to Rula!" };
+    const vague = await take({ ...from, body: "Thank you for applying. In general, we reply within a week." });
+    expect(vague).toMatchObject({ job_id: null, review: "pending" });
+    expect(emails.suggestJobs(vague.id)).toEqual([ids[2], ids[1]]);
+    const titled = await take({ ...from, body: "We received your application for Senior Forward Deployed Engineer, Applied AI." });
+    expect(titled).toMatchObject({ job_id: ids[2], review: "none" });
+    expect(status(2)).toBe("Applied");
+    // Ashby's own hiring still counts.
+    const own = await take({ ...from, fromName: "Ashby Careers", subject: "Thanks for applying to Ashby", body: "Thank you for applying." });
+    expect(own.job_id).toBe(ids[0]);
+  });
+
+  test("a short name alone never settles which job it is", async () => {
+    const { take, emails, ids, status } = await open([{ title: "Engineer", company: "Apollo Health", url: "https://a.example/1" }]);
+    const e = await take({ fromName: "Apollo", subject: "Thanks for applying to Apollo", body: "Thank you for applying." });
+    expect(e).toMatchObject({ job_id: null, review: "pending" });
+    expect(emails.suggestJobs(e.id)).toEqual([ids[0]]);
+    expect(status()).toBe("new");
+  });
+
   test("a correction or a dismissal takes back what the email did", async () => {
     const { take, emails, status, ids } = await open();
     const e = await take({ body: ACK });
