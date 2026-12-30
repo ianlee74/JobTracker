@@ -64,7 +64,7 @@ export function runCli(
 export function toolLine(name: string): string {
   const n = name.replace(/^mcp__jobtracker__/, "");
   if (/web_?search/i.test(n)) return "Searching the web…";
-  if (/web_?fetch|fetch_url/i.test(n)) return "Reading a page…";
+  if (/web_?fetch|fetch_url|read_web_page/i.test(n)) return "Reading a page…";
   if (n === "add_jobs") return "Adding jobs…";
   if (n === "update_company" || n === "add_company" || n === "research_company") return "Updating companies…";
   if (n.startsWith("list_") || n.startsWith("get_")) return "Reading the tracker…";

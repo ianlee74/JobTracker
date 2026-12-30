@@ -143,6 +143,12 @@ exports[`lists the same tools with the same arguments 1`] = `
     "job_id",
     "person",
   ],
+  "read_web_page": [
+    "click",
+    "offset",
+    "search",
+    "url",
+  ],
   "research_company": [
     "apply",
     "name",
