@@ -24,9 +24,11 @@ export function useWhatsNew(enabled: boolean) {
   return { news, close };
 }
 
+/** Floats over the page, which stays where it is and usable. */
 export default function WhatsNew({ news, onClose }: any) {
   return (
-    <div className="add-job-form whats-new" role="region" aria-labelledby="whats-new-title">
+    <div className="add-job-form whats-new" role="region" aria-labelledby="whats-new-title"
+      onKeyDown={e => { if (e.key === 'Escape') onClose(); }}>
       <div className="form-title" id="whats-new-title">JobTracker was updated to {news.version}</div>
       <p className="settings-hint">{news.since ? `What changed since ${news.since}:` : 'What changed:'}</p>
       <div className="whats-new-list" tabIndex={0} role="region" aria-label="Changes">
