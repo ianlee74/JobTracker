@@ -123,9 +123,9 @@ describe("without an AI provider", () => {
     ai.ready = true;
     ai.generate.mockResolvedValue({ text: '{"about_application":true,"job_id":null,"kind":"other","reason":""}' });
     const e = await take({ body: "About your application as a data engineer. Globex is a customer of ours." });
-    expect(emails.suggestJobs(e.id)).toEqual([ids[1], ids[0]]);
+    expect(emails.suggestJobs(e.id)).toEqual({ jobs: [ids[1], ids[0]], assumed: { id: ids[1], why: "title" } });
     const f = await take({ fromName: "Recruiting", subject: "Your application", body: "Globex got your application." });
-    expect(emails.suggestJobs(f.id)).toEqual([ids[2]]);
+    expect(emails.suggestJobs(f.id).jobs).toEqual([ids[2]]);
     expect(() => emails.suggestJobs(9999)).toThrow(/No such email/);
   });
 
@@ -140,7 +140,7 @@ describe("without an AI provider", () => {
     const from = { fromName: "Rula Talent Team", fromAddress: "no-reply@ashbyhq.com", subject: "Thanks for applying to Rula!" };
     const vague = await take({ ...from, body: "Thank you for applying. In general, we reply within a week." });
     expect(vague).toMatchObject({ job_id: null, review: "pending" });
-    expect(emails.suggestJobs(vague.id)).toEqual([ids[2], ids[1]]);
+    expect(emails.suggestJobs(vague.id)).toEqual({ jobs: [ids[2], ids[1]], assumed: null });
     const titled = await take({ ...from, body: "We received your application for Senior Forward Deployed Engineer, Applied AI." });
     expect(titled).toMatchObject({ job_id: ids[2], review: "none" });
     expect(status(2)).toBe("Applied");
@@ -153,7 +153,7 @@ describe("without an AI provider", () => {
     const { take, emails, ids, status } = await open([{ title: "Engineer", company: "Apollo Health", url: "https://a.example/1" }]);
     const e = await take({ fromName: "Apollo", subject: "Thanks for applying to Apollo", body: "Thank you for applying." });
     expect(e).toMatchObject({ job_id: null, review: "pending" });
-    expect(emails.suggestJobs(e.id)).toEqual([ids[0]]);
+    expect(emails.suggestJobs(e.id)).toEqual({ jobs: [ids[0]], assumed: null });
     expect(status()).toBe("new");
   });
 
@@ -209,6 +209,36 @@ describe("with an AI provider", () => {
     expect(await take({ body: "Initech, about your application" })).toMatchObject({ job_id: null, review: "pending" });
     says({ about_application: false, job_id: null, kind: null, reason: "" });
     expect(await take({ body: "New roles at Initech" })).toBeNull();
+  });
+
+  test("an email that names no job goes to the only one applied to there", async () => {
+    ai.ready = true;
+    const { take, emails, db, ids, status } = await open([
+      { title: "Sr. Software Engineer II", company: "Smartsheet", url: "https://s.example/1" },
+      { title: "Solutions Architect", company: "Smartsheet", url: "https://s.example/2" },
+      { title: "Forward Deployed Engineer", company: "Smartsheet", url: "https://s.example/3" },
+    ]);
+    const from = { fromName: "", fromAddress: "no-reply@us.greenhouse-mail.io", subject: "Thank you for applying to Smartsheet", body: "Thank you for applying. We received your application." };
+    const verdict = { about_application: true, job_id: null, names_job: false, kind: "received", reason: "Smartsheet has your application." };
+    // None applied to yet: nothing to go by.
+    says(verdict);
+    const early = await take(from);
+    expect(early).toMatchObject({ job_id: null, review: "pending" });
+    expect(emails.suggestJobs(early.id).assumed).toBeNull();
+    db.updateJob({ id: ids[0] }, { status: "Applied" });
+    expect(emails.suggestJobs(early.id).assumed).toEqual({ id: ids[0], why: "applied" });
+    expect(await take(from)).toMatchObject({ job_id: ids[0], review: "none", reason: expect.stringContaining("only job there you've applied for") });
+    // Anything but a confirmation still waits, with its job.
+    says({ ...verdict, kind: "rejected" });
+    expect(await take({ ...from, body: REJECTION })).toMatchObject({ job_id: ids[0], review: "pending" });
+    expect(status()).toBe("Applied");
+    // It names a job, only not one on the list.
+    says({ ...verdict, names_job: true });
+    expect(await take(from)).toMatchObject({ job_id: null, review: "pending" });
+    // Applied to two: the person says which.
+    db.updateJob({ id: ids[1] }, { status: "Rejected" });
+    says(verdict);
+    expect(await take(from)).toMatchObject({ job_id: null, review: "pending" });
   });
 
   test("email that names none of the person's companies never reaches it", async () => {

@@ -12,7 +12,7 @@ import type { MailMessage, MailProvider } from '../mail/types.js';
 
 const SKILL = 'classify-job-email';
 
-export interface Verdict { kind: EmailKind; job_id: number | null; reason: string; by: 'ai' | 'rules' }
+export interface Verdict { kind: EmailKind; job_id: number | null; reason: string; by: 'ai' | 'rules'; /** The AI found nothing in the email that says which job. */ unnamed?: boolean }
 
 const compact = (text) => plain(text).replace(/ /g, '');
 
@@ -83,11 +83,23 @@ export function jobsForEmail(personId: number, m: MailMessage): any[] {
   return jobsNamedIn(personId, m).map(n => n.job).slice(0, 20);
 }
 
+// The person applied to a job that is, or was, in one of these.
+const APPLIED = ['Applied', 'No Response', 'Interviewing', 'Offer', 'Accepted', 'Declined Offer', 'Rejected', 'Withdrew'];
+
+/** The only job applied to at the one company an email is from, null when that isn't just one. */
+function onlyApplied(named: { job: any; upfront: boolean }[]) {
+  const theirs = named.filter(n => n.upfront).map(n => n.job);
+  if (new Set(theirs.map(j => j.company)).size !== 1) return null;
+  const applied = theirs.filter(j => APPLIED.includes(j.status));
+  return applied.length === 1 ? applied[0] : null;
+}
+
 /**
  * The few jobs to offer the person for a kept email, likeliest first. A company only the text
  * mentions counts when no company is upfront, or when the text has the job's title too.
+ * assumed: the one to choose beforehand, because the email has its title or it is the only one applied to.
  */
-export function suggestJobs(id: number): number[] {
+export function suggestJobs(id: number): { jobs: number[]; assumed: { id: number; why: 'title' | 'applied' } | null } {
   const email = getJobEmail(id);
   if (!email) throw new Error('No such email');
   const named = jobsNamedIn(email.person_id, { fromName: email.from_name, fromAddress: email.from_address, subject: email.subject, body: email.body });
@@ -101,10 +113,15 @@ export function suggestJobs(id: number): number[] {
     return words.filter(w => text.includes(` ${w} `)).length / words.length;
   };
   const anyUpfront = named.some(n => n.upfront);
-  return named.map(n => ({ ...n, titled: titled(n.job) }))
+  const jobs = named.map(n => ({ ...n, titled: titled(n.job) }))
     .filter(n => n.upfront || !anyUpfront || n.titled === 2)
-    .sort((a, b) => Number(b.upfront) - Number(a.upfront) || b.titled - a.titled)
-    .slice(0, 8).map(n => n.job.id);
+    .sort((a, b) => Number(b.upfront) - Number(a.upfront) || b.titled - a.titled);
+  const exact = jobs.filter(n => n.upfront && n.titled === 2);
+  const applied = exact.length ? null : onlyApplied(named);
+  return {
+    jobs: jobs.slice(0, 8).map(n => n.job.id),
+    assumed: exact.length === 1 ? { id: exact[0].job.id, why: 'title' } : applied ? { id: applied.id, why: 'applied' } : null
+  };
 }
 
 // Plain wording, for when no AI provider is on, and to double-check a "received" from the AI.
@@ -136,7 +153,7 @@ export function parseVerdict(text: string, jobs: any[]): Verdict | null {
   if (v.about_application === false) return null;
   if (!isIncomingKind(v.kind)) throw new Error(`Unknown kind "${v.kind}"`);
   const job = jobs.find(j => j.id === Number(v.job_id));
-  return { kind: v.kind, job_id: job?.id ?? null, reason: String(v.reason ?? '').replace(/\s+/g, ' ').trim().slice(0, 300), by: 'ai' };
+  return { kind: v.kind, job_id: job?.id ?? null, reason: String(v.reason ?? '').replace(/\s+/g, ' ').trim().slice(0, 300), by: 'ai', unnamed: v.names_job === false };
 }
 
 /** What an email says and about which of the jobs. null: not about an application. */
@@ -250,6 +267,11 @@ export async function takeEmail(account: { id: number; person_id: number; addres
     if (same && !jobs.some(j => j.id === same.id)) jobs.unshift(same);
     verdict = jobs.length ? await classify(m, jobs) : null;
     if (verdict && verdict.job_id == null && same) verdict.job_id = same.id;
+    const only = verdict?.job_id == null && verdict?.unnamed ? onlyApplied(jobsNamedIn(account.person_id, m)) : null;
+    if (verdict && only) {
+      verdict.job_id = only.id;
+      verdict.reason = `${verdict.reason} Matched to the only job there you've applied for.`.trim();
+    }
   }
   if (!verdict) return null;
   const { kind, job_id, reason, by } = verdict;
