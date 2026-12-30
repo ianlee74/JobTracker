@@ -3,7 +3,7 @@ import { getPerson } from "../core/db.js";
 import { dataDir, homeDir } from "../core/paths.js";
 import { readConfig, type ProviderId } from "../core/config.js";
 import {
-  finishRun, getRun, heartbeat, recordSkippedRun, RunLockedError, searchBlocker, searchSystemPrompt,
+  companyRunActive, finishRun, getRun, heartbeat, recordSkippedRun, RunLockedError, searchableCompany, searchBlocker, searchSystemPrompt,
   startRun, transcriptDir, updateRun, type Trigger,
 } from "../core/search.js";
 import { PROVIDERS, statusOf } from "../providers/index.js";
@@ -13,7 +13,7 @@ import { ProviderError, type RunRequest, type RunResult } from "../providers/typ
  * Runs one person's job search with the provider list: the highest provider that is on and
  * ready, falling back down the list only while the run hasn't added any jobs. One run per
  * person at a time across processes (search_runs lock); heartbeat every 30 s; stopped after
- * the person's max minutes.
+ * the person's max minutes. With `company`, the run searches only that company.
  */
 
 type RunFn = (req: RunRequest, model: string) => Promise<RunResult>;
@@ -55,17 +55,20 @@ export function cancelRun(runId: number): boolean {
   return true;
 }
 
-const PROMPT = (name: string) => `Run ${name}'s job search now, following the workflow and the person section in your instructions. Finish with the report.`;
+const PROMPT = (name: string, company: string) => `Run ${name}'s job search ${company ? `of ${company}, and only that company, ` : ""}now, following the workflow and the person section in your instructions. Finish with the report.`;
 
 export async function runSearch(
   personId: number,
   triggeredBy: Trigger,
-  o: { onProgress?: (runId: number, line: string) => void; onStart?: (run: any) => void } = {},
+  o: { company?: string; onProgress?: (runId: number, line: string) => void; onStart?: (run: any) => void } = {},
 ): Promise<any> {
+  // A scheduled full search waits for a one-company search rather than being lost to the lock.
+  while (triggeredBy !== "manual" && companyRunActive(personId)) await new Promise((r) => setTimeout(r, 5_000));
   const person = getPerson(personId);
+  const company = person && o.company ? searchableCompany(personId, o.company) : "";
   const blocker = searchBlocker(person);
   if (blocker) {
-    if (person) recordSkippedRun(personId, triggeredBy, blocker);
+    if (person) recordSkippedRun(personId, triggeredBy, blocker, company);
     throw new Error(blocker);
   }
 
@@ -80,15 +83,15 @@ export async function runSearch(
   }
   if (!candidates.length) {
     const msg = notReady.length ? `No AI provider is ready. ${notReady.join(" ")}` : "AI isn't configured. Turn on a provider in Settings → AI.";
-    recordSkippedRun(personId, triggeredBy, msg);
+    recordSkippedRun(personId, triggeredBy, msg, company);
     throw new Error(msg);
   }
 
   let run: any;
   try {
-    run = startRun(personId, triggeredBy, candidates[0]!.id, candidates[0]!.model);
+    run = startRun(personId, triggeredBy, candidates[0]!.id, candidates[0]!.model, company);
   } catch (err) {
-    if (err instanceof RunLockedError) recordSkippedRun(personId, triggeredBy, err.message);
+    if (err instanceof RunLockedError) recordSkippedRun(personId, triggeredBy, err.message, company);
     throw err;
   }
   const transcriptPath = path.join(transcriptDir(), `${run.id}.jsonl`);
@@ -111,14 +114,14 @@ export async function runSearch(
   };
 
   try {
-    const system = searchSystemPrompt(person);
+    const system = searchSystemPrompt(person, { company });
     let lastError: Error | null = null;
     for (const c of candidates) {
       updateRun(run.id, { provider: c.id, model: c.model });
       progress(`Starting ${PROVIDERS[c.id].title}…`);
       try {
         const fn = await runnerFor(c.id);
-        const r = await fn({ system, prompt: PROMPT(person.name), runId: run.id, mcp: selfCommand(run.id), transcriptPath, signal: controller.signal, onProgress: progress }, c.model);
+        const r = await fn({ system, prompt: PROMPT(person.name, company), runId: run.id, mcp: selfCommand(run.id), transcriptPath, signal: controller.signal, onProgress: progress }, c.model);
         updateRun(run.id, { model: r.model });
         return finishRun(run.id, "succeeded", { report: r.text || "(The search finished without a report.)" });
       } catch (err) {

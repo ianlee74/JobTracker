@@ -81,7 +81,7 @@ function RunDetail({ run, active, onCancel }) {
   return (
     <div className="search-detail">
       <div className="search-detail-head">
-        <h2>{run.person_name}'s search · {when(run.started_at)}</h2>
+        <h2>{run.person_name}'s {run.company ? `${run.company} ` : ''}search · {when(run.started_at)}</h2>
         <span className={`run-status status-${run.status}`}>{STATUS_LABEL[run.status] || run.status}</span>
       </div>
       <div className="settings-hint">
@@ -182,7 +182,7 @@ export default function SearchesPage({ personId, personName, aiReady, onOpenSett
               )}
               {runs.map(r => (
                 <tr key={r.id} className={run?.id === r.id ? 'selected' : ''} onClick={() => setSelected(r.id)}>
-                  <td className="cell-company">{r.person_name}</td>
+                  <td className="cell-company">{r.person_name}{r.company && <div className="run-progress">{r.company} only</div>}</td>
                   <td>{when(r.started_at)}</td>
                   <td>{TRIGGER_LABEL[r.triggered_by] || r.triggered_by}</td>
                   <td>

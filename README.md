@@ -105,6 +105,8 @@ Each person's **Settings → Job search** describes what to look for:
 - **Limits:** the most jobs one search may add (default 10) and how long it may run (default 30
   minutes).
 - **Run now:** start a search straight away.
+- **One company:** **Search jobs** next to a company in **Companies**, or on its page, runs the
+  search on that company alone. Your requirements and limits still apply.
 
 **Searches** in the sidebar shows every run:
 

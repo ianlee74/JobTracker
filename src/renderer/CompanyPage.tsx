@@ -1,4 +1,5 @@
 import CompanyMark from './CompanyMark';
+import { CompanySearchButton } from './CompanySearch';
 import React, { useEffect, useRef, useState } from 'react';
 import { COMPANY_TYPES, EMPLOYEE_COUNTS, STATUS_COLORS, formatSalaryRange, jobBoardLabel, jobHref, parseJobBoards, parseNames, parseQuestions, tickerHref } from './constants';
 import { researchCompany } from './api';
@@ -177,7 +178,7 @@ function PresetSelect({ value, options, placeholder, onChange }: any) {
 // the other is set, and the returned company reflects that), and the tracked
 // jobs. Changes save automatically. `backLabel` names the view the page was
 // opened from.
-export default function CompanyPage({ company, jobs, contacts = [], personName, onBack, backLabel = 'Back to jobs', onSave, isAdmin = true }: any) {
+export default function CompanyPage({ company, jobs, contacts = [], personName, onBack, backLabel = 'Back to jobs', onSave, search, isAdmin = true }: any) {
   const who = personName ? ` for ${personName}` : '';
   const [website, setWebsite] = useState(company.website || '');
   const [ticker, setTicker] = useState(company.ticker || '');
@@ -308,6 +309,7 @@ export default function CompanyPage({ company, jobs, contacts = [], personName, 
             {company.name}
           </h2>
           <div className="company-header-actions">
+            <CompanySearchButton company={company} search={search} personName={personName} />
             {isAdmin && (
               <button
                 className="clear-btn research-btn"
