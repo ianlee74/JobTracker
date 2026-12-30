@@ -6,7 +6,7 @@ import SearchSettings, { searchValuesFrom, searchPayload } from './SearchSetting
 import EmailSettings from './EmailSettings';
 import SearchWizard from './SearchWizard';
 import { hasSearchBasics } from '../shared/search-criteria';
-import { SEARCH_FIELDS } from '../shared/search-fields';
+import { COVER_LETTER_FIELD, SEARCH_FIELDS } from '../shared/search-fields';
 import { isValidEmail, resolveSettingsSection, settingsSectionsFor, type SettingsSectionId } from './chrome';
 import Icon from './Icon';
 import { InlineConfirm } from './InlineConfirm';
@@ -28,6 +28,7 @@ const valuesFrom = (s) => ({
   resumePath: s.resume_path ?? '',
   documentsDir: s.documents_dir ?? '',
   answersPath: s.answers_path ?? '',
+  coverLetter: s.cover_letter_instructions || '',
   applyMaxOpen: s.apply_max_open ?? 3
 });
 
@@ -39,7 +40,7 @@ const SECTION_FIELDS = {
   profile: ['name', 'preferredName', 'email'],
   'job-search': ['search'],
   resume: ['resumePath', 'documentsDir'],
-  applying: ['answersPath', 'applyMaxOpen'],
+  applying: ['answersPath', 'coverLetter', 'applyMaxOpen'],
 };
 
 const PERSON_INTRO = 'These settings apply only to the selected person; every person has their own.';
@@ -62,6 +63,7 @@ export default function SettingsPage({ personId, personName, section: requested,
   const [resumePath, setResumePath] = useState('');
   const [documentsDir, setDocumentsDir] = useState('');
   const [answersPath, setAnswersPath] = useState('');
+  const [coverLetter, setCoverLetter] = useState('');
   const [applyMaxOpen, setApplyMaxOpen] = useState<any>(3);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<any>(null);
@@ -82,6 +84,7 @@ export default function SettingsPage({ personId, personName, section: requested,
     setResumePath(values.resumePath);
     setDocumentsDir(values.documentsDir);
     setAnswersPath(values.answersPath);
+    setCoverLetter(values.coverLetter);
     setApplyMaxOpen(values.applyMaxOpen);
   };
 
@@ -100,7 +103,7 @@ export default function SettingsPage({ personId, personName, section: requested,
     return () => { cancelled = true; };
   }, [personId]);
 
-  const current = { name, preferredName, email, search, resumePath, documentsDir, answersPath, applyMaxOpen };
+  const current = { name, preferredName, email, search, resumePath, documentsDir, answersPath, coverLetter, applyMaxOpen };
   const differs = (keys) => Boolean(baseline) && keys.some(k => JSON.stringify(current[k]) !== JSON.stringify(baseline[k]));
   const dirty = differs(Object.keys(current));
   const sectionDirty = (id) => Boolean(SECTION_FIELDS[id]) && differs(SECTION_FIELDS[id]);
@@ -168,7 +171,7 @@ export default function SettingsPage({ personId, personName, section: requested,
     setError(null);
     try {
       const path = cleanPath(resumePath);
-      const saved = await saveSettings(personId, { name, preferred_name: preferredName.trim(), email: email.trim(), ...searchPayload(search), resume_path: path, documents_dir: cleanPath(documentsDir), answers_path: cleanPath(answersPath), apply_max_open: Number(applyMaxOpen) || 3 });
+      const saved = await saveSettings(personId, { name, preferred_name: preferredName.trim(), email: email.trim(), ...searchPayload(search), resume_path: path, documents_dir: cleanPath(documentsDir), answers_path: cleanPath(answersPath), [COVER_LETTER_FIELD.key]: coverLetter, apply_max_open: Number(applyMaxOpen) || 3 });
       if (saved?.task_error) setError(`Settings saved, but the scheduled task couldn't be updated: ${saved.task_error}`);
       onSaved?.();
       const s = await fetchSettings(personId);
@@ -377,6 +380,16 @@ export default function SettingsPage({ personId, personName, section: requested,
               </span>
             </>
           )}
+        </div>
+      </div>
+      <div className="settings-row">
+        <label htmlFor="settings-cover-letter">{COVER_LETTER_FIELD.label}</label>
+        <div className="settings-field">
+          <textarea id="settings-cover-letter" rows={5} value={coverLetter} onChange={e => setCoverLetter(e.target.value)}
+            placeholder={'For example:\n- Keep it to three short paragraphs\n- Mention that I volunteer as a mentor\n- Friendly, not formal'} />
+          <span className="settings-hint">
+            {COVER_LETTER_FIELD.hint} You can still add instructions for a single job when you generate its documents.
+          </span>
         </div>
       </div>
       <div className="settings-row">
