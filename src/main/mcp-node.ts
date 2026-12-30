@@ -1,13 +1,14 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { PrivateCopyError } from "../core/private-copy.js";
+import { setPageReader } from "../core/page-reader.js";
 import { setPdfPrinter } from "../core/pdf-print.js";
 import { setSecretResolver } from "../core/secrets.js";
 
 /**
  * The MCP server proper, run in plain-Node mode by `JobTracker.exe --mcp` (mcp.ts). stdout
- * carries MCP frames only, so anything else goes to stderr. API keys and printed PDFs come from the
- * Electron parent over the IPC channel.
+ * carries MCP frames only, so anything else goes to stderr. API keys, printed PDFs and pages read in a
+ * browser window come from the Electron parent over the IPC channel.
  */
 console.log = console.error;
 console.info = console.error;
@@ -16,7 +17,7 @@ console.warn = console.error;
 let nextId = 1;
 const waiting = new Map<number, (reply: any) => void>();
 process.on("message", (m: any) => {
-  if (m?.type === "secret" || m?.type === "pdf") {
+  if (m?.type === "secret" || m?.type === "pdf" || m?.type === "page") {
     waiting.get(m.id)?.(m);
     waiting.delete(m.id);
   }
@@ -34,6 +35,12 @@ setPdfPrinter(async (job) => {
   const { pdf, error } = await ask({ type: "pdf", job });
   if (error) throw new Error(`The PDF could not be made: ${error}`);
   return Buffer.from(pdf, "base64");
+});
+setPageReader(async (request) => {
+  if (!process.send) throw new Error("Pages can only be opened in a browser from the JobTracker app.");
+  const { page, error } = await ask({ type: "page", request });
+  if (error) throw new Error(error);
+  return page;
 });
 
 const transport = new StdioServerTransport();

@@ -155,6 +155,7 @@ same configuration.
 | `summarize_jobs` | Have JobTracker read the postings of the given jobs, or of a person's jobs with a status, and fill in their summary, expectations, work mode and travel (a few per call; jobs that have a summary are passed over unless `refresh` is set) |
 | `confirm_jobs_open` | Record that these jobs' postings were just seen to be open, so JobTracker doesn't check them again for 12 hours |
 | `delete_job` | Remove an entry (prefer status "Not Interested" or "Not Moving Forward") |
+| `read_web_page` | Open a public page in a hidden browser and return the text and links it shows, for job boards that a plain fetch sees as empty; can use the page's search box, filters and paging, and never applies or signs in |
 | `get_summary` | Counts by status + latest find date (optionally per person) |
 | `list_companies` | Every company with tracked jobs or saved info, incl. profile fields and the given person's favorite / not-interested flags; `names` picks companies, `brief: true` drops the long text fields |
 | `add_company` | Add a company before any of its jobs are tracked, optionally with profile fields |

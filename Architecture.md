@@ -146,6 +146,12 @@ A run ([runner.ts](src/search/runner.ts)) works like this:
    plus the person's configuration. The CLIs spawn `JobTracker.exe --mcp --search-run <id>` as
    their MCP server. The API providers use the same tools in-process through an in-memory
    transport.
+   **Pages that need a browser:** many job boards fill in only once their scripts run, so the AI
+   provider's own fetch sees nothing. `read_web_page` ([page-reader.ts](src/main/page-reader.ts))
+   opens the page in a hidden window and returns its text and links; the MCP child asks its
+   Electron parent for it, as it does for PDFs. It knows no particular site. The window has its
+   own in-memory session, can't reach the local network, and only clicks labels that read
+   (`mayClick`). A site that refuses it is reported, not worked around.
 3. **Guard rails in the MCP search-run mode:**
    - Only the search tools are listed.
    - `add_jobs` is limited to the run's person and stops at the job limit (`limit_reached`).

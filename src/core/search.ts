@@ -48,7 +48,7 @@ function renderFavorites(personId: number | undefined): string[] {
     "",
     "## Favorite companies (search these first, every run)",
     "",
-    "Before any general search, look for matching openings at every company below: open each of its job boards, or, where none is listed, find its careers page and save it with `update_company` (`add_job_boards`). If a board can't be read (an error, or a page without its listings), try a web search limited to that company's careers site. Only then search generally. Favorites must pass the same hard requirements as any other company.",
+    "Before any general search, look for matching openings at every company below: open each of its job boards, or, where none is listed, find its careers page and save it with `update_company` (`add_job_boards`). If a board comes back empty or without its listings, open it with `read_web_page`; if that can't read it either, try a web search limited to that company's careers site. Only then search generally. Favorites must pass the same hard requirements as any other company.",
     "",
     "In the report, include a **Favorite companies** list with every company below and its result: checked (with the number of matches), couldn't be read, or not reached.",
     "",
@@ -134,6 +134,7 @@ export function searchSystemPrompt(person: any, now = new Date()): string {
     "- In add_jobs, give every job its summary, expectations, work_mode and travel, from the posting you read. The expectations are only what is unusual or doesn't match the candidate profile.",
     `- You have about ${person.search_max_minutes ?? 30} minutes. Leave time for Step 3 (writing) and the report.`,
     "- There are no subagents here: do the work yourself.",
+    "- When a job board or posting comes back empty, cut off or without its listings from a plain fetch, open it with `read_web_page`, which runs the page's scripts. Do that before falling back to a web search or reporting that it couldn't be read.",
     "- update_job in this run can only mark a `new` or `Interested` job \"No Longer Available\" (Step 4). Record the ones you found still open with confirm_jobs_open.",
     "- The report is shown in JobTracker's Searches view: Markdown, short, no link to localhost.",
   ].join("\n");

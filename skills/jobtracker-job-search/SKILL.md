@@ -54,12 +54,19 @@ From the data:
 
 Work in this order:
 
-1. **Favorite companies.** For every company in the configuration's favorites, open each of its saved job boards and look for matching openings. If it has none saved, find its careers page. If a board can't be read (an error, or a page that loads without its listings), try a web search limited to that company's careers site. Keep each check quick and note the result for the report: checked, couldn't be read, or not reached.
+1. **Favorite companies.** For every company in the configuration's favorites, open each of its saved job boards and look for matching openings. If it has none saved, find its careers page. If a board comes back empty or without its listings, open it with `read_web_page` (below). If that can't read it either, try a web search limited to that company's careers site. Keep each check quick and note the result for the report: checked, couldn't be read, or not reached.
 2. **General search.** Only after every favorite, search everywhere else. With no favorites, start here.
 
 Using web search and fetch, find CURRENT, LIVE, OPEN postings across the configuration's search targets. Skip `not_interested` companies. Vary queries: `site:greenhouse.io`, `site:jobs.ashbyhq.com`, `site:lever.co`, `site:myworkdayjobs.com`, plus general web search.
 
 **Verify every candidate on the employer's own ATS page** (Greenhouse/Lever/Ashby/Workday/company careers site) — not a search snippet or aggregator. LinkedIn/Indeed listings go stale fast; open the real page to confirm the req is still live. **Every logged URL must be one specific opening** — never a careers portal, a hiring-program landing page (e.g. "Autism at Work"), a "search results" page, or a "job openings at X" listing, even when the program itself is a great fit. Open the program's portal, find an individual live req, and log that; if no specific req qualifies, mention the program in the Step 4 summary instead of logging it. For each candidate, check every hard requirement in the configuration. When a posting is silent on something that matters (salary, employment type, benefits eligibility, remote eligibility), record that it needs verification rather than assuming it qualifies — use `salary_confidence: "flag"` for undisclosed-but-plausible salaries, and put other open questions in the `fit`/note text.
+
+**Pages that come back empty.** Many boards and postings fill in only once their scripts run, so a plain fetch sees an empty page, just a title, or a careers home page with no jobs on it. That is not a sign that there are no jobs. Open the page with `read_web_page`, which uses a real browser:
+- Pass `search` to use the page's own search box, and `click` for its filters (remote, country) and paging ("Next", "Show more"). Labels it can click are listed with the page. A careers home page usually links to the real job search: open that.
+- Search a large board by role rather than reading all of it: one search per role category, narrowed to the person's location or remote where the board allows. Some boards fill in a location by themselves; check what the results are limited to.
+- The URL it returns often carries the search and filters. Save that page as the company's job board (Step 3) when it lists the openings and the saved one doesn't, and reuse its address pattern for the next search.
+- Links to postings are in the text. Read the posting itself the same way when a plain fetch doesn't show it.
+- When it says the site refused the page or is limiting requests, stop asking that site and report it. Never try to get around a sign-in, a CAPTCHA or a block.
 
 While the posting is open, also note what Step 3's `summary`, `expectations`, `work_mode` and `travel` need, so you don't have to open it again.
 

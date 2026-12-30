@@ -1,5 +1,5 @@
 import "./env.js";
-import { app, BrowserWindow, dialog, ipcMain, screen, shell, webContents } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, screen, session, shell, webContents } from "electron";
 import { copyFile } from "node:fs/promises";
 import fs from "node:fs";
 import path from "node:path";
@@ -13,12 +13,15 @@ import { isAllowedNavigation, isAppWindowUrl } from "./window-rules.js";
 import { setSecretResolver } from "../core/secrets.js";
 import { setPdfPrinter } from "../core/pdf-print.js";
 import { printToPdf } from "./print-pdf.js";
+import { setPageReader } from "../core/page-reader.js";
+import { readPage } from "./page-reader.js";
 import { secretFile } from "./secrets.js";
 import { handoffData, handoffPersonId, searchArg } from "./search-handoff.js";
 
 // Core reads API keys through this (the --mcp child installs its own, over IPC).
 setSecretResolver((name) => secretFile().get(name));
 setPdfPrinter(printToPdf);
+setPageReader(readPage);
 
 /**
  * Main process. One executable, three modes, chosen by argv:
@@ -333,7 +336,8 @@ function runWindow(headless: boolean) {
       showWindow,
       getWindow: () => win,
       broadcast: (topic, data) => {
-        for (const c of webContents.getAllWebContents()) c.send("jt:topic", topic, data);
+        // Only the app's own pages: a web page being read (page-reader.ts) has its own session.
+        for (const c of webContents.getAllWebContents()) if (c.session === session.defaultSession) c.send("jt:topic", topic, data);
       },
     });
     const schedule = await import("./search-schedule.js");
