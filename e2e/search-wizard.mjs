@@ -49,7 +49,7 @@ export default async (page, app) => {
   assert.equal(s.resume_path, resume);
   assert.equal(s.search_profile, '');
 
-  for (const h of ['What roles', 'Where do you want', 'Pay and job type', 'Which benefits', 'Anything to avoid', 'How should your cover letters', 'Optional extras', 'Check your answers']) {
+  for (const h of ['What roles', 'Where do you want', 'Pay and job type', 'Which benefits', 'Anything to avoid', 'Optional extras', 'Check your answers']) {
     await next.click();
     await heading(h);
     if (h.startsWith('Where')) {
@@ -58,7 +58,6 @@ export default async (page, app) => {
       await shot('3-location');
       await page.getByLabel('Hybrid').check(); await page.getByLabel('Commute up to').fill('25'); }
     if (h.startsWith('Pay')) await page.getByLabel("What's the least").fill('150000');
-    if (h.startsWith('How should')) { await page.getByLabel('Cover letter instructions').fill('- Keep it short'); await shot('7-cover-letters'); }
   }
   await shot('8-review');
   await next.click();
@@ -67,8 +66,7 @@ export default async (page, app) => {
   await page.getByRole('button', { name: 'Walk me through it' }).waitFor();
   s = await settings();
   assert.equal(s.search_profile, 'Drafted profile');
-  assert.equal(s.cover_letter_instructions, '- Keep it short');
-  assert.equal(await page.getByLabel('Cover letter instructions').inputValue(), '- Keep it short');
+  assert.equal(await page.getByLabel('Cover letter instructions').count(), 0, 'on the Applying page');
   assert.deepEqual([s.search_criteria.workplace, s.search_criteria.distance, s.search_criteria.area, s.search_criteria.salary_min], [['hybrid'], 25, 'Nashville, TN', 150000]);
   assert.deepEqual(s.search_criteria.countries, ['US', 'CA']);
   assert.ok(await page.getByLabel('Hybrid').isChecked());
@@ -84,6 +82,18 @@ export default async (page, app) => {
     assert.ok(Math.abs(gap) < 1, `save bar gap at ${at}: ${gap}`);
     await shot(`page-${at}`);
   }
+
+  // Cover letter instructions are on the Applying page, saved with the same form.
+  const section = (name) => page.locator('.settings-nav-sections button', { hasText: name }).click();
+  await section('Applying');
+  await page.getByLabel('Cover letter instructions').fill('- Keep it short');
+  await page.getByRole('button', { name: 'Applying, unsaved changes' }).waitFor();
+  await shot('applying');
+  await page.getByRole('button', { name: 'Save settings' }).click();
+  await page.getByText('Unsaved changes', { exact: true }).waitFor({ state: 'detached' });
+  assert.equal((await settings()).cover_letter_instructions, '- Keep it short');
+  assert.equal((await settings()).search_profile, 'Drafted profile');
+  await section('Job search');
 
   // Update from resume: proposals beside the current text, applied only when ticked.
   await page.getByLabel('Candidate profile').fill('Mine');

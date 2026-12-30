@@ -145,8 +145,6 @@ export default async (page, app) => {
   await shot('4-benefits');
   await next.click();
   await next.click();
-  await heading('How should your cover letters');
-  await next.click();
   await heading('Optional extras');
   await shot('4-extras');
   await next.click();
