@@ -1,6 +1,6 @@
 import { writeConfig } from "../core/config.js";
 import { getPerson } from "../core/db.js";
-import { dismissEmail, getEmailAccount, listEmailAccounts, listJobEmails, restoreEmail, verifyEmail } from "../core/job-emails.js";
+import { dismissEmail, getEmailAccount, listEmailAccounts, listJobEmails, restoreEmail, suggestJobs, verifyEmail } from "../core/job-emails.js";
 import { json } from "./router.js";
 import * as mail from "./mail-monitor.js";
 
@@ -50,6 +50,8 @@ export async function emailRoutes(url: URL, method: string, body: () => Promise<
     if (!personId && !jobId) return json(400, { error: "person or job is required" });
     return json(200, listJobEmails({ personId: personId || undefined, jobId }));
   }
+  const suggest = /^\/api\/job-emails\/(\d+)\/suggested-jobs$/.exec(url.pathname);
+  if (suggest && method === "GET") return json(200, suggestJobs(Number(suggest[1])));
   const email = /^\/api\/job-emails\/(\d+)\/(verify|dismiss|restore)$/.exec(url.pathname);
   if (email && method === "POST") {
     const id = Number(email[1]);

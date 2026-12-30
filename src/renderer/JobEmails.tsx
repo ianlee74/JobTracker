@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
-import { checkEmail, dismissEmail, fetchEmailSettings, fetchJobEmails, restoreEmail, verifyEmail } from './api';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { checkEmail, dismissEmail, fetchEmailSettings, fetchJobEmails, fetchSuggestedJobs, restoreEmail, verifyEmail } from './api';
 import { STATUSES, STATUS_COLORS } from './constants';
 import { desktop, onDbChanged } from './desktop';
 import { EMAIL_KINDS, INCOMING_KINDS, asksStatus, statusFor, type EmailKind } from '../shared/email-kinds';
+import { searchJobs } from '../shared/job-search';
 
 // Employers' emails about jobs: a job's Emails tab, the Emails page, and the tag in the job lists.
 
@@ -41,6 +42,53 @@ function StatusChoice({ from, suggested, busy, onChoose, onBack }: any) {
       <button type="button" className="primary-btn" disabled={busy} onClick={() => onChoose(to)}>Move to {statusName(to)}</button>
       <button type="button" className="clear-btn" disabled={busy} onClick={onBack}>Back</button>
     </div>
+  </div>;
+}
+
+const MAX_FOUND = 8;
+
+/** Says which job an email is about: the likely ones to press, and a search through all of them. */
+function JobPicker({ emailId, jobs, job, onPick }: any) {
+  const [suggested, setSuggested] = useState<number[] | null>(null);
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState(false);
+  const search = useRef<HTMLInputElement>(null);
+  const change = useRef<HTMLButtonElement>(null);
+  const moveFocus = useRef(false);
+  const picking = !job || open;
+  useEffect(() => {
+    let gone = false;
+    // Without suggestions there is still the search.
+    fetchSuggestedJobs(emailId).then(ids => { if (!gone) setSuggested(ids); }).catch(() => { if (!gone) setSuggested([]); });
+    return () => { gone = true; };
+  }, [emailId]);
+  // The button just pressed is gone: keep the keyboard in the picker.
+  useEffect(() => {
+    if (!moveFocus.current) return;
+    moveFocus.current = false;
+    (picking ? search : change).current?.focus();
+  }, [picking]);
+  const pick = (id) => { moveFocus.current = true; setOpen(false); setQuery(''); onPick(id); };
+
+  if (!picking) return <div className="job-pick" role="group" aria-label="About">
+    <span className="job-pick-label">About</span>
+    <div className="job-pick-chosen"><span><b>{job.company}</b>: {job.title} (#{job.id})</span>
+      <button ref={change} type="button" className="link-btn" onClick={() => { moveFocus.current = true; setOpen(true); }}>Change</button></div>
+  </div>;
+
+  const searching = Boolean(query.trim());
+  const found = searching ? searchJobs<any>(jobs, query) : (suggested ?? []).map(id => jobs.find(j => j.id === id)).filter(Boolean);
+  const shown = found.slice(0, MAX_FOUND);
+  const hint = searching
+    ? !found.length ? 'No job matches.' : found.length > shown.length ? `Showing ${shown.length} of ${found.length}. Type more to narrow it down.` : `${found.length} found`
+    : suggested == null ? 'Looking for likely jobs…' : found.length ? 'Likely jobs, from the company in this email:' : 'No tracked company found in this email. Search for the job.';
+  return <div className="job-pick" role="group" aria-label="About">
+    <label>About<input ref={search} type="search" value={query} placeholder="Search by company or job title" onChange={e => setQuery(e.target.value)} /></label>
+    <span className="hint" role="status">{hint}</span>
+    {shown.length > 0 && <ul>{shown.map(j => <li key={j.id}>
+      <button type="button" aria-pressed={j.id === job?.id} onClick={() => pick(j.id)}>
+        <span><b>{j.company}</b>: {j.title}</span><small>#{j.id} · {statusName(j.status)}</small>
+      </button></li>)}</ul>}
   </div>;
 }
 
@@ -88,10 +136,7 @@ function Email({ email, jobs, showJob, onOpenJob }: any) {
       <label>It says<select value={kind} onChange={e => setKind(e.target.value)}>
         {INCOMING_KINDS.map(k => <option key={k} value={k}>{EMAIL_KINDS[k].label}</option>)}
       </select></label>
-      <label>About<select value={jobId} onChange={e => setJobId(e.target.value)}>
-        <option value="">Choose the job…</option>
-        {jobs.map(j => <option key={j.id} value={j.id}>{j.company}: {j.title} (#{j.id})</option>)}
-      </select></label>
+      <JobPicker emailId={email.id} jobs={jobs} job={job} onPick={setJobId} />
     </div>}
     {(pending || editing) && !asking && <p className="settings-hint">{!job ? 'Choose the job to go on.'
       : asks ? `The job is ${statusName(from)}. Verify asks whether it stays there or moves.`

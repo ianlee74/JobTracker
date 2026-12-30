@@ -645,6 +645,18 @@ table .company-mark, .company-header .company-mark {
 .email-choose { display: flex; gap: 12px; flex-wrap: wrap; margin: 8px 0; }
 .email-choose label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--text-muted); min-width: 0; }
 .email-choose select { max-width: 420px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--control-border); border-radius: 8px; padding: 8px 10px; }
+.job-pick { flex: 1 1 320px; min-width: 0; max-width: 560px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.job-pick-label { color: var(--text-muted); }
+.job-pick input { width: 100%; box-sizing: border-box; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--control-border); border-radius: 8px; padding: 8px 10px; }
+.job-pick-chosen { display: flex; align-items: baseline; gap: 12px; padding: 8px 0; overflow-wrap: anywhere; }
+.job-pick ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.job-pick li + li { border-top: 1px solid var(--border); }
+.job-pick li button { width: 100%; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 9px 12px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.job-pick li button > span { min-width: 0; overflow-wrap: anywhere; }
+.job-pick li button:hover { background: var(--hover-bg); }
+.job-pick li button:focus-visible { outline-offset: -2px; }
+.job-pick li button[aria-pressed="true"] { background: var(--selected); }
+.job-pick small { flex: none; color: var(--text-muted); }
 .emails-page .detail-tabs { border: 0; }
 .mail-check { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; margin-bottom: 14px; }
 .mail-check p { flex-basis: 100%; margin: 0; }
