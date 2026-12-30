@@ -110,10 +110,10 @@ function Email({ email, jobs, showJob, onOpenJob }: any) {
   </article>;
 }
 
-/** On the Jobs page: emails wait to be verified. jobCount: how many of the listed jobs they are about. */
-export function EmailsNotice({ count, jobCount, filtered, onReview, onFilter, onHide }: any) {
+/** On the Jobs page: emails wait to be verified. jobCount: how many of the listed jobs they are about; unlisted: how many emails are about none of those. */
+export function EmailsNotice({ count, jobCount, unlisted, filtered, onReview, onFilter, onHide }: any) {
   return <div className="emails-notice" role="status">
-    <span>✉ <b>{count === 1 ? '1 email needs' : `${count} emails need`} verifying.</b></span>
+    <span>✉ <b>{count === 1 ? '1 email needs' : `${count} emails need`} verifying.</b>{unlisted > 0 && ` ${unlisted} can't be shown in the job list: no job chosen yet, or a hidden one.`}</span>
     <button type="button" className="clear-btn" onClick={onReview}>Review emails</button>
     {jobCount > 0 && !filtered && <button type="button" className="clear-btn" onClick={onFilter}>Show {jobCount === 1 ? 'the job' : `the ${jobCount} jobs`}</button>}
     <button type="button" className="link-btn" title="Until another email comes in" onClick={onHide}>Hide</button>

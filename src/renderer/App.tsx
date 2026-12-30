@@ -1157,7 +1157,9 @@ export default function App() {
   }, [personId, toVerify]);
   const showEmailsNotice = toVerify > (noticeHidden.personId === personId ? noticeHidden.count : 0);
   // The jobs the filter would show, once the other filters are cleared.
-  const toVerifyJobs = jobs.filter(j => j.emails_to_verify > 0 && !flaggedCompanies.has(j.company) && !HIDDEN_STATUSES.includes(j.status)).length;
+  const toVerifyJobs = jobs.filter(j => j.emails_to_verify > 0 && !flaggedCompanies.has(j.company) && !HIDDEN_STATUSES.includes(j.status));
+  // The rest have no job yet, or a hidden one: only the Emails page has them.
+  const toVerifyUnlisted = toVerify - toVerifyJobs.reduce((sum, j) => sum + j.emails_to_verify, 0);
 
 
   const allCount = STATUSES.reduce((count, stage) => count + (HIDDEN_STATUSES.includes(stage) ? 0 : tileCounts[stage]), 0);
@@ -1356,7 +1358,8 @@ export default function App() {
       {jobsView && !editingJob && showEmailsNotice && (
         <EmailsNotice
           count={toVerify}
-          jobCount={toVerifyJobs}
+          jobCount={toVerifyJobs.length}
+          unlisted={toVerifyUnlisted}
           filtered={emailsToVerify}
           onReview={() => navigate('emails')}
           onFilter={() => confirmLeaveApplied(() => { clearFilters(); setEmailsToVerify(true); setDetailOpen(false); })}
