@@ -1,11 +1,13 @@
 import { EmailTag } from './JobEmails';
 import CompanyMark from './CompanyMark';
 import React, { useEffect, useRef, useState } from 'react';
-import { STATUSES, STATUS_COLORS, LEVELS, REJECTION_REASONS, STALE_APPLIED_DAYS, CUSTOM_REASONS_LIST_ID, formatSalaryRange, formatDollars, jobHref, parseSkills, isRecentlyAdded, addedTitle, DOC_KINDS } from './constants';
+import { STATUS_COLORS, LEVELS, STALE_APPLIED_DAYS, formatSalaryRange, formatDollars, jobHref, isRecentlyAdded, addedTitle, DOC_KINDS } from './constants';
 import { documentUrl } from './api';
 import { ApplyTag } from './BulkApply';
 import { applyTag, canSelect } from './bulk';
-import SkillsPicker from './SkillsPicker';
+import StatusOptions from './StatusOptions';
+import PassReasons from './PassReasons';
+import { reasonText } from './reasons';
 import ConfirmButton from './InlineConfirm';
 
 // Autosaving textarea bound to one of a job's note fields: `note` (the
@@ -62,128 +64,6 @@ export function ReadOnlyNote({ text }: any) {
   return text
     ? <div className="note-readonly">{text}</div>
     : <div className="note-readonly note-empty">—</div>;
-}
-
-// Autosaving, comma-delimited list of the skills a "Not Qualified" job wanted
-// that the candidate lacks; previously entered skills can be ticked from a
-// multi-select menu. Typed text saves after a pause, picks save at once.
-function MissingSkillsInput({ job, knownSkills, onUpdate, onDone }: any) {
-  const stored = job.missing_skills || '';
-  const [text, setText] = useState(stored);
-  const timer = useRef<any>(null);
-  const latest = useRef(stored);
-  const editing = useRef(false); // true between the first change and the commit
-
-  // Sync external changes (edit form, MCP refresh) — but never mid-edit, so
-  // in-flight keystrokes aren't clobbered.
-  useEffect(() => {
-    if (!editing.current) {
-      setText(stored);
-      latest.current = stored;
-    }
-  }, [job.id, stored]);
-
-  useEffect(() => () => clearTimeout(timer.current), []);
-
-  const save = (value) => {
-    const skills = parseSkills(value).join(', ');
-    if (skills !== (job.missing_skills || '')) onUpdate(job.id, { missing_skills: skills });
-  };
-
-  return (
-    <SkillsPicker
-      value={text}
-      knownSkills={knownSkills}
-      inputClassName="reason-input"
-      placeholder="Missing skills, comma separated"
-      title="Skills this job asked for that you don't have (comma separated)"
-      onChange={(value, source) => {
-        editing.current = true;
-        setText(value);
-        latest.current = value;
-        clearTimeout(timer.current);
-        if (source === 'pick') save(value);
-        else timer.current = setTimeout(() => save(value), 800);
-      }}
-      onCommit={() => {
-        clearTimeout(timer.current);
-        save(latest.current);
-        editing.current = false;
-        onDone(job.id);
-      }}
-    />
-  );
-}
-
-// Reason for "Not Moving Forward". Custom text is stored directly in
-// rejection_reason; the select shows it as "Other" with the text box filled in.
-// "Not Qualified" adds a third prompt for the missing skills. onDone fires
-// once a reason is fully chosen (preset picked, or the custom text / missing
-// skills committed) so a filtered view can stop holding the row on screen.
-export function RejectionReason({ job, knownSkills, onUpdate, onDone }: any) {
-  const stored = job.rejection_reason || '';
-  const isPreset = stored !== 'Other' && REJECTION_REASONS.includes(stored);
-  const selectValue = !stored ? '' : isPreset ? stored : 'Other';
-  const [text, setText] = useState(selectValue === 'Other' && stored !== 'Other' ? stored : '');
-  const timer = useRef<any>(null);
-  const box = useRef<any>(null);
-
-  useEffect(() => {
-    if (document.activeElement !== box.current) {
-      setText(stored && stored !== 'Other' && !REJECTION_REASONS.includes(stored) ? stored : '');
-    }
-  }, [job.id, stored]);
-
-  useEffect(() => () => clearTimeout(timer.current), []);
-
-  const saveText = (value) => {
-    const reason = value.trim() || 'Other';
-    if (reason !== stored) onUpdate(job.id, { rejection_reason: reason });
-  };
-
-  const handleTextChange = (e) => {
-    const value = e.target.value;
-    setText(value);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => saveText(value), 800);
-  };
-
-  return (
-    <div className="reason-wrap">
-      <select
-        className="reason-select"
-        value={selectValue}
-        onChange={e => {
-          setText('');
-          const value = e.target.value;
-          onUpdate(job.id, { rejection_reason: value });
-          if (value && value !== 'Other' && value !== 'Not Qualified') onDone(job.id);
-        }}
-        title="Why you're not moving forward"
-      >
-        <option value="">Why not?</option>
-        {REJECTION_REASONS.map(r => <option key={r} value={r}>{r}</option>)}
-      </select>
-      {selectValue === 'Other' && (
-        <input
-          ref={box}
-          className="reason-input"
-          list={CUSTOM_REASONS_LIST_ID}
-          placeholder="Enter a reason..."
-          value={text}
-          onChange={handleTextChange}
-          onBlur={() => {
-            clearTimeout(timer.current);
-            saveText(text);
-            if (text.trim()) onDone(job.id);
-          }}
-        />
-      )}
-      {selectValue === 'Not Qualified' && (
-        <MissingSkillsInput job={job} knownSkills={knownSkills} onUpdate={onUpdate} onDone={onDone} />
-      )}
-    </div>
-  );
 }
 
 // What the candidate put in the application: the minimum salary they asked
@@ -615,15 +495,15 @@ export function StatusPicker({ job, onUpdate, onStatusFocus, onStatusBlur }: any
       onFocus={() => onStatusFocus(job.id)}
       onBlur={() => onStatusBlur(job.id)}
     >
-      {STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
+      <StatusOptions />
     </select>
   );
 }
 
-function JobRow({ job, selected, onToggleSelect, logo, wide, isAdmin, knownSkills, referrals, promptOpen, onUpdate, onPromptDone, onStatusFocus, onStatusBlur, onDelete, onEdit, onOpenCompany, onOpenInterviews, onGenerate, onUploadDocument, onDeleteDocuments, generating, companyNotInterested, companyFavorite, applyRow }: any) {
+function JobRow({ job, selected, onToggleSelect, logo, wide, isAdmin, referrals, promptOpen, onUpdate, onPromptDone, onAskReasons, onStatusFocus, onStatusBlur, onDelete, onEdit, onOpenCompany, onOpenInterviews, onGenerate, onUploadDocument, onDeleteDocuments, generating, companyNotInterested, companyFavorite, applyRow }: any) {
   const showApplied = job.status === 'Applied' || job.proposed_salary != null || Boolean(job.application_notes);
   // The Interviews page is offered while interviewing, and stays reachable
-  // afterwards (Offer, Not Moving Forward, …) once interviews were recorded.
+  // afterwards (Offer, Rejected, …) once interviews were recorded.
   const showInterviews = job.status === 'Interviewing' || job.interview_count > 0;
   // Days an "Applied" job has gone without a status change, once that's long
   // enough to suggest the application has gone quiet.
@@ -698,7 +578,9 @@ function JobRow({ job, selected, onToggleSelect, logo, wide, isAdmin, knownSkill
             No reply in {appliedDays}d — mark No Response?
           </button>
         )}
-        {job.status === 'Not Moving Forward' && <RejectionReason job={job} knownSkills={knownSkills} onUpdate={onUpdate} onDone={onPromptDone} />}
+        {job.status === 'Not Interested' && !promptOpen && <button type="button" className="applied-summary" onClick={() => onAskReasons(job)} title="Change why you passed on this job">
+          {reasonText(job) || '+ Reasons'}
+        </button>}
         {showApplied && <AppliedDetails job={job} prompt={promptOpen && job.status === 'Applied'} onUpdate={onUpdate} onDone={onPromptDone} />}
         {showInterviews && (
           <button
@@ -796,10 +678,11 @@ function SortableHeader({ label, sortKey, sort, onSort, width }: any) {
 }
 
 // promptIds: jobs whose status was just changed here and whose follow-up
-// prompt (rejection reason, application details) hasn't been completed yet.
+// prompt (why it was passed on, application details) hasn't been completed yet.
 // companyReferrals: company name -> names of past referrers, for the
 // Referred-by drop-down.
-export default function JobTable({ selectedIds = new Set(), onToggleSelect = () => {}, jobs, logos, sort, onSort, knownSkills = [], promptIds = new Set(), onUpdate, onPromptDone, onStatusFocus = () => {}, onStatusBlur = () => {}, onDelete, onEdit, onOpenCompany, onOpenInterviews, onGenerate, generateForm, onUploadDocument, onDeleteDocuments, generatingIds, flaggedCompanies, favoriteCompanies, companyReferrals = new Map(), applyRows = new Map(), isAdmin = true }: any) {
+export default function JobTable(props: any) {
+  const { selectedIds = new Set(), onToggleSelect = () => {}, jobs, logos, sort, onSort, promptIds = new Set(), onUpdate, onPromptDone, onAskReasons, onCancelReasons, onStatusFocus = () => {}, onStatusBlur = () => {}, onDelete, onEdit, onOpenCompany, onOpenInterviews, onGenerate, generateForm, onUploadDocument, onDeleteDocuments, generatingIds, flaggedCompanies, favoriteCompanies, companyReferrals = new Map(), applyRows = new Map(), isAdmin = true } = props;
   const wide = useWideLayout();
   if (!jobs.length) {
     return <div className="empty-state">No jobs match the current filters.</div>;
@@ -831,11 +714,11 @@ export default function JobTable({ selectedIds = new Set(), onToggleSelect = () 
               logo={logos?.get(job.company)}
               wide={wide}
               isAdmin={isAdmin}
-              knownSkills={knownSkills}
               referrals={companyReferrals.get(job.company) || []}
               promptOpen={promptIds.has(job.id)}
               onUpdate={onUpdate}
               onPromptDone={onPromptDone}
+              onAskReasons={onAskReasons}
               onStatusFocus={onStatusFocus}
               onStatusBlur={onStatusBlur}
               onDelete={onDelete}
@@ -850,6 +733,9 @@ export default function JobTable({ selectedIds = new Set(), onToggleSelect = () 
               companyNotInterested={flaggedCompanies.has(job.company)}
               companyFavorite={favoriteCompanies.has(job.company)}
             />
+            {job.status === 'Not Interested' && promptIds.has(job.id) && <tr className="form-row"><td colSpan={wide ? 9 : 10}>
+              <PassReasons job={job} actions={props} onClose={() => onPromptDone(job.id)} onCancel={() => onCancelReasons(job)} />
+            </td></tr>}
             {generateForm?.jobId === job.id && <tr className="form-row"><td colSpan={wide ? 9 : 10}>{generateForm.form}</td></tr>}
             </React.Fragment>
           ))}

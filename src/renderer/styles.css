@@ -62,7 +62,6 @@
   --status-declined-offer: #aebed5;
   --status-rejected: #ff81aa;
   --status-withdrew: #c5bab6;
-  --status-not-moving-forward: #b4c1d2;
   --status-no-longer-available: #fc9090;
   --status-duplicate: #94a3b8;
 }
@@ -121,7 +120,6 @@
     --status-declined-offer: #64748b;
     --status-rejected: #d0346a;
     --status-withdrew: #7a6d68;
-    --status-not-moving-forward: #5f6e83;
     --status-no-longer-available: #c53030;
     --status-duplicate: #64748b;
   }
@@ -290,7 +288,7 @@ h1 { font-size: 22px; margin: 0 0 4px 0; }
   grid-template-columns: 1fr 1fr;
 }
 
-/* Long status names ("Not Moving Forward") must wrap inside their grid cell
+/* Long status names ("No Longer Available") must wrap inside their grid cell
    rather than spill past the panel edge. */
 .filter-status-grid .multi-select-option {
   white-space: normal;
@@ -556,24 +554,6 @@ tbody tr.main-row:nth-last-child(2) td { border-bottom: none; }
   font-weight: 600;
   background: var(--card);
   font-family: inherit;
-}
-
-.reason-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-top: 5px;
-}
-
-.reason-select {
-  padding: 4px 6px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  font-size: 11px;
-  background: var(--card);
-  color: var(--text-muted);
-  font-family: inherit;
-  max-width: 100%;
 }
 
 .reason-input {
@@ -1092,59 +1072,6 @@ tr:hover .referral-summary.referral-empty, .referral-summary.referral-empty:focu
 .invite-row input[type="email"] { flex: 1; min-width: 200px; }
 
 .company-fields-readonly { display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
-
-/* Missing-skills field: text box + ▾ opening a multi-select of past skills. */
-.skills-picker { display: flex; align-items: stretch; gap: 4px; min-width: 0; }
-.skills-picker > input { flex: 1; min-width: 0; }
-.skills-picker-btn {
-  flex-shrink: 0;
-  padding: 0 7px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--card);
-  color: var(--text-muted);
-  font-size: 11px;
-  font-family: inherit;
-  cursor: pointer;
-}
-.skills-picker-btn:hover, .skills-picker-btn[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
-
-.skills-menu {
-  /* Portaled to <body> at fixed viewport coordinates (set inline) so it sits
-     above the edit form and outside the table wrapper's scroll clipping. */
-  position: fixed;
-  z-index: 70;
-  min-width: 200px;
-  max-width: 320px;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 6px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
-  display: flex;
-  flex-direction: column;
-}
-.skills-menu-filter {
-  padding: 6px 8px;
-  margin-bottom: 4px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  font-size: 12px;
-  background: var(--bg);
-  color: var(--text);
-  font-family: inherit;
-}
-.skills-menu-list { max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; }
-.skills-menu .multi-select-option { font-size: 12px; }
-.skills-menu .multi-select-option input { margin: 0; }
-.skills-menu-add {
-  border: none;
-  background: none;
-  color: var(--accent);
-  font-family: inherit;
-  text-align: left;
-}
-.skills-menu-empty { padding: 6px 8px; font-size: 12px; color: var(--text-muted); white-space: nowrap; }
 
 /* Jobs / Companies switch in the header. */
 .view-switch {

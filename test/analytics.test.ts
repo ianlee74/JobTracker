@@ -53,7 +53,7 @@ test("milestones", () => {
   expect(path_(["Applied", 2], ["Interviewing", 9], ["Applied", 10])).toMatchObject({ applied_at: at(2), heard_at: null, interviewed_at: null });
   expect(path_(["Applied", 2], ["Interested", 3])).toMatchObject({ applied_at: null });
   expect(path_(["Applied", 2], ["No Longer Available", 5])).toMatchObject({ applied_at: at(2), heard_at: null });
-  expect(path_(["new", 1], ["Not Moving Forward", 5])).toMatchObject({ applied_at: null });
+  expect(path_(["new", 1], ["Not Interested", 5])).toMatchObject({ applied_at: null });
 });
 
 const job = (applied: Date | null, more: Partial<AnalyticsJob> = {}): AnalyticsJob => ({
@@ -68,7 +68,7 @@ test("a period's numbers", () => {
     job(new Date(2026, 5, 24, 0, 5), { heard_at: new Date(2026, 5, 28).toISOString(), referred_by: "Al", status: "Rejected" }),
     job(new Date(2026, 5, 23, 23, 55)),
     job(new Date(2026, 4, 1)),
-    job(null, { status: "Not Moving Forward", rejection_reason: "Low Salary" }),
+    job(null, { status: "Not Interested", rejection_reason: "Low Salary" }),
     job(null, { date_found: "2026-06-25" }),
   ], 7, now);
   expect(s.funnel).toEqual({ applied: 2, heard: 1, interviewed: 0, offers: 0 });
@@ -77,6 +77,13 @@ test("a period's numbers", () => {
   expect(s.buckets.map(b => b.count)).toEqual([1, 0, 0, 0, 0, 0, 1]);
   expect(s).toMatchObject({ found: 1, medianWait: 4, weekly: false, best: { day: "2026-06-30", count: 1 } });
   expect(s.sources.map(x => [x.name, x.applied, x.heard])).toEqual([["Referral", 1, 1], ["Applied directly", 1, 0]]);
+});
+
+test("why jobs were passed over: each reason counts, jobs without one come last", () => {
+  const passed = (rejection_reason: string) => job(null, { status: "Not Interested", rejection_reason });
+  const s = summarize([passed("Low Salary\nNot Remote"), passed("Low Salary"), passed(""), passed(""), passed(""), job(null)], null, now);
+  expect(s.passed).toBe(5);
+  expect(s.reasons).toEqual([{ name: "Low Salary", count: 2 }, { name: "Not Remote", count: 1 }, { name: "No reason given", count: 3 }]);
 });
 
 test("all time goes by week once it is long, and counts every application once", () => {

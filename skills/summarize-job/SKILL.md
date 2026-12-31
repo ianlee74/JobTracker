@@ -1,6 +1,6 @@
 ---
 name: summarize-job
-description: Read one job posting and write the short summary JobTracker shows under a job's fit note, the expectations that are unusual or don't match the candidate, whether the job is remote, hybrid or on-site, and how much travel it asks for. JobTracker runs this from a job's Summarize button and the summarize_jobs tool. Edit this file to change what the summary covers.
+description: Read one job posting and write the short summary JobTracker shows under a job's fit note, the expectations that are unusual or don't match the candidate, whether the job is remote, hybrid or on-site, how much travel it asks for, and the skills it names. JobTracker runs this from a job's Summarize button and the summarize_jobs tool. Edit this file to change what the summary covers.
 ---
 
 # Summarize a job posting
@@ -22,6 +22,7 @@ You are given one job a person tracks, with its posting (a document, or a URL to
   - Without a profile or resume, list only what is unusual. Never guess at what the person has.
 - **Work mode**: `Remote`, `Hybrid` or `On-site`, as the posting states it. A remote job with regular required office days is `Hybrid`. Use `Not stated` when the posting doesn't say; an office address alone doesn't settle it.
 - **Travel**: what the posting says about travel, in a few words: `Up to 25%`, `Quarterly team meetups`, `None`. Empty when it says nothing.
+- **Skills**: the named skills, tools, languages and certifications the posting asks for, whether or not the person has them. Use short names (`Kubernetes`, `Go`, `PMP`), required ones first, at most 15. Leave out soft skills, degrees and years of experience. Only what the posting names, never guesses; an empty list when it names none.
 
 ## Output
 
@@ -33,3 +34,4 @@ Reply with ONLY a JSON object, no Markdown fences and no other text, with exactl
 - `"expectations"`: array of strings.
 - `"work_mode"`: `"Remote"`, `"Hybrid"`, `"On-site"` or `"Not stated"`.
 - `"travel"`: string.
+- `"skills"`: array of strings.

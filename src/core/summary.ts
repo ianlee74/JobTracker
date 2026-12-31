@@ -1,10 +1,10 @@
-import { getJob, getPerson, listJobs, normalizeWorkMode, parseQuestions, updateJob } from './db.js';
+import { getJob, getPerson, listJobs, normalizePostingSkills, normalizeWorkMode, parseQuestions, updateJob } from './db.js';
 import { generateDocument, loadSkill, postingContext, resumeContentBlock } from './generate.js';
 import { aiReady } from '../providers/index.js';
 import { criteriaLines, normalizeCriteria } from '../shared/search-criteria.js';
 
 // A job's summary: what it is in a sentence or two, the expectations that are unusual or don't
-// match the person, whether it is remote, hybrid or on-site, and its travel. A search fills these
+// match the person, whether it is remote, hybrid or on-site, its travel, and the skills it asks for. A search fills these
 // in as it adds a job (add_jobs); this reads the posting again for jobs that don't have them,
 // following the `summarize-job` skill. Nothing is saved unless the posting could be read.
 
@@ -26,7 +26,8 @@ export function parseSummary(text: string) {
     summary,
     expectations: parseQuestions(Array.isArray(parsed.expectations) ? parsed.expectations.map(str) : []),
     work_mode: normalizeWorkMode(str(parsed.work_mode)),
-    travel: str(parsed.travel)
+    travel: str(parsed.travel),
+    posting_skills: normalizePostingSkills(Array.isArray(parsed.skills) ? parsed.skills.map(str) : [])
   };
 }
 
@@ -104,8 +105,8 @@ export async function summarizeJobs({ personId, jobIds, status, refresh = false 
   const failed: any[] = [];
   await Promise.all(due.slice(0, SUMMARIES_PER_CALL).map(async ({ id, title, company }) => {
     try {
-      const { summary, expectations, work_mode, travel } = await summarizeJob(id);
-      summarized.push({ id, title, company, summary, expectations, work_mode, travel });
+      const { summary, expectations, work_mode, travel, posting_skills } = await summarizeJob(id);
+      summarized.push({ id, title, company, summary, expectations, work_mode, travel, posting_skills });
     } catch (err) {
       failed.push({ id, title, company, reason: err.message });
     }

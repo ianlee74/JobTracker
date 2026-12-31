@@ -55,6 +55,20 @@ test.skipIf(!built && !process.env.CI)("reads and writes the database", async ()
 
 const rows = (r: any) => JSON.parse(r.content[0].text);
 
+test.skipIf(!built && !process.env.CI)("takes several reasons, and the retired status name", async () => {
+  const call = async (name: string, args: object) => rows(await client.callTool({ name, arguments: { person: "Ann Example", ...args } }));
+  const url = "https://passed.example/1";
+  await call("add_jobs", { jobs: [{ title: "Passed", company: "Passed Inc", url, posting_skills: ["Go", "AWS"] }] });
+  expect(await call("update_job", { url, status: "Not Moving Forward", rejection_reason: ["Low Salary", "Not Qualified"], missing_skills: "Go" }))
+    .toMatchObject({ status: "Not Interested", rejection_reason: "Not Qualified\nLow Salary", missing_skills: "Go", posting_skills: "Go\nAWS" });
+  expect(await call("list_jobs", { company: "Passed Inc", status: ["Not Moving Forward"], brief: true })).toHaveLength(1);
+  // The status list a client is shown has the current names only.
+  const update = (await client.listTools()).tools.find(t => t.name === "update_job")!;
+  const { status } = update.inputSchema.properties as any;
+  expect(status.enum).toContain("Not Interested");
+  expect(status.enum).not.toContain("Not Moving Forward");
+});
+
 test.skipIf(!built && !process.env.CI)("pages list_jobs and trims list_companies", async () => {
   await client.callTool({
     name: "add_jobs",

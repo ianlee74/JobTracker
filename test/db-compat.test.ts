@@ -48,8 +48,8 @@ test("reads the old data", () => {
   const applied = jobs.find((j) => j.status === "Applied");
   expect(applied.proposed_salary).toBe(170000);
   expect(jobs.find((j) => j.title === "Senior Backend Engineer").salary_min).toBe(150000);
-  const rejected = jobs.find((j) => j.status === "Not Moving Forward");
-  expect(rejected.missing_skills).toBe("Go, Kubernetes");
+  const rejected = jobs.find((j) => j.status === "Not Interested");
+  expect(rejected).toMatchObject({ rejection_reason: "Not Qualified", missing_skills: "Go, Kubernetes" });
   expect(core.getCompany("Acme Corp").website).toBe("https://acme.example");
   expect(core.listContacts({}).map((c) => c.name)).toContain("Rita Recruiter");
   expect(core.listInterviews(applied.id)[0].questions).toHaveLength(1);

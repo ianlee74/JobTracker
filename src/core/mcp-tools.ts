@@ -8,6 +8,7 @@ import { summarizeJobs, SUMMARIES_PER_CALL } from './summary.js';
 import { generateInterviewQuestions } from './interview.js';
 import { getRun, runAllowance, countRunJobs, searchConfig, SEARCH_FIELDS } from './search.js';
 import { COVER_LETTER_FIELD } from '../shared/search-fields.js';
+import { canonicalStatus } from '../shared/statuses.js';
 import { countryCode } from '../shared/countries.js';
 import { normalizeCriteria } from '../shared/search-criteria.js';
 import { answersPath, addAnswers, applicationProfile } from './application.js';
@@ -47,10 +48,11 @@ function runPerson(personId) {
   if (run && personId !== run.person_id) throw new Error(`This search run is for ${run.person_name}; it can't write another person's records.`);
 }
 
-const statusEnum = z.enum(STATUSES as [string, ...string[]]);
+// The retired name "Not Moving Forward" still works, for skills and prompts that use it.
+const statusEnum = z.preprocess(canonicalStatus, z.enum(STATUSES as [string, ...string[]]));
 
 // What each non-obvious status means, so the model picks the right one.
-const STATUS_GUIDE = '"Not Interested" = the candidate passed on the job with no particular reason; "Not Moving Forward" = the candidate passed on the job for a specific reason (give a rejection_reason); "Rejected" = the employer turned the candidate down; "Withdrew" = the candidate dropped out after applying; "No Response" = an application that has gone quiet; "Accepted" / "Declined Offer" close out an "Offer"; "No Longer Available" = the posting closed or was filled; "Duplicate" = another copy of a job already tracked (a second URL for the same req) — kept so the URL is never re-added.';
+const STATUS_GUIDE = '"Not Interested" = the candidate passed on the job (give the reasons in rejection_reason when they are known); "Rejected" = the employer turned the candidate down; "Withdrew" = the candidate dropped out after applying; "No Response" = an application that has gone quiet; "Accepted" / "Declined Offer" close out an "Offer"; "No Longer Available" = the posting closed or was filled; "Duplicate" = another copy of a job already tracked (a second URL for the same req) — kept so the URL is never re-added.';
 
 const personArg = z.string().optional().describe('Person the jobs belong to — their name (or numeric id). Optional while only one person is tracked; see list_people.');
 
@@ -88,6 +90,13 @@ const SUMMARY_FIELDS = {
 };
 const optionalSummaryFields = Object.fromEntries(Object.entries(SUMMARY_FIELDS).map(([k, v]) => [k, v.optional().describe(v.description!)]));
 
+// Not one of SUMMARY_FIELDS: a run must give those, and older search skills don't know this one.
+const postingSkillsArg = z.array(z.string()).optional().describe('The skills, tools, languages and certifications the posting asks for, as short names, required ones first, at most 15. Only what the posting names, never guesses. The person picks from these when they say which ones they lack.');
+
+// Several reasons can be given, as a list or as one string.
+const reasonsArg = z.union([z.string(), z.array(z.string())]);
+const REASONS_GUIDE = `One reason or a list of them. Prefer these: ${REJECTION_REASONS.join(', ')} — or free text for anything else. Stored one per line.`;
+
 const jobInput = {
   title: z.string().describe('Job title'),
   company: z.string().describe('Company name'),
@@ -101,11 +110,12 @@ const jobInput = {
   fit: z.string().optional().describe('Why this job fits the candidate'),
   // A search has just read the posting, so it must say what is in it.
   ...(run ? SUMMARY_FIELDS : optionalSummaryFields),
+  posting_skills: postingSkillsArg,
   level: z.string().optional().describe(`Seniority level, ideally one of: ${LEVELS.join(', ')}. If omitted it is classified automatically from the job title.`),
   status: statusEnum.optional().describe(`Initial status (defaults to "new"). ${STATUS_GUIDE}`),
   note: z.string().optional().describe('Free-form note'),
-  rejection_reason: z.string().optional().describe(`Why the job is "Not Moving Forward" (only stored with that status). Prefer one of: ${REJECTION_REASONS.join(', ')} — or free text for anything else.`),
-  missing_skills: z.string().optional().describe('Comma-delimited skills the posting requires that the candidate lacks, e.g. "Kubernetes, Go". Only stored when rejection_reason is "Not Qualified".'),
+  rejection_reason: reasonsArg.optional().describe(`Why the job is "Not Interested" (only stored with that status). ${REASONS_GUIDE}`),
+  missing_skills: z.string().optional().describe('Comma-delimited skills the posting requires that the candidate lacks, e.g. "Kubernetes, Go". Only stored when "Not Qualified" is one of the reasons.'),
   proposed_salary: z.number().int().nullable().optional().describe('The minimum annual salary (in dollars) the candidate asked for in their application, if the application asked. Usually recorded when the status becomes "Applied".'),
   application_notes: z.string().optional().describe('Notes about the application process worth remembering later in an interview (what was asked, what was claimed, who was contacted, etc.).'),
   referred_by: z.string().optional().describe('Who referred the candidate to this job (a person\'s name), if anyone. The name is added automatically to the company\'s referrals list (see list_companies).'),
@@ -233,11 +243,11 @@ server.registerTool('get_job', {
 
 server.registerTool('add_jobs', {
   title: 'Add jobs',
-  description: 'Add one or more new job opportunities to the tracker for one person. Jobs whose URL that person already tracks are skipped (their existing status and notes are preserved), so it is always safe to send the full day\'s findings. Jobs whose title the person already marked "Not Moving Forward" at the same company (matched ignoring case and punctuation) are also skipped as reposts and listed in skipped_previously_rejected — pass include_previously_rejected: true to add them anyway.',
+  description: 'Add one or more new job opportunities to the tracker for one person. Jobs whose URL that person already tracks are skipped (their existing status and notes are preserved), so it is always safe to send the full day\'s findings. Jobs whose title the person already marked "Not Interested" at the same company (matched ignoring case and punctuation) are also skipped as reposts and listed in skipped_previously_rejected — pass include_previously_rejected: true to add them anyway.',
   inputSchema: {
     jobs: z.array(z.object(jobInput)).describe('Jobs to add'),
     person: personArg,
-    include_previously_rejected: z.boolean().optional().describe('true adds jobs even when the person already has the same title at the same company marked "Not Moving Forward". Default false.')
+    include_previously_rejected: z.boolean().optional().describe('true adds jobs even when the person already has the same title at the same company marked "Not Interested". Default false.')
   }
 }, async ({ jobs, person, include_previously_rejected }) => {
   const personId = resolvePerson(person).id;
@@ -271,8 +281,8 @@ server.registerTool('update_job', {
     url: z.string().optional().describe('Job posting URL (alternative to id)'),
     person: z.string().optional().describe('Disambiguates a URL lookup when several people track the same URL — the person\'s name (or numeric id)'),
     status: statusEnum.optional().describe(STATUS_GUIDE),
-    rejection_reason: z.string().optional().describe(`Why the job is "Not Moving Forward" — set it when setting that status. Prefer one of: ${REJECTION_REASONS.join(', ')} — or free text for anything else. Cleared automatically if the status changes to anything else.`),
-    missing_skills: z.string().optional().describe('Comma-delimited skills the posting requires that the candidate lacks, e.g. "Kubernetes, Go". Only kept while rejection_reason is "Not Qualified"; cleared automatically otherwise.'),
+    rejection_reason: reasonsArg.optional().describe(`Why the job is "Not Interested" — set it when setting that status. ${REASONS_GUIDE} Replaces the existing reasons. Cleared automatically if the status changes to anything else.`),
+    missing_skills: z.string().optional().describe('Comma-delimited skills the posting requires that the candidate lacks, e.g. "Kubernetes, Go". Only kept while "Not Qualified" is one of the reasons; cleared automatically otherwise.'),
     proposed_salary: z.number().int().nullable().optional().describe('The minimum annual salary (in dollars) the candidate asked for in their application — offer to record it when setting the status to "Applied". null clears it. Kept when the status later moves on (Interviewing, Offer, …).'),
     application_notes: z.string().optional().describe('Notes about the application process worth remembering in an interview — offer to record them when setting the status to "Applied". Replaces the existing notes; kept across later status changes.'),
     referred_by: z.string().optional().describe('Who referred the candidate to this job (a person\'s name); empty string clears it. A new name is added automatically to the company\'s referrals list, which list_companies returns — prefer an existing name from that list when it is the same person.'),
@@ -288,6 +298,7 @@ server.registerTool('update_job', {
     salary_confidence: z.enum(['ok', 'flag']).optional(),
     fit: z.string().optional(),
     ...optionalSummaryFields,
+    posting_skills: postingSkillsArg,
     level: z.string().optional().describe(`Seniority level, ideally one of: ${LEVELS.join(', ')}`),
     date_found: z.string().optional()
   }
@@ -333,7 +344,7 @@ server.registerTool('confirm_jobs_open', {
 
 server.registerTool('summarize_jobs', {
   title: 'Summarize jobs from their postings',
-  description: `Have JobTracker read jobs' postings and fill in each job's summary, expectations (what is unusual or doesn't match the candidate), work_mode (remote, hybrid or on-site) and travel. Use it when asked for job summaries, e.g. for every Interested job: pass status "Interested". Jobs that already have a summary are passed over unless refresh is true. Slow: each call reads up to ${SUMMARIES_PER_CALL} postings and takes a minute or two. While remaining_job_ids isn't empty, call again with those ids as job_ids (and the same refresh). Don't retry the ones in failed; tell the person which they are and why, and stop early if everything fails for the same reason.`,
+  description: `Have JobTracker read jobs' postings and fill in each job's summary, expectations (what is unusual or doesn't match the candidate), work_mode (remote, hybrid or on-site), travel and posting_skills. Use it when asked for job summaries, e.g. for every Interested job: pass status "Interested". Jobs that already have a summary are passed over unless refresh is true. Slow: each call reads up to ${SUMMARIES_PER_CALL} postings and takes a minute or two. While remaining_job_ids isn't empty, call again with those ids as job_ids (and the same refresh). Don't retry the ones in failed; tell the person which they are and why, and stop early if everything fails for the same reason.`,
   inputSchema: {
     person: personArg,
     job_ids: z.array(z.number().int()).optional().describe('The jobs to summarize. Omit to pick them by status.'),
@@ -350,7 +361,7 @@ server.registerTool('summarize_jobs', {
 
 server.registerTool('delete_job', {
   title: 'Delete a job',
-  description: 'Permanently remove a job from the tracker. Prefer setting status to "Not Moving Forward" — or "Duplicate" for a second copy of a tracked job, which keeps its URL so add_jobs keeps skipping it. Delete only entries that are plain mistakes.',
+  description: 'Permanently remove a job from the tracker. Prefer setting status to "Not Interested" — or "Duplicate" for a second copy of a tracked job, which keeps its URL so add_jobs keeps skipping it. Delete only entries that are plain mistakes.',
   inputSchema: {
     id: z.number().int().optional().describe('Job id'),
     url: z.string().optional().describe('Job posting URL (alternative to id)'),

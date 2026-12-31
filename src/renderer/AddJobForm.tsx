@@ -1,7 +1,9 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { STATUSES, APPLIED_STATUSES, LEVELS, REJECTION_REASONS, CUSTOM_REASONS_LIST_ID, parseSkills, parseNames } from './constants';
+import { APPLIED_STATUSES, LEVELS, parseNames } from './constants';
 import { uploadPosting, researchJob } from './api';
-import SkillsPicker from './SkillsPicker';
+import { ReasonFields } from './PassReasons';
+import { reasonFields, reasonsOf } from './reasons';
+import StatusOptions from './StatusOptions';
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -34,9 +36,7 @@ const EMPTY = {
   salary_uncertain: false,
   fit: '',
   status: 'new',
-  rejection_reason: '',
-  rejection_other: '',
-  missing_skills: '',
+  reasons: reasonsOf(null),
   proposed_salary: '',
   application_notes: '',
   referred_by: '',
@@ -45,8 +45,6 @@ const EMPTY = {
 };
 
 function formFromJob(job) {
-  const stored = job.rejection_reason || '';
-  const isPreset = stored !== 'Other' && REJECTION_REASONS.includes(stored);
   return {
     title: job.title,
     company: job.company,
@@ -60,9 +58,7 @@ function formFromJob(job) {
     salary_uncertain: job.salary_confidence === 'flag',
     fit: job.fit || '',
     status: job.status,
-    rejection_reason: !stored ? '' : isPreset ? stored : 'Other',
-    rejection_other: stored && !isPreset ? stored : '',
-    missing_skills: job.missing_skills || '',
+    reasons: reasonsOf(job),
     proposed_salary: job.proposed_salary ?? '',
     application_notes: job.application_notes || '',
     referred_by: job.referred_by || '',
@@ -146,14 +142,7 @@ export function JobForm({ jobs, job, companies = [], knownSkills = [], personId,
         fit: form.fit,
         status: form.status,
         note: form.note,
-        rejection_reason:
-          form.status !== 'Not Moving Forward' ? ''
-          : form.rejection_reason === 'Other' ? (form.rejection_other.trim() || 'Other')
-          : form.rejection_reason,
-        missing_skills:
-          form.status === 'Not Moving Forward' && form.rejection_reason === 'Not Qualified'
-            ? parseSkills(form.missing_skills).join(', ')
-            : '',
+        ...(form.status === 'Not Interested' ? reasonFields(form.reasons) : { rejection_reason: '', missing_skills: '' }),
         application_notes: form.application_notes,
         referred_by: form.referred_by.trim(),
         via_recruiter: form.via_recruiter ? 1 : 0,
@@ -357,7 +346,7 @@ export function JobForm({ jobs, job, companies = [], knownSkills = [], personId,
         <label>
           Status
           <select value={form.status} onChange={set('status')}>
-            {STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
+            <StatusOptions />
           </select>
         </label>
         <div className="salary-listed-cell">
@@ -394,31 +383,11 @@ export function JobForm({ jobs, job, companies = [], knownSkills = [], personId,
           <input type="checkbox" checked={form.via_recruiter} onChange={set('via_recruiter')} />
           Working with a recruiter (don't apply myself)
         </label></div>
-        {form.status === 'Not Moving Forward' && (
-          <label>
-            Why not moving forward
-            <select value={form.rejection_reason} onChange={set('rejection_reason')}>
-              <option value="">—</option>
-              {REJECTION_REASONS.map(r => <option key={r} value={r}>{r}</option>)}
-            </select>
-          </label>
-        )}
-        {form.status === 'Not Moving Forward' && form.rejection_reason === 'Other' && (
-          <label className="span-2">
-            Other reason
-            <input value={form.rejection_other} onChange={set('rejection_other')} list={CUSTOM_REASONS_LIST_ID} placeholder="Enter a reason..." />
-          </label>
-        )}
-        {form.status === 'Not Moving Forward' && form.rejection_reason === 'Not Qualified' && (
-          <label className="span-2">
-            Missing skills
-            <SkillsPicker
-              value={form.missing_skills}
-              knownSkills={knownSkills}
-              placeholder="Comma separated, e.g. Kubernetes, Go"
-              onChange={value => setForm(prev => ({ ...prev, missing_skills: value }))}
-            />
-          </label>
+        {form.status === 'Not Interested' && (
+          <div className="span-2">
+            <p className="form-question">Why aren't you interested? Pick all that apply.</p>
+            <ReasonFields job={job} value={form.reasons} knownSkills={knownSkills} onChange={reasons => setForm(prev => ({ ...prev, reasons }))} />
+          </div>
         )}
         {showApplied && (
           <label>

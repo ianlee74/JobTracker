@@ -1,9 +1,11 @@
 import { apiUrl } from './desktop.js';
-// Pipeline (stage) order — also the order of every status drop-down and picker.
-export const STATUSES = ['new', 'Interested', 'Not Interested', 'Applied', 'No Response', 'Interviewing', 'Offer', 'Accepted', 'Declined Offer', 'Rejected', 'Withdrew', 'Not Moving Forward', 'No Longer Available', 'Duplicate'];
-
+import { STATUSES } from '../shared/statuses.js';
+export { DUPLICATE_REASON, REASON_GROUPS, REJECTION_REASONS, STATUSES, STATUS_GROUPS, canonicalStatus, parseReasons, statusName } from '../shared/statuses.js';
 // Statuses that end a job's pipeline without it going anywhere.
-export const CLOSED_STATUSES = ['Not Interested', 'Declined Offer', 'Rejected', 'Withdrew', 'Not Moving Forward', 'No Longer Available', 'Duplicate'];
+export const CLOSED_STATUSES = ['Not Interested', 'Declined Offer', 'Rejected', 'Withdrew', 'No Longer Available', 'Duplicate'];
+
+// The ones a person is still making up their mind about: the job shows its thumbs up and down.
+export const DECIDING_STATUSES = ['new', 'Interested', 'Not Interested'];
 
 // Statuses hidden from the job list unless picked in the status filter.
 export const HIDDEN_STATUSES = ['Duplicate'];
@@ -14,8 +16,6 @@ export const APPLIED_STATUSES = ['Applied', 'No Response', 'Interviewing', 'Offe
 // An "Applied" job with no status change for this long is flagged as a
 // likely "No Response".
 export const STALE_APPLIED_DAYS = 21;
-
-export const REJECTION_REASONS = ['Not Qualified', 'Over Qualified', 'Low Salary', 'Missing Benefits', 'Not Full-Time / Contract', 'Not Remote', 'Location Restricted', 'Location / Commute', 'Too Much Travel', 'Not Interested in Company', 'Already Applied / Cooldown', 'Not a Job Posting', 'Other'];
 
 // The <datalist> of free-text reasons already used, rendered once by App and
 // offered on every "Other" reason box so the same idea gets the same words.
@@ -175,11 +175,7 @@ export function docsReady(job) {
 export const READY_BADGE_STATUSES = ['new', 'Interested'];
 
 // Each status colour is a CSS variable (--status-<name> in styles.css), so it follows the theme.
-const COLORED_STATUSES = [
-  "new", "Interested", "Not Interested", "Applied", "No Response", "Interviewing", "Offer", "Accepted",
-  "Declined Offer", "Rejected", "Withdrew", "Not Moving Forward", "No Longer Available", "Duplicate",
-];
 export const statusVar = (status: string) => `--status-${status.toLowerCase().replace(/ /g, "-")}`;
 export const STATUS_COLORS: Record<string, string> = Object.fromEntries(
-  COLORED_STATUSES.map(s => [s, `var(${statusVar(s)})`]),
+  STATUSES.map(s => [s, `var(${statusVar(s)})`]),
 );

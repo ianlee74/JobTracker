@@ -7,43 +7,29 @@ import { dataDir, files } from './paths.js';
 import { prepareHome } from './private-copy.js';
 import { parseSalary } from '../shared/salary.js';
 import { serializeCriteria } from '../shared/search-criteria.js';
+import { backupDatabase } from './import.js';
+import { DUPLICATE_REASON, STATUSES, canonicalStatus, joinReasons, parseReasons } from '../shared/statuses.js';
 
 prepareHome();
 const DATA_DIR = dataDir();
 export const DB_PATH = files.db();
 
 // Pipeline order (also the UI's sort order). "Not Interested" is the
-// candidate passing on a job up front, with no reason needed; "Not Moving
-// Forward" is the candidate passing on a job for a stated reason;
+// candidate passing on a job, with any reasons in rejection_reason;
 // "Rejected" is the employer passing on them;
 // "Withdrew" is the candidate dropping out after applying. "No Response" is an
 // application that has gone quiet. "Duplicate" is a second copy of a job
 // already tracked (another URL for the same req); it is kept rather than
 // deleted so the daily search's URL dedupe keeps skipping it.
-export const STATUSES = ['new', 'Interested', 'Not Interested', 'Applied', 'No Response', 'Interviewing', 'Offer', 'Accepted', 'Declined Offer', 'Rejected', 'Withdrew', 'Not Moving Forward', 'No Longer Available', 'Duplicate'];
+export { STATUSES, REJECTION_REASONS } from '../shared/statuses.js';
 
-// Preset reasons for "Not Moving Forward"; a custom free-text reason is also
-// allowed (the UI files it under "Other").
-export const REJECTION_REASONS = ['Not Qualified', 'Over Qualified', 'Low Salary', 'Missing Benefits', 'Not Full-Time / Contract', 'Not Remote', 'Location Restricted', 'Location / Commute', 'Too Much Travel', 'Not Interested in Company', 'Already Applied / Cooldown', 'Not a Job Posting', 'Other'];
-
-// Retired preset names, still accepted from older callers (skills, emails).
-const REJECTION_REASON_ALIASES = { 'not interested in location': 'Location / Commute' };
-
-// "Not Interested" used to be a "Not Moving Forward" reason; it is now a
-// status of its own. Older callers (skills, emails) that still send that
-// combination get the new status instead.
-function foldNotInterested(status, reason) {
-  return status === 'Not Moving Forward' && String(reason ?? '').trim().toLowerCase() === 'not interested'
-    ? 'Not Interested'
-    : status;
-}
-
-// Canonicalize a reason against the presets (case-insensitive, plus retired
-// names); anything else is kept as trimmed free text.
-export function normalizeRejectionReason(reason) {
-  const text = String(reason ?? '').trim();
-  const key = text.toLowerCase();
-  return REJECTION_REASONS.find(r => r.toLowerCase() === key) ?? REJECTION_REASON_ALIASES[key] ?? text;
+// The status and reasons a job ends up with. Reasons only go with "Not Interested", and a duplicate
+// post given as the reason makes the job a "Duplicate".
+function passedOn(status, reason) {
+  status = canonicalStatus(status);
+  if (status !== 'Not Interested') return { status, reasons: [] as string[] };
+  const reasons = parseReasons(reason);
+  return reasons.includes(DUPLICATE_REASON) ? { status: 'Duplicate', reasons: [] as string[] } : { status, reasons };
 }
 
 // Skills a "Not Qualified" job asked for that the candidate lacks. Stored as a
@@ -98,6 +84,16 @@ export const WORK_MODES = ['Remote', 'Hybrid', 'On-site'];
 export function normalizeWorkMode(value) {
   const key = (v) => String(v ?? '').toLowerCase().replace(/[^a-z]/g, '');
   return WORK_MODES.find(m => key(m) === key(value)) ?? '';
+}
+
+// Skills a posting asks for (jobs.posting_skills), one per line, required ones first. known: skills
+// already used, whose spelling is kept. A comma would split one in missing_skills, so it becomes a slash.
+const MAX_POSTING_SKILLS = 15;
+export function normalizePostingSkills(value, known: string[] = []) {
+  const list = Array.isArray(value) ? value : String(value ?? '').split(/[\n,]/);
+  const spelling = new Map(known.map(k => [k.toLowerCase(), k]));
+  return parseQuestions(list.map(v => String(v ?? '').replace(/\s*[,\n]\s*/g, '/'))).slice(0, MAX_POSTING_SKILLS)
+    .map(k => spelling.get(k.toLowerCase()) ?? k).join('\n');
 }
 
 // Job boards (companies.job_boards) are the places a company's openings are
@@ -532,6 +528,11 @@ if (!db.prepare('SELECT 1 FROM people LIMIT 1').get()) {
   for (const col of ['summary', 'expectations', 'work_mode', 'travel']) {
     if (!cols.includes(col)) db.exec(`ALTER TABLE jobs ADD COLUMN ${col} TEXT NOT NULL DEFAULT ''`);
   }
+}
+
+// Migration: posting_skills, the skills the posting asks for, one per line; '' = not known.
+if (!db.prepare('PRAGMA table_info(jobs)').all().some(c => c.name === 'posting_skills')) {
+  db.exec("ALTER TABLE jobs ADD COLUMN posting_skills TEXT NOT NULL DEFAULT ''");
 }
 
 // Migration: more company profile fields. ticker is the stock symbol of a
@@ -1087,6 +1088,41 @@ if (!db.prepare("SELECT 1 FROM settings WHERE key = 'migration.status_history'")
   }
 }
 
+// Migration: "Not Moving Forward" became part of "Not Interested". Not once but whenever such jobs
+// exist: an older copy of the app or its MCP server can still write to this file. The rename keeps
+// every reason, note and date, and the rows the status trigger adds for it are taken out again.
+{
+  const isOld = "status = 'Not Moving Forward'";
+  const count = (where) => db.prepare(`SELECT COUNT(*) AS n FROM jobs WHERE ${where}`).get().n;
+  if (count(isOld)) {
+    try {
+      backupDatabase(DB_PATH, path.join(DATA_DIR, 'backups'));
+    } catch (err) {
+      // The change below is all or nothing, so a full disk needn't keep the app from starting.
+      console.error(`[db] no backup before merging statuses: ${err.message}`);
+    }
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const [total, old, passed] = [count('1'), count(isOld), count("status = 'Not Interested'")];
+      const lastRow = db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM job_status_history').get().id;
+      const rows = db.prepare(`SELECT id, rejection_reason FROM jobs WHERE ${isOld}`).all();
+      const rename = db.prepare("UPDATE jobs SET status = 'Not Interested', rejection_reason = ? WHERE id = ?");
+      for (const row of rows) rename.run(joinReasons(row.rejection_reason), row.id);
+      db.prepare('DELETE FROM job_status_history WHERE id > ?').run(lastRow);
+      db.exec(`UPDATE job_status_history SET status = 'Not Interested' WHERE ${isOld};
+        UPDATE job_emails SET status_before = 'Not Interested' WHERE status_before = 'Not Moving Forward';
+        UPDATE job_emails SET status_after = 'Not Interested' WHERE status_after = 'Not Moving Forward';`);
+      if (count('1') !== total || count(isOld) || count("status = 'Not Interested'") !== old + passed) {
+        throw new Error('Merging "Not Moving Forward" into "Not Interested" did not add up, so nothing was changed.');
+      }
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+}
+
 export function addPerson(name) {
   name = String(name ?? '').trim();
   if (!name) throw new Error('Person name is required');
@@ -1200,7 +1236,7 @@ export function listJobs({ personId, status, company, level, q, since, until, li
   }
   if (personId != null) { where.push('person_id = ?'); params.push(personId); }
   // status accepts one value or an array (any-of match).
-  const statuses = (Array.isArray(status) ? status : [status]).filter(Boolean);
+  const statuses = [...new Set((Array.isArray(status) ? status : [status]).filter(Boolean).map(canonicalStatus))];
   if (statuses.length) { where.push(`status IN (${statuses.map(() => '?').join(', ')})`); params.push(...statuses); }
   if (company) { where.push('company LIKE ?'); params.push(`%${company}%`); }
   if (level) { where.push('level = ?'); params.push(level); }
@@ -1279,21 +1315,20 @@ function matchKey(text) {
 // can safely re-send an old suggestion without clobbering its status/note).
 // Each job may carry its own person_id; defaultPersonId covers the rest.
 // With skipPreviouslyRejected, a job is also skipped when the person already has
-// the same title at the same company marked "Not Interested" or "Not Moving
-// Forward" — job boards
+// the same title at the same company marked "Not Interested" — job boards
 // repost the same role under new URLs, and a search run shouldn't resurface it.
 export function addJobs(jobs, defaultPersonId, { skipPreviouslyRejected = false }: any = {}) {
   const rejectedKeys = new Map(); // personId -> Set of "company|title" keys
   const rejectedFor = (personId) => {
     if (!rejectedKeys.has(personId)) {
-      const rows = db.prepare(`SELECT company, title FROM jobs WHERE person_id = ? AND status IN ('Not Interested', 'Not Moving Forward')`).all(personId);
+      const rows = db.prepare(`SELECT company, title FROM jobs WHERE person_id = ? AND status = 'Not Interested'`).all(personId);
       rejectedKeys.set(personId, new Set(rows.map(r => `${matchKey(r.company)}|${matchKey(r.title)}`)));
     }
     return rejectedKeys.get(personId);
   };
   const insert = db.prepare(`
-    INSERT INTO jobs (person_id, date_found, title, company, url, category, salary, salary_min, salary_max, salary_confidence, fit, status, note, level, rejection_reason, missing_skills, proposed_salary, application_notes, referred_by, via_recruiter, summary, expectations, work_mode, travel, availability_checked_at, status_changed_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    INSERT INTO jobs (person_id, date_found, title, company, url, category, salary, salary_min, salary_max, salary_confidence, fit, status, note, level, rejection_reason, missing_skills, proposed_salary, application_notes, referred_by, via_recruiter, summary, expectations, work_mode, travel, posting_skills, availability_checked_at, status_changed_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
     ON CONFLICT(person_id, url) DO NOTHING
   `);
   const results: any = { added: 0, skipped: 0, skippedRejected: [], jobs: [] };
@@ -1306,8 +1341,8 @@ export function addJobs(jobs, defaultPersonId, { skipPreviouslyRejected = false 
       results.skippedRejected.push({ title: job.title, company: job.company, url: job.url });
       continue;
     }
-    const status = foldNotInterested(STATUSES.includes(job.status) ? job.status : 'new', job.rejection_reason);
-    const reason = status === 'Not Moving Forward' ? normalizeRejectionReason(job.rejection_reason) : '';
+    const asked = canonicalStatus(job.status);
+    const { status, reasons } = passedOn(STATUSES.includes(asked) ? asked : 'new', job.rejection_reason);
     const level = job.level ? normalizeLevel(job.level) : classifyLevel(job.title);
     // An explicitly supplied range wins; otherwise parse it from the salary string.
     const range = job.salary_min != null || job.salary_max != null
@@ -1329,8 +1364,8 @@ export function addJobs(jobs, defaultPersonId, { skipPreviouslyRejected = false 
       status,
       job.note || '',
       level,
-      reason,
-      reason === 'Not Qualified' ? normalizeSkills(job.missing_skills) : '',
+      reasons.join('\n'),
+      reasons.includes('Not Qualified') ? normalizeSkills(job.missing_skills) : '',
       normalizeProposedSalary(job.proposed_salary),
       job.application_notes || '',
       referredBy,
@@ -1339,6 +1374,7 @@ export function addJobs(jobs, defaultPersonId, { skipPreviouslyRejected = false 
       normalizeQuestions(job.expectations),
       normalizeWorkMode(job.work_mode),
       String(job.travel ?? '').trim(),
+      normalizePostingSkills(job.posting_skills, listMissingSkills()),
       // Whoever adds a job has just seen its posting, unless they say it was found earlier.
       !job.date_found || job.date_found >= new Date().toLocaleDateString('en-CA') ? new Date().toISOString() : ''
     );
@@ -1356,7 +1392,7 @@ export function addJobs(jobs, defaultPersonId, { skipPreviouslyRejected = false 
   return results;
 }
 
-const EDITABLE_FIELDS = ['person_id', 'date_found', 'title', 'company', 'url', 'category', 'salary', 'salary_min', 'salary_max', 'salary_confidence', 'fit', 'status', 'note', 'user_note', 'level', 'rejection_reason', 'missing_skills', 'proposed_salary', 'application_notes', 'referred_by', 'via_recruiter', 'summary', 'expectations', 'work_mode', 'travel'];
+const EDITABLE_FIELDS = ['person_id', 'date_found', 'title', 'company', 'url', 'category', 'salary', 'salary_min', 'salary_max', 'salary_confidence', 'fit', 'status', 'note', 'user_note', 'level', 'rejection_reason', 'missing_skills', 'proposed_salary', 'application_notes', 'referred_by', 'via_recruiter', 'summary', 'expectations', 'work_mode', 'travel', 'posting_skills'];
 
 // The subset of job fields a non-admin user may change on their own jobs.
 // The application details and the referral belong to the candidate — they're
@@ -1366,6 +1402,7 @@ export const USER_EDITABLE_JOB_FIELDS = ['status', 'rejection_reason', 'missing_
 export function updateJob({ id, url, personId }: any, fields) {
   const job = getJob({ id, url, personId });
   if (!job) return null;
+  if (fields.status) fields = { ...fields, status: canonicalStatus(fields.status) };
   if (fields.status && !STATUSES.includes(fields.status)) {
     throw new Error(`Invalid status "${fields.status}". Valid statuses: ${STATUSES.join(', ')}`);
   }
@@ -1379,31 +1416,19 @@ export function updateJob({ id, url, personId }: any, fields) {
     fields = { ...fields, salary_min: min, salary_max: max };
   }
   if (fields.level) fields = { ...fields, level: normalizeLevel(fields.level) };
-  if ('rejection_reason' in fields) {
-    const folded = foldNotInterested(fields.status || job.status, fields.rejection_reason);
-    if (folded !== (fields.status || job.status)) fields = { ...fields, status: folded };
-  }
-  // The reason only applies to "Not Moving Forward"; clear it when the job
-  // moves (back) to any other status.
-  if (fields.status && fields.status !== 'Not Moving Forward') {
-    fields = { ...fields, rejection_reason: '' };
-  } else if ('rejection_reason' in fields) {
-    fields = { ...fields, rejection_reason: normalizeRejectionReason(fields.rejection_reason) };
-  }
+  // Reasons only go with "Not Interested": any other status clears them, and the missing skills
+  // go when "Not Qualified" isn't one of the reasons.
+  const { status, reasons } = passedOn(fields.status || job.status, 'rejection_reason' in fields ? fields.rejection_reason : job.rejection_reason);
+  if (fields.status || status !== job.status) fields = { ...fields, status };
+  fields = { ...fields, rejection_reason: reasons.join('\n') };
+  if (!reasons.includes('Not Qualified')) fields = { ...fields, missing_skills: '' };
+  else if ('missing_skills' in fields) fields = { ...fields, missing_skills: normalizeSkills(fields.missing_skills) };
   if (fields.status && fields.status !== job.status) {
     fields = { ...fields, status_changed_at: new Date().toISOString() };
     // Reopening a closed job says that it is open after all, so it isn't checked again right away.
     if (job.status === 'No Longer Available') fields = { ...fields, availability_checked_at: fields.status_changed_at, availability_note: '' };
   }
   if (fields.url && fields.url !== job.url) fields = { ...fields, availability_checked_at: '', availability_note: '' };
-  // Missing skills only make sense for a "Not Qualified" rejection; clear them
-  // whenever the job's (resulting) status/reason is anything else.
-  const reason = 'rejection_reason' in fields ? fields.rejection_reason : job.rejection_reason;
-  if ((fields.status || job.status) !== 'Not Moving Forward' || reason !== 'Not Qualified') {
-    fields = { ...fields, missing_skills: '' };
-  } else if ('missing_skills' in fields) {
-    fields = { ...fields, missing_skills: normalizeSkills(fields.missing_skills) };
-  }
   // Application details are deliberately kept across status changes (see the
   // migration comment); only their shape is normalized here.
   if ('proposed_salary' in fields) {
@@ -1419,6 +1444,7 @@ export function updateJob({ id, url, personId }: any, fields) {
     fields = { ...fields, via_recruiter: fields.via_recruiter ? 1 : 0 };
   }
   if ('expectations' in fields) fields = { ...fields, expectations: normalizeQuestions(fields.expectations) };
+  if ('posting_skills' in fields) fields = { ...fields, posting_skills: normalizePostingSkills(fields.posting_skills, listMissingSkills()) };
   if ('work_mode' in fields) fields = { ...fields, work_mode: normalizeWorkMode(fields.work_mode) };
   const updates = Object.entries(touch(fields)).filter(([k]) => EDITABLE_FIELDS.includes(k) || ['updated_at', 'status_changed_at', 'availability_checked_at', 'availability_note'].includes(k));
   if (!updates.length) return job;

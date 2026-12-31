@@ -2,10 +2,12 @@ import CompanyMark from './CompanyMark';
 import React, { useEffect, useRef, useState } from 'react';
 import JobTable, {
   AppliedDetails, DOC_KINDS, DocLinks, JobSummary, NoteInput, RECRUITER_HINT, ReadOnlyNote, RecruiterTag, ReferredBy,
-  RejectionReason, StatusPicker, UploadDocButton,
+  StatusPicker, UploadDocButton,
 } from './JobTable';
+import PassReasons from './PassReasons';
+import { reasonText } from './reasons';
 import {
-  APPLIED_STATUSES, LEVELS, READY_BADGE_STATUSES, STALE_APPLIED_DAYS, STATUS_COLORS, addedTitle, docKindsOf, docsReady,
+  APPLIED_STATUSES, DECIDING_STATUSES, LEVELS, READY_BADGE_STATUSES, STALE_APPLIED_DAYS, STATUS_COLORS, addedTitle, docKindsOf, docsReady,
   formatSalaryRange, formatShortDate, formatWhen, isRecentlyAdded, jobHref,
 } from './constants';
 import { GENERATE_HINT, GENERATE_LABEL, GENERATE_PLACEHOLDER, generateWhat } from './GenerateForm';
@@ -190,15 +192,11 @@ function Apply({ job, opened, onOpened, onUpdate }: any) {
 }
 
 function Overview({ job, actions }: any) {
-  const { isAdmin, onUpdate, onPromptDone, promptIds, knownSkills, companyReferrals } = actions;
+  const { isAdmin, onUpdate, onPromptDone, promptIds, companyReferrals } = actions;
   const days = Math.floor((Date.now() - Date.parse(job.status_changed_at)) / 86400000);
   const applied = APPLIED_STATUSES.includes(job.status) || job.proposed_salary != null || job.application_notes;
   const askingDetails = promptIds.has(job.id) && job.status === 'Applied';
   return <>
-    {job.status === 'Not Moving Forward' && <section className="detail-section">
-      <h3>Reason</h3>
-      <RejectionReason job={job} knownSkills={knownSkills} onUpdate={onUpdate} onDone={onPromptDone} />
-    </section>}
     {job.status === 'Applied' && days >= STALE_APPLIED_DAYS &&
       <button className="stale-applied" onClick={() => onUpdate(job.id, { status: 'No Response' })}>
         No reply in {days} days · Mark No Response
@@ -282,6 +280,27 @@ function Detail({ job, actions }: any) {
   const notStated = job.summary ? 'Not stated' : '—'; // the posting was read, or not yet
   useEffect(() => { if (prompt) setTab('Overview'); }, [prompt, job.status]);
   const applyRow = actions.applyRows.get(job.id);
+  // The thumbs. The questions are open after Not interested, or once the drop-down says so (prompt).
+  const [asking, setAsking] = useState(false);
+  const [deciding, setDeciding] = useState(false);
+  const passed = job.status === 'Not Interested';
+  const askWhy = asking || (prompt && passed);
+  const scroll = useRef<any>(null);
+  useEffect(() => { if (askWhy && scroll.current) scroll.current.scrollTop = 0; }, [askWhy]);
+  // Going to another job without answering keeps the status, with no reason.
+  const unanswered = useRef<any>(null);
+  unanswered.current = prompt && passed ? () => actions.onPromptDone(job.id) : null;
+  useEffect(() => () => unanswered.current?.(), []);
+  const like = async () => {
+    if (job.status === 'Interested') return setAsking(false);
+    setDeciding(true);
+    const wasNew = job.status === 'new';
+    const saved = await actions.onDecide(job, { status: 'Interested', rejection_reason: '', missing_skills: '' });
+    setDeciding(false);
+    if (!saved) return;
+    setAsking(false);
+    if (wasNew) setTab('Documents');
+  };
   // New → Interested opens the Documents tab once the change saves: its
   // documents are being written (App's autoDocs).
   const onStatusUpdate = (id, fields) => {
@@ -303,7 +322,10 @@ function Detail({ job, actions }: any) {
           <button className="icon-btn favorite" title="Favorite company" aria-pressed={favorite} onClick={() => onFavorite(job.company)}><Icon name="star" /></button>
         </div>
         <div className="job-actions">
-          <StatusPicker job={job} onUpdate={onStatusUpdate}onStatusFocus={id => { actions.onSelect(id); actions.onStatusFocus(id); }} onStatusBlur={actions.onStatusBlur} />
+          {DECIDING_STATUSES.includes(job.status) && <div className="decide" role="group" aria-label="Are you interested in this job?">
+            <button type="button" className="like" aria-pressed={job.status === 'Interested' && !askWhy} disabled={deciding} onClick={like}><Icon name="thumb-up" />Interested</button>
+            <button type="button" className="pass" aria-pressed={passed || askWhy} disabled={deciding} onClick={() => setAsking(true)}><Icon name="thumb-down" />Not interested</button>
+          </div>}
           {isAdmin && <button className="icon-btn" title="Edit job" onClick={() => onEdit(job)}><Icon name="edit" /></button>}
           <details onToggle={() => setMenuToggles(n => n + 1)} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false; }}
             onKeyDown={e => { if (e.key === 'Escape') e.currentTarget.open = false; }}>
@@ -318,12 +340,21 @@ function Detail({ job, actions }: any) {
       </div>
       {flaggedCompanies.has(job.company) && <p className="ni-notice">Company marked Not Interested</p>}
       <h2>{posting ? <a href={posting} target="_blank" rel="noopener noreferrer">{job.title}</a> : job.title}</h2>
-      <p className="detail-number" title="Job number, for referring to this job when talking to Claude">#{job.id}</p>
+      <div className="detail-number"><span title="Job number, for referring to this job when talking to Claude">#{job.id}</span>
+        <label>Status <StatusPicker job={job} onUpdate={onStatusUpdate} onStatusFocus={id => { actions.onSelect(id); actions.onStatusFocus(id); }} onStatusBlur={actions.onStatusBlur} /></label>
+      </div>
       {job.emails_to_verify > 0 && <p className="apply-line"><EmailTag job={job} /> <button type="button" className="link-btn" onClick={() => setTab('Emails')}>Read and verify it</button></p>}
       {applyTag(applyRow) && <p className="apply-line"><ApplyTag row={applyRow} /> {applyTag(applyRow)?.title}</p>}
       {job.via_recruiter ? <p className="apply-line"><RecruiterTag job={job} /> {RECRUITER_HINT}.</p> : null}
     </div>
-    <div className="detail-scroll">
+    <div className="detail-scroll" ref={scroll}>
+      {askWhy ? <PassReasons job={job} actions={actions} focus={asking} onClose={() => setAsking(false)}
+        onCancel={() => { setAsking(false); if (prompt && passed) actions.onCancelReasons(job); }} /> : <>
+      {passed && <section className="why-passed">
+        <h3>Why you passed</h3>
+        <p>{reasonText(job) || 'No reason given'}</p>
+        <button type="button" className="link-btn" onClick={() => setAsking(true)}>Change the reasons</button>
+      </section>}
       <dl className="facts">
         <div><Icon name="Jobs" /><dt>Salary</dt><dd title={job.salary}>{salary}{job.salary_confidence === 'flag' && <small> (estimated)</small>}</dd></div>
         <div><Icon name="layers" /><dt>Level</dt><dd>
@@ -341,7 +372,7 @@ function Detail({ job, actions }: any) {
         title={job.via_recruiter ? 'Open the original job posting to read the full description' : 'Open the original job posting to read the full description or apply'}>
         <Icon name="link" />{job.via_recruiter ? 'View job posting ↗' : 'View job posting & apply ↗'}</a>
         <button type="button" className="clear-btn" disabled={summarizing || !actions.canSummarize} onClick={() => actions.onSummarize(job)}
-          title={actions.canSummarize ? 'Claude reads the posting and fills in the summary, expectations, workplace and travel' : 'Turn on an AI provider in Settings → AI first'}>
+          title={actions.canSummarize ? 'Claude reads the posting and fills in the summary, expectations, workplace, travel and skills' : 'Turn on an AI provider in Settings → AI first'}>
           {summarizing ? '⏳ Reading the posting…' : job.summary ? '✨ Summarize again' : '✨ Summarize'}
         </button>
       </div>}
@@ -357,6 +388,7 @@ function Detail({ job, actions }: any) {
       {tab === 'Interviews' && <Interviews job={job} onOpen={actions.onOpenInterviews} />}
       {tab === 'Emails' && <JobEmails job={job} jobs={actions.allJobs} personId={actions.personId} onOpenSettings={actions.onOpenSettings} />}
       {tab === 'Apply' && <Apply job={job} opened={applyOpened} onOpened={() => setApplyOpened(true)} onUpdate={onUpdate} />}
+      </>}
     </div>
   </article>;
 }

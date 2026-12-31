@@ -1,3 +1,5 @@
+import { parseReasons } from "./statuses.js";
+
 /**
  * The numbers on the Analytics page. Pure: core reads the rows, the page picks the period, and days
  * are the viewer's own (a job marked Applied at 11 PM counts for that day, not for UTC's).
@@ -81,6 +83,7 @@ const funnel = (jobs: AnalyticsJob[]): Funnel => ({
   offers: jobs.filter(j => j.offer_at).length,
 });
 
+const MAX_REASONS = 8;
 const tally = (names: string[]) => {
   const counts = new Map<string, number>();
   for (const n of names) counts.set(n, (counts.get(n) ?? 0) + 1);
@@ -123,6 +126,8 @@ export function summarize(jobs: AnalyticsJob[], days: number | null, now = new D
   const mid = waits.length >> 1;
   const medianWait = waits.length ? (waits.length % 2 ? waits[mid] : Math.round((waits[mid - 1] + waits[mid]) / 2)) : null;
 
+  const passed = found.filter(j => j.status === "Not Interested");
+  const unexplained = passed.filter(j => !j.rejection_reason).length;
   const source = (j: AnalyticsJob) => (j.referred_by ? "Referral" : j.via_recruiter ? "Recruiter" : "Applied directly");
   return {
     found: found.length,
@@ -137,6 +142,11 @@ export function summarize(jobs: AnalyticsJob[], days: number | null, now = new D
     statuses: tally(sent.map(j => j.status)),
     sources: ["Referral", "Recruiter", "Applied directly"]
       .map(name => ({ name, ...funnel(sent.filter(j => source(j) === name)) })).filter(s => s.applied),
-    reasons: tally(found.filter(j => j.status === "Not Moving Forward").map(j => j.rejection_reason || "No reason given")),
+    passed: passed.length,
+    /** A job counts under each of its reasons. The most common ones, then the jobs without any. */
+    reasons: [
+      ...tally(passed.flatMap(j => parseReasons(j.rejection_reason))).slice(0, MAX_REASONS),
+      ...(unexplained ? [{ name: "No reason given", count: unexplained }] : []),
+    ],
   };
 }
