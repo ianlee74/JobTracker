@@ -53,14 +53,15 @@ function namesSaid(m: Pick<MailMessage, 'fromName' | 'fromAddress' | 'subject'>,
 const JOB_WORDS = /\b(?:appl(?:y|ied|ying|ication|icant)|interview|position|role|candida(?:te|cy)|recruit\w*|hiring|talent|assessment|offer|resume)\b/i;
 
 /**
- * The person's jobs at the companies an email names or comes from, the ones applied to first.
+ * The person's jobs at the companies an email names or comes from, the ones applied to first
+ * and the ones passed on last.
  * upfront: the sender or the subject says the company, not only the text.
  * job.short_name: they say only the start of its name, so it may be another company.
  */
 function jobsNamedIn(personId: number, m: Pick<MailMessage, 'fromName' | 'fromAddress' | 'subject' | 'body'>): { job: any; upfront: boolean }[] {
   const jobs = db.prepare(`SELECT jobs.id, jobs.title, jobs.company, jobs.status, c.website FROM jobs LEFT JOIN companies c ON c.name = jobs.company
-    WHERE person_id = ? AND status NOT IN ('Not Interested', 'Duplicate')
-    ORDER BY status IN ('new', 'Interested', 'Not Moving Forward', 'No Longer Available'), jobs.id DESC`).all(personId);
+    WHERE person_id = ? AND status != 'Duplicate'
+    ORDER BY CASE WHEN status = 'Not Interested' THEN 2 WHEN status IN ('new', 'Interested', 'No Longer Available') THEN 1 ELSE 0 END, jobs.id DESC`).all(personId);
   const head = ` ${plain(`${m.fromName} ${m.subject}`)} `;
   const text = ` ${plain(`${m.fromName} ${m.subject} ${m.body}`)} `;
   const [local = '', domain = ''] = m.fromAddress.toLowerCase().split('@');

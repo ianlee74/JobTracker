@@ -24,7 +24,7 @@ const resume = path.join(home, "resume.md");
 fs.writeFileSync(resume, "# Ann Example, Rust developer");
 db.updatePerson(ann.id, { resume_path: resume, search_profile: "Backend engineer in Nashville", search_criteria: { travel: "10" }, search_requirements: "No clearance" });
 
-const reply = { readable: true, problem: "", summary: "Builds  billing.", expectations: ["- On-call weekly", "On-call weekly", "Needs Go"], work_mode: "on site", travel: "Up to 25%" };
+const reply = { readable: true, problem: "", summary: "Builds  billing.", expectations: ["- On-call weekly", "On-call weekly", "Needs Go"], work_mode: "on site", travel: "Up to 25%", skills: ["go", "Rust, Tokio", "Go"] };
 const says = (o: object) => generate.mockResolvedValue({ text: "```json\n" + JSON.stringify(o) + "\n```" });
 let n = 0;
 const addJob = (fields = {}, owner = ann.id) => db.addJobs([{ title: `Role ${++n}`, company: "Acme", url: `https://example.com/s/${n}`, status: "Interested", ...fields }], owner).jobs[0].id;
@@ -39,7 +39,7 @@ beforeEach(() => {
 test("reads the posting against the person's profile and resume, and saves only the summary fields", async () => {
   const id = addJob({ fit: "Good match", note: "mine" });
   const job = await s.summarizeJob(id);
-  expect(job).toMatchObject({ summary: "Builds billing.", expectations: "On-call weekly\nNeeds Go", work_mode: "On-site", travel: "Up to 25%", fit: "Good match", note: "mine", status: "Interested" });
+  expect(job).toMatchObject({ summary: "Builds billing.", expectations: "On-call weekly\nNeeds Go", work_mode: "On-site", travel: "Up to 25%", posting_skills: "go\nRust/Tokio", fit: "Good match", note: "mine", status: "Interested" });
   const req = generate.mock.calls[0]![0];
   expect(req.instruction).toContain("Backend engineer in Nashville");
   expect(req.instruction).toContain("- Travel of no more than 10%\nNo clearance");

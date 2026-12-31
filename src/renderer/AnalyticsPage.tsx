@@ -189,7 +189,10 @@ export default function AnalyticsPage({ personId, personName, shared }: any) {
               </section>
               <section className="chart-card">
                 <h2>Why jobs were passed over</h2>
-                {s.reasons.length ? <Bars rows={s.reasons.slice(0, 6)} /> : <p className="settings-hint">No jobs marked Not Moving Forward in this period.</p>}
+                {s.passed ? <>
+                  <p className="settings-hint">{jobsText(s.passed)}{s.reasons.reduce((n, r) => n + r.count, 0) > s.passed && '. A job with two reasons counts under both.'}</p>
+                  <Bars rows={s.reasons} />
+                </> : <p className="settings-hint">No jobs marked Not Interested in this period.</p>}
               </section>
             </div>
           )}

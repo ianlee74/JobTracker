@@ -9,7 +9,7 @@ import { ASSISTANT_WIDTH, bulkTargets, canSelect, stillWantsDocs, unfinished, wa
 import { apiUrl, callError, desktop, onDbChanged } from './desktop';
 import EmailsPage, { EmailsNotice } from './JobEmails';
 import SearchesPage from './SearchesPage';
-import { STATUSES, HIDDEN_STATUSES, STATUS_COLORS, LEVELS, REJECTION_REASONS, CUSTOM_REASONS_LIST_ID, docsReady, parseSkills, parseNames } from './constants';
+import { STATUSES, canonicalStatus, parseReasons, statusName, HIDDEN_STATUSES, STATUS_COLORS, LEVELS, REJECTION_REASONS, CUSTOM_REASONS_LIST_ID, docsReady, parseSkills, parseNames } from './constants';
 import JobBrowser from './JobBrowser';
 import Icon from './Icon';
 import AnalyticsPage from './AnalyticsPage';
@@ -85,7 +85,7 @@ function loadSavedFilters() {
     const saved = JSON.parse(localStorage.getItem(FILTERS_STORAGE_KEY) || '{}');
     return {
       statusFilters: Array.isArray(saved.statusFilters)
-        ? saved.statusFilters.filter(s => STATUSES.includes(s))
+        ? [...new Set(saved.statusFilters.map(canonicalStatus))].filter((s): s is string => STATUSES.includes(s as string))
         : [],
       levelFilter: typeof saved.levelFilter === 'string' ? saved.levelFilter : '',
       textFilter: typeof saved.textFilter === 'string' ? saved.textFilter : '',
@@ -169,7 +169,7 @@ function FilterFlyout({
                     onChange={() => onToggleStatus(s)}
                   />
                   <span className="multi-select-dot" style={{ background: STATUS_COLORS[s] }} />
-                  {s}
+                  {statusName(s)}
                 </label>
               ))}
             </div>
@@ -334,8 +334,7 @@ export default function App() {
     return off;
   }, [personId]);
   // Jobs whose status was just changed here and whose follow-up prompt is
-  // still open: "Not Moving Forward" until a rejection reason has been chosen
-  // (and the custom text entered when "Other" is picked); "Applied" until the
+  // still open: "Not Interested" until the reasons are saved or skipped; "Applied" until the
   // application-details prompt is dismissed. They stay visible even when the
   // status filter would hide them.
   const [pinnedIds, setPinnedIds] = useState(new Set<any>());
@@ -346,6 +345,18 @@ export default function App() {
   // on screen until the drop-down loses focus — otherwise an in-between
   // status the filter hides would pull the row away mid-choice.
   const [heldIds, setHeldIds] = useState(new Set<any>());
+  // A job as it was before its drop-down got focus, and before it was marked Not Interested there:
+  // what Cancel and Undo go back to.
+  const beforeHold = useRef(new Map());
+  const beforePass = useRef(new Map());
+  // The last decision, for its Undo message: { job (as it was), hidden and favorite (its company), text }.
+  const [decided, setDecided] = useState<any>(null);
+  useEffect(() => {
+    if (!decided) return undefined;
+    const timer = setTimeout(() => setDecided(null), 10_000);
+    return () => clearTimeout(timer);
+  }, [decided]);
+  useEffect(() => setDecided(null), [personId]);
   // Per-job chain of in-flight updates, so rapid status changes reach the
   // server (and come back) in the order they were made.
   const updateQueues = useRef(new Map());
@@ -459,9 +470,12 @@ export default function App() {
   // Suggestions for the missing-skills prompt: the server's list plus anything
   // entered since the last refresh (inline edits only update the local job).
   const skillOptions = useMemo(() => {
-    const local = jobs.map(j => j.missing_skills || '').filter(Boolean).join(',');
-    return parseSkills([...knownSkills, local].join(','))
-      .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+    const local = jobs.flatMap(j => parseSkills(j.missing_skills));
+    const uses = new Map<string, number>();
+    for (const s of local) uses.set(s.toLowerCase(), (uses.get(s.toLowerCase()) ?? 0) + 1);
+    const count = (s) => uses.get(s.toLowerCase()) ?? 0;
+    return parseSkills([...knownSkills, ...local].join(','))
+      .sort((a, b) => count(b) - count(a) || a.localeCompare(b, undefined, { sensitivity: 'base' }));
   }, [knownSkills, jobs]);
 
   // Free-text "Other" reasons already used, most used first, for the
@@ -469,8 +483,7 @@ export default function App() {
   const customReasons = useMemo(() => {
     const counts = new Map();
     for (const j of jobs) {
-      const r = (j.rejection_reason || '').trim();
-      if (j.status === 'Not Moving Forward' && r && !REJECTION_REASONS.includes(r)) counts.set(r, (counts.get(r) || 0) + 1);
+      for (const r of parseReasons(j.rejection_reason)) if (!REJECTION_REASONS.includes(r)) counts.set(r, (counts.get(r) || 0) + 1);
     }
     return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([r]) => r);
   }, [jobs]);
@@ -518,15 +531,17 @@ export default function App() {
     else switchPerson(Number(value));
   }));
 
-  const handleUpdate = async (id, fields) => {
+  // onSaved runs together with the list's own change, so the two show at once.
+  const handleUpdate = async (id, fields, onSaved?: () => void) => {
+    const before = latest.current.jobs.find(j => j.id === id);
     // Pin (or unpin) right away rather than after the save, so a row whose
     // drop-down loses focus mid-save isn't dropped before its prompt shows.
-    if (fields.status === 'Not Moving Forward' || fields.status === 'Applied') {
+    if (fields.status === 'Applied' || (fields.status === 'Not Interested' && !('rejection_reason' in fields))) {
+      if (fields.status === 'Not Interested' && before?.status !== 'Not Interested') beforePass.current.set(id, beforeHold.current.get(id) ?? before);
       setPinnedIds(prev => new Set(prev).add(id));
-    } else if (fields.status) {
+    } else if (fields.status && !onSaved) {
       unpinJob(id);
     }
-    const before = latest.current.jobs.find(j => j.id === id);
     try {
       const queued = (updateQueues.current.get(id) || Promise.resolve())
         .catch(() => {})
@@ -536,6 +551,7 @@ export default function App() {
       if (updateQueues.current.get(id) === queued) updateQueues.current.delete(id);
       // Merged: an update's answer lacks the list's own columns (emails, interviews).
       setJobs(prev => prev.map(j => (j.id === id ? { ...j, ...updated } : j)));
+      onSaved?.();
       if (fields.status) autoDocs(before, updated);
       setStats(await fetchStats(personId));
       // A new Referred-by name lands on the company's referrals list server-side.
@@ -545,7 +561,7 @@ export default function App() {
       flashSaved();
       return updated;
     } catch (err) {
-      if (fields.status) unpinJob(id);
+      if (fields.status && !onSaved) unpinJob(id);
       setError(err.message);
       return null;
     }
@@ -560,8 +576,51 @@ export default function App() {
     });
   };
 
-  const holdJob = (id) => setHeldIds(prev => (prev.has(id) ? prev : new Set(prev).add(id)));
+  // A decision on a job: the thumbs, or the answer to why not. When the list no longer shows the
+  // job, the next one opens. Undo puts back what was there before, reasons included.
+  const handleDecide = async (job, fields, { hideCompany = false } = {}) => {
+    const before = beforePass.current.get(job.id) ?? job;
+    const leaves = (hideCompany && !showNotInterested)
+      || (statusFilters.length ? !statusFilters.includes(fields.status) : HIDDEN_STATUSES.includes(fields.status));
+    const at = visibleJobs.findIndex(j => j.id === job.id);
+    const open = (j) => j.id !== job.id && !(hideCompany && j.company === job.company);
+    const next = visibleJobs.slice(at + 1).find(open) ?? visibleJobs.slice(0, Math.max(at, 0)).reverse().find(open);
+    const updated = await handleUpdate(job.id, fields, () => {
+      unpinJob(job.id);
+      releaseJob(job.id);
+      beforePass.current.delete(job.id);
+      if (leaves) setSelectedId(next?.id ?? null);
+      const said = before.status === fields.status ? `Reasons saved for ${job.company}` : `${job.company} marked ${fields.status}`;
+      setDecided({ job: before, hidden: hideCompany, favorite: favoriteCompanies.has(job.company), text: said + (aiReady && wantsDocs(before, { ...job, ...fields }) ? '. Documents are being written.' : '') });
+    });
+    if (updated && hideCompany && !await handleCompanySave(job.company, { not_interested: true })) {
+      setDecided(prev => (prev?.job === before ? { ...prev, hidden: false } : prev));
+    }
+    return updated;
+  };
+  const undoDecision = async () => {
+    const { job, hidden, favorite } = decided;
+    setDecided(null);
+    docsQueue.current = docsQueue.current.filter(q => !(q.auto && q.job.id === job.id));
+    if (hidden) await handleCompanySave(job.company, { not_interested: false, ...(favorite ? { favorite } : {}) });
+    await handleUpdate(job.id, beforeFields(job), () => { unpinJob(job.id); setSelectedId(job.id); });
+  };
+  const beforeFields = (job) => ({ status: job.status, rejection_reason: job.rejection_reason, missing_skills: job.missing_skills });
+  // Cancel, when the drop-down had already saved Not Interested: back to the status before it.
+  const cancelPass = async (job) => {
+    const before = beforePass.current.get(job.id);
+    beforePass.current.delete(job.id);
+    if (before) await handleUpdate(job.id, beforeFields(before), () => unpinJob(job.id));
+    else unpinJob(job.id);
+  };
+
+  const holdJob = (id) => {
+    const job = latest.current.jobs.find(j => j.id === id);
+    if (job && !beforeHold.current.has(id)) beforeHold.current.set(id, job);
+    setHeldIds(prev => (prev.has(id) ? prev : new Set(prev).add(id)));
+  };
   const releaseJob = (id) => {
+    beforeHold.current.delete(id);
     setHeldIds(prev => {
       if (!prev.has(id)) return prev;
       const next = new Set(prev);
@@ -1460,6 +1519,10 @@ export default function App() {
         </div>
       )}
 
+      {jobsView && !editingJob && decided && <div className="decided" role="status">
+        <span>{decided.text}</span><button type="button" onClick={undoDecision}>Undo</button>
+      </div>}
+
       {/* Hidden, not removed, while a job is edited: the table or split view, the tab and the scrolling stay. */}
       {jobsView && (
         <div style={{ display: editingJob ? 'none' : 'contents' }}>
@@ -1549,7 +1612,7 @@ export default function App() {
             {statusFilters.map(s => (
               <FilterChip key={s} onRemove={() => toggleStatus(s)}>
                 <span className="multi-select-dot" style={{ background: STATUS_COLORS[s] }} />
-                {s}
+                {statusName(s)}
               </FilterChip>
             ))}
             {levelFilter && (
@@ -1582,7 +1645,11 @@ export default function App() {
           knownSkills={skillOptions}
           promptIds={pinnedIds}
           onUpdate={handleUpdate}
-          onPromptDone={unpinJob}
+          onPromptDone={id => { beforePass.current.delete(id); unpinJob(id); }}
+          onDecide={handleDecide}
+          onDismissDecided={() => setDecided(null)}
+          onAskReasons={job => setPinnedIds(prev => new Set(prev).add(job.id))}
+          onCancelReasons={cancelPass}
           onStatusFocus={holdJob}
           onStatusBlur={releaseJob}
           onDelete={handleDelete}

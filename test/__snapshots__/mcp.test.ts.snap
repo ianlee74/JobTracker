@@ -225,6 +225,7 @@ exports[`lists the same tools with the same arguments 1`] = `
     "missing_skills",
     "note",
     "person",
+    "posting_skills",
     "proposed_salary",
     "referred_by",
     "rejection_reason",

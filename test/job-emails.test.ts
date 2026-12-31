@@ -49,6 +49,14 @@ describe("without an AI provider", () => {
     expect((db.listJobs({ personId: person }) as any[])[0]).toMatchObject({ email_kind: "received", email_review: "none", email_count: 1 });
   });
 
+  test("a job passed on is matched when it is the only one, after any other", async () => {
+    const passed = { title: "Engineer", company: "Initech", url: "https://initech.example/0", status: "Not Interested", rejection_reason: "Low Salary" };
+    const only = await open([passed]);
+    expect((await only.take({ body: REJECTION })).job_id).toBe(only.ids[0]);
+    const both = await open([{ ...passed, url: "https://initech.example/1", status: "Interested" }, passed]);
+    expect((await both.take({ body: REJECTION })).job_id).not.toBe(both.ids[1]);
+  });
+
   test("anything else waits, and changes the job only once verified", async () => {
     const { take, status, emails, db, person } = await open();
     await take({ body: ACK });

@@ -159,7 +159,7 @@ export function searchSystemPrompt(person: any, { company = "", now = new Date()
     `- You are running ${person.name}'s automated job search inside the JobTracker app, with no one watching. Don't ask questions; make reasonable choices and say what you assumed in the report.`,
     `- Today is ${date}.`,
     `- add_jobs accepts at most ${person.search_max_jobs ?? 10} jobs this run; when it reports "limit reached", stop adding and write the report.`,
-    "- In add_jobs, give every job its summary, expectations, work_mode and travel, from the posting you read. The expectations are only what is unusual or doesn't match the candidate profile.",
+    "- In add_jobs, give every job its summary, expectations, work_mode, travel and posting_skills, from the posting you read. The expectations are only what is unusual or doesn't match the candidate profile.",
     `- You have about ${person.search_max_minutes ?? 30} minutes. Leave time for Step 3 (writing) and the report.`,
     "- There are no subagents here: do the work yourself.",
     "- When a job board or posting comes back empty, cut off or without its listings from a plain fetch, open it with `read_web_page`, which runs the page's scripts. Do that before falling back to a web search or reporting that it couldn't be read.",

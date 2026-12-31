@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { checkEmail, dismissEmail, fetchEmailSettings, fetchJobEmails, fetchSuggestedJobs, restoreEmail, verifyEmail } from './api';
-import { STATUSES, STATUS_COLORS } from './constants';
+import { STATUS_COLORS, statusName } from './constants';
+import StatusOptions from './StatusOptions';
 import { desktop, onDbChanged } from './desktop';
 import { EMAIL_KINDS, INCOMING_KINDS, asksStatus, statusFor, type EmailKind } from '../shared/email-kinds';
 import { searchJobs } from '../shared/job-search';
@@ -24,8 +25,6 @@ export function EmailTag({ job }: any) {
 
 const when = (iso) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 
-const statusName = (status) => (status === 'new' ? 'New' : status);
-
 /** Asked in the card before a next step is verified: does the job stay where it is, or move, and where to? */
 function StatusChoice({ from, suggested, busy, onChoose, onBack }: any) {
   const [to, setTo] = useState(suggested);
@@ -34,7 +33,7 @@ function StatusChoice({ from, suggested, busy, onChoose, onBack }: any) {
     <p><strong>Where should this job go?</strong> It is {statusName(from)} now. A pre-screen may not be a reason to move it.</p>
     <div className="email-choose">
       <label>Move it to<select value={to} disabled={busy} onChange={e => setTo(e.target.value)}>
-        {STATUSES.filter(s => s !== from).map(s => <option key={s} value={s}>{statusName(s)}</option>)}
+        <StatusOptions except={from} />
       </select></label>
     </div>
     <div className="settings-actions-inline">
