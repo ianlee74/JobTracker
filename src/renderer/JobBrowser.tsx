@@ -292,67 +292,72 @@ function Detail({ job, actions }: any) {
   };
 
   return <article className="job-detail" aria-label="Job details">
-    <button className="list-back clear-btn" onClick={actions.onBack}><Icon name="back" />Back to jobs</button>
-    <div className="detail-head">
-      <div className="company-heading">
-        <CompanyMark name={job.company} logo={actions.logos.get(job.company)} />
-        <button title="Open company" onClick={() => actions.onOpenCompany(job.company)}>{job.company}</button>
-        {posting && <a className="icon-btn" href={posting} target="_blank" rel="noopener noreferrer" title="Open job posting"><Icon name="link" /></a>}
-        <button className="icon-btn favorite" title="Favorite company" aria-pressed={favorite} onClick={() => onFavorite(job.company)}><Icon name="star" /></button>
+    {/* Stays put while the rest of the job scrolls under it. */}
+    <div className="detail-pinned">
+      <button className="list-back clear-btn" onClick={actions.onBack}><Icon name="back" />Back to jobs</button>
+      <div className="detail-head">
+        <div className="company-heading">
+          <CompanyMark name={job.company} logo={actions.logos.get(job.company)} />
+          <button title="Open company" onClick={() => actions.onOpenCompany(job.company)}>{job.company}</button>
+          {posting && <a className="icon-btn" href={posting} target="_blank" rel="noopener noreferrer" title="Open job posting"><Icon name="link" /></a>}
+          <button className="icon-btn favorite" title="Favorite company" aria-pressed={favorite} onClick={() => onFavorite(job.company)}><Icon name="star" /></button>
+        </div>
+        <div className="job-actions">
+          <StatusPicker job={job} onUpdate={onStatusUpdate}onStatusFocus={id => { actions.onSelect(id); actions.onStatusFocus(id); }} onStatusBlur={actions.onStatusBlur} />
+          {isAdmin && <button className="icon-btn" title="Edit job" onClick={() => onEdit(job)}><Icon name="edit" /></button>}
+          <details onToggle={() => setMenuToggles(n => n + 1)} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false; }}
+            onKeyDown={e => { if (e.key === 'Escape') e.currentTarget.open = false; }}>
+            <summary className="icon-btn" aria-label="More job actions"><Icon name="more" /></summary>
+            <div className="job-menu">
+              <JobIdCopy key={job.id} id={job.id} />
+              {posting && <a href={posting} target="_blank" rel="noopener noreferrer">Open posting</a>}
+              {isAdmin && <ConfirmButton key={job.id + '-' + menuToggles} ask="Delete this job?" yes="Delete" onConfirm={() => onDelete(job.id)}>Delete job</ConfirmButton>}
+            </div>
+          </details>
+        </div>
       </div>
-      <div className="job-actions">
-        <StatusPicker job={job} onUpdate={onStatusUpdate}onStatusFocus={id => { actions.onSelect(id); actions.onStatusFocus(id); }} onStatusBlur={actions.onStatusBlur} />
-        {isAdmin && <button className="icon-btn" title="Edit job" onClick={() => onEdit(job)}><Icon name="edit" /></button>}
-        <details onToggle={() => setMenuToggles(n => n + 1)} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false; }}
-          onKeyDown={e => { if (e.key === 'Escape') e.currentTarget.open = false; }}>
-          <summary className="icon-btn" aria-label="More job actions"><Icon name="more" /></summary>
-          <div className="job-menu">
-            <JobIdCopy key={job.id} id={job.id} />
-            {posting && <a href={posting} target="_blank" rel="noopener noreferrer">Open posting</a>}
-            {isAdmin && <ConfirmButton key={job.id + '-' + menuToggles} ask="Delete this job?" yes="Delete" onConfirm={() => onDelete(job.id)}>Delete job</ConfirmButton>}
-          </div>
-        </details>
+      {flaggedCompanies.has(job.company) && <p className="ni-notice">Company marked Not Interested</p>}
+      <h2>{posting ? <a href={posting} target="_blank" rel="noopener noreferrer">{job.title}</a> : job.title}</h2>
+      <p className="detail-number" title="Job number, for referring to this job when talking to Claude">#{job.id}</p>
+      {job.emails_to_verify > 0 && <p className="apply-line"><EmailTag job={job} /> <button type="button" className="link-btn" onClick={() => setTab('Emails')}>Read and verify it</button></p>}
+      {applyTag(applyRow) && <p className="apply-line"><ApplyTag row={applyRow} /> {applyTag(applyRow)?.title}</p>}
+      {job.via_recruiter ? <p className="apply-line"><RecruiterTag job={job} /> {RECRUITER_HINT}.</p> : null}
+    </div>
+    <div className="detail-scroll">
+      <dl className="facts">
+        <div><Icon name="Jobs" /><dt>Salary</dt><dd title={job.salary}>{salary}{job.salary_confidence === 'flag' && <small> (estimated)</small>}</dd></div>
+        <div><Icon name="layers" /><dt>Level</dt><dd>
+          {isAdmin ? <select aria-label="Level" value={job.level || ''} onChange={e => onUpdate(job.id, { level: e.target.value })}>
+            {!LEVELS.includes(job.level) && <option value={job.level || ''}>{job.level || '—'}</option>}
+            {LEVELS.map(level => <option key={level}>{level}</option>)}
+          </select> : job.level || '—'}
+        </dd></div>
+        <div><Icon name="Companies" /><dt>Workplace</dt><dd>{job.work_mode || notStated}</dd></div>
+        <div><Icon name="Applied" /><dt>Travel</dt><dd>{job.travel || notStated}</dd></div>
+        <div><Icon name="tag" /><dt>Category</dt><dd>{job.category || '—'}</dd></div>
+        <div><Icon name="Interviewing" /><dt>Found</dt><dd title={job.date_found}>{formatWhen(job.date_found) || job.date_found}</dd></div>
+      </dl>
+      {posting && <div className="posting-actions"><a className="posting-cta" href={posting} target="_blank" rel="noopener noreferrer"
+        title={job.via_recruiter ? 'Open the original job posting to read the full description' : 'Open the original job posting to read the full description or apply'}>
+        <Icon name="link" />{job.via_recruiter ? 'View job posting ↗' : 'View job posting & apply ↗'}</a>
+        <button type="button" className="clear-btn" disabled={summarizing || !actions.canSummarize} onClick={() => actions.onSummarize(job)}
+          title={actions.canSummarize ? 'Claude reads the posting and fills in the summary, expectations, workplace and travel' : 'Turn on an AI provider in Settings → AI first'}>
+          {summarizing ? '⏳ Reading the posting…' : job.summary ? '✨ Summarize again' : '✨ Summarize'}
+        </button>
+      </div>}
+      <div className="detail-tabs">
+        {['Overview', 'Documents', 'Interviews', 'Emails', 'Apply'].map(name => <button key={name} aria-pressed={name === tab} onClick={() => setTab(name)}>
+          {name}{name === 'Documents' && (actions.generatingIds.has(job.id) ? ' …' : job.doc_kinds ? ' •' : '')}
+          {name === 'Interviews' && job.interview_count > 0 ? ' (' + job.interview_count + ')' : ''}
+          {name === 'Emails' && job.email_count > 0 ? ' (' + job.email_count + ')' : ''}
+        </button>)}
       </div>
+      {tab === 'Overview' && <Overview job={job} actions={actions} />}
+      {tab === 'Documents' && <Documents job={job} actions={actions} />}
+      {tab === 'Interviews' && <Interviews job={job} onOpen={actions.onOpenInterviews} />}
+      {tab === 'Emails' && <JobEmails job={job} jobs={actions.allJobs} personId={actions.personId} onOpenSettings={actions.onOpenSettings} />}
+      {tab === 'Apply' && <Apply job={job} opened={applyOpened} onOpened={() => setApplyOpened(true)} onUpdate={onUpdate} />}
     </div>
-    {flaggedCompanies.has(job.company) && <p className="ni-notice">Company marked Not Interested</p>}
-    <h2>{posting ? <a href={posting} target="_blank" rel="noopener noreferrer">{job.title}</a> : job.title}</h2>
-    <p className="detail-number" title="Job number, for referring to this job when talking to Claude">#{job.id}</p>
-    {job.emails_to_verify > 0 && <p className="apply-line"><EmailTag job={job} /> <button type="button" className="link-btn" onClick={() => setTab('Emails')}>Read and verify it</button></p>}
-    {applyTag(applyRow) && <p className="apply-line"><ApplyTag row={applyRow} /> {applyTag(applyRow)?.title}</p>}
-    {job.via_recruiter ? <p className="apply-line"><RecruiterTag job={job} /> {RECRUITER_HINT}.</p> : null}
-    <dl className="facts">
-      <div><Icon name="Jobs" /><dt>Salary</dt><dd title={job.salary}>{salary}{job.salary_confidence === 'flag' && <small> (estimated)</small>}</dd></div>
-      <div><Icon name="layers" /><dt>Level</dt><dd>
-        {isAdmin ? <select aria-label="Level" value={job.level || ''} onChange={e => onUpdate(job.id, { level: e.target.value })}>
-          {!LEVELS.includes(job.level) && <option value={job.level || ''}>{job.level || '—'}</option>}
-          {LEVELS.map(level => <option key={level}>{level}</option>)}
-        </select> : job.level || '—'}
-      </dd></div>
-      <div><Icon name="Companies" /><dt>Workplace</dt><dd>{job.work_mode || notStated}</dd></div>
-      <div><Icon name="Applied" /><dt>Travel</dt><dd>{job.travel || notStated}</dd></div>
-      <div><Icon name="tag" /><dt>Category</dt><dd>{job.category || '—'}</dd></div>
-      <div><Icon name="Interviewing" /><dt>Found</dt><dd title={job.date_found}>{formatWhen(job.date_found) || job.date_found}</dd></div>
-    </dl>
-    {posting && <div className="posting-actions"><a className="posting-cta" href={posting} target="_blank" rel="noopener noreferrer"
-      title={job.via_recruiter ? 'Open the original job posting to read the full description' : 'Open the original job posting to read the full description or apply'}>
-      <Icon name="link" />{job.via_recruiter ? 'View job posting ↗' : 'View job posting & apply ↗'}</a>
-      <button type="button" className="clear-btn" disabled={summarizing || !actions.canSummarize} onClick={() => actions.onSummarize(job)}
-        title={actions.canSummarize ? 'Claude reads the posting and fills in the summary, expectations, workplace and travel' : 'Turn on an AI provider in Settings → AI first'}>
-        {summarizing ? '⏳ Reading the posting…' : job.summary ? '✨ Summarize again' : '✨ Summarize'}
-      </button>
-    </div>}
-    <div className="detail-tabs">
-      {['Overview', 'Documents', 'Interviews', 'Emails', 'Apply'].map(name => <button key={name} aria-pressed={name === tab} onClick={() => setTab(name)}>
-        {name}{name === 'Documents' && (actions.generatingIds.has(job.id) ? ' …' : job.doc_kinds ? ' •' : '')}
-        {name === 'Interviews' && job.interview_count > 0 ? ' (' + job.interview_count + ')' : ''}
-        {name === 'Emails' && job.email_count > 0 ? ' (' + job.email_count + ')' : ''}
-      </button>)}
-    </div>
-    {tab === 'Overview' && <Overview job={job} actions={actions} />}
-    {tab === 'Documents' && <Documents job={job} actions={actions} />}
-    {tab === 'Interviews' && <Interviews job={job} onOpen={actions.onOpenInterviews} />}
-    {tab === 'Emails' && <JobEmails job={job} jobs={actions.allJobs} personId={actions.personId} onOpenSettings={actions.onOpenSettings} />}
-    {tab === 'Apply' && <Apply job={job} opened={applyOpened} onOpened={() => setApplyOpened(true)} onUpdate={onUpdate} />}
   </article>;
 }
 
