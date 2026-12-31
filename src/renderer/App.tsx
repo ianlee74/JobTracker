@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { createPortal } from 'react-dom';
 import { RAIL_HIDDEN_KEY, RAIL_MODE_KEY, parseRailHidden, parseRailMode, resolveSettingsSection, type RailMode } from './chrome';
 import { TITLEBAR_SLOT_END, TITLEBAR_SLOT_START } from './TitleBar';
-import { clearApplicationQueue, fetchApplicationQueue, startApplications, fetchJobs, fetchStats, fetchCompanies, fetchMissingSkills, fetchPeople, fetchAiStatus, fetchSetup, fetchContacts, fetchJob, addPerson, removePerson, addJob, updateJob, deleteJob, addCompany, updateCompany, addContact, updateContact, deleteContact, generateDocuments, summarizeJob, uploadJobDocument, deleteJobDocuments } from './api';
+import { clearApplicationQueue, fetchApplicationQueue, startApplications, fetchJobs, fetchStats, fetchCompanies, fetchMissingSkills, fetchPeople, fetchAiStatus, fetchSetup, fetchContacts, fetchJob, removePerson, addJob, updateJob, deleteJob, addCompany, updateCompany, addContact, updateContact, deleteContact, generateDocuments, summarizeJob, uploadJobDocument, deleteJobDocuments } from './api';
 import Assistant from './Assistant';
 import { ReportPanel } from './ReportForm';
 import { ASSISTANT_WIDTH, bulkTargets, canSelect, stillWantsDocs, unfinished, wantsDocs } from './bulk';
@@ -20,7 +20,7 @@ import ContactsPage from './ContactsPage';
 import InterviewsPage from './InterviewsPage';
 import SettingsPage from './SettingsPage';
 import SetupWizard from './SetupWizard';
-import { firstMissingStep } from './setup';
+import { PERSON_STEPS, firstMissingStep } from './setup';
 import GenerateForm from './GenerateForm';
 import WhatsNew, { useWhatsNew } from './WhatsNew';
 import { ApplicationQueue, BulkBar, BulkGeneration } from './BulkApply';
@@ -207,54 +207,6 @@ function FilterFlyout({
   );
 }
 
-// The panel for adding a candidate to track jobs for; their resume and
-// documents folder are configured afterwards in Settings.
-function AddPersonForm({ onSubmit, onClose }: any) {
-  const [name, setName] = useState('');
-  const [error, setError] = useState<any>(null);
-  const [saving, setSaving] = useState(false);
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!name.trim()) return;
-    setSaving(true);
-    setError(null);
-    try {
-      await onSubmit(name.trim());
-    } catch (err) {
-      setError(err.message);
-      setSaving(false);
-    }
-  };
-
-  return (
-    <form className="add-job-form person-form" onSubmit={handleSubmit}>
-      <div className="form-title">Add person</div>
-      {error && <div className="error-banner">{error}</div>}
-      <div className="form-grid">
-        <label className="span-2">
-          Name
-          <input
-            autoFocus
-            value={name}
-            onChange={e => setName(e.target.value)}
-            placeholder="Who to track jobs for"
-          />
-          <span className="settings-hint">
-            Each person has their own job list, standard resume, and documents folder (set in Settings ⚙ once they're selected).
-          </span>
-        </label>
-      </div>
-      <div className="form-actions">
-        <button type="submit" className="primary-btn" disabled={saving || !name.trim()}>
-          {saving ? 'Adding…' : 'Add person'}
-        </button>
-        <button type="button" className="clear-btn" onClick={onClose}>Cancel</button>
-      </div>
-    </form>
-  );
-}
-
 export default function App() {
   // One local user, who can do everything (hosted mode's roles are gone).
   const isAdmin = true;
@@ -304,7 +256,6 @@ export default function App() {
     const saved = Number(localStorage.getItem(PERSON_STORAGE_KEY));
     return Number.isInteger(saved) && saved > 0 ? saved : null;
   });
-  const [addPersonOpen, setAddPersonOpen] = useState(false);
   // The main view: the job list, the companies list, the contacts list, or
   // the Settings page (admins only). A company page opens on top of any of
   // the lists and goes back to it.
@@ -334,8 +285,9 @@ export default function App() {
   const companySearch = useCompanySearch(personId, aiReady);
   const [aiKnown, setAiKnown] = useState(false);
   // The setup wizard, over everything else: undefined until main says whether the first run is
-  // still pending, null when it isn't open.
-  const [wizard, setWizard] = useState<{ firstRun: boolean; step: number } | null | undefined>(isChildWindow ? null : undefined);
+  // still pending, null when it isn't open. newPerson asks only what belongs to a person; adding
+  // starts without one.
+  const [wizard, setWizard] = useState<{ firstRun?: boolean; newPerson?: boolean; adding?: boolean; step: number } | null | undefined>(isChildWindow ? null : undefined);
   const whatsNew = useWhatsNew(!isChildWindow);
   const [savedFilters] = useState(loadSavedFilters);
   const [showNotInterested, setShowNotInterested] = useState(savedFilters.showNotInterested);
@@ -537,11 +489,13 @@ export default function App() {
     flashSaved();
   };
 
-  const handleAddPerson = async (name) => {
-    const person = await addPerson(name);
-    setAddPersonOpen(false);
-    setPersonId(person.id); // triggers a refresh scoped to the new person
-    flashSaved();
+  const switchPerson = (id: number) => {
+    setSelectedId(null);
+    setDetailOpen(false);
+    setCheckedIds(new Set());
+    setEditingJob(null);
+    setGenerateFor(null);
+    setPersonId(id); // triggers a refresh scoped to them
   };
 
   const handleRemovePerson = async () => {
@@ -557,21 +511,11 @@ export default function App() {
     flashSaved();
   };
 
-  const handleSelectPerson = (value) => {
-    if (value === '__add__') setAddPersonOpen(true);
-    else {
-      // The select is controlled by personId, so a cancelled leave keeps it
-      // on the current person.
-      confirmLeaveSettings(() => confirmLeaveApplied(() => {
-        setSelectedId(null);
-        setDetailOpen(false);
-        setCheckedIds(new Set());
-        setEditingJob(null);
-        setGenerateFor(null);
-        setPersonId(Number(value));
-      }));
-    }
-  };
+  // The select is controlled by personId, so a cancelled leave keeps it on the current person.
+  const handleSelectPerson = (value) => confirmLeaveSettings(() => confirmLeaveApplied(() => {
+    if (value === '__add__') setWizard({ newPerson: true, adding: true, step: 0 });
+    else switchPerson(Number(value));
+  }));
 
   const handleUpdate = async (id, fields) => {
     // Pin (or unpin) right away rather than after the save, so a row whose
@@ -1207,7 +1151,10 @@ export default function App() {
   const navShown = wide ? !railHidden : menuOpen;
   const toggleNav = () => (wide ? setRailHidden(h => !h) : setMenuOpen(o => !o));
   // What the setup wizard would still ask for, offered on the empty Jobs page.
-  const missingStep = firstMissingStep(people.find(p => p.id === personId), aiReady);
+  // With several people the app itself is set up, so only the person's own steps, unless just the AI is missing.
+  const person = people.find(p => p.id === personId);
+  const personStep = people.length > 1 ? firstMissingStep(person, aiReady, PERSON_STEPS) : null;
+  const missingStep = personStep ?? firstMissingStep(person, aiReady);
   const initials = personName?.split(/\s+/).map(word => word[0]).slice(0, 2).join('');
 
   const startControls = !settingsOpen && (
@@ -1268,10 +1215,12 @@ export default function App() {
   if (wizard) {
     return personId == null || !people.length ? <div className="app">{error && <div className="error-banner">{error}</div>}</div> : (
       <SetupWizard
-        personId={personId}
+        personId={wizard.adding ? null : personId}
         firstRun={wizard.firstRun}
+        newPerson={wizard.newPerson}
         startStep={wizard.step}
-        onDone={next => { setWizard(null); showView(next); refresh(); }}
+        onAdded={switchPerson}
+        onDone={next => { setWizard(null); if (next) showView(next); refresh(); }}
       />
     );
   }
@@ -1289,7 +1238,7 @@ export default function App() {
       {!isChildWindow && slots.start && createPortal(startControls, slots.start)}
       {!isChildWindow && slots.end && createPortal(endControls, slots.end)}
       {/* What the app shows or asks from anywhere, above the page and the rail. The page under it stays usable. */}
-      {(reporting || addPersonOpen || leaveCheck) && <div className="page-notices" key="notices">
+      {(reporting || leaveCheck) && <div className="page-notices" key="notices">
         {leaveCheck && (
           <section className="add-job-form leave-check" aria-labelledby="leave-check-title"
             onKeyDown={e => { if (e.key === 'Escape') finishLeaveCheck(false); }}>
@@ -1306,7 +1255,6 @@ export default function App() {
             </div>
           </section>
         )}
-        {addPersonOpen && <AddPersonForm onSubmit={handleAddPerson} onClose={() => setAddPersonOpen(false)} />}
         {reporting && <ReportPanel onClose={() => setReporting(false)} />}
       </div>}
       {whatsNew.news && <WhatsNew news={whatsNew.news} onClose={whatsNew.close} />}
@@ -1359,7 +1307,7 @@ export default function App() {
           onOpenSearches={() => navigate('searches')}
           onReviewAnswers={desktop && reviewAnswers}
           canReviewAnswers={canReviewAnswers}
-          onRunSetup={() => confirmLeaveSettings(() => setWizard({ firstRun: false, step: 0 }))}
+          onRunSetup={() => confirmLeaveSettings(() => setWizard({ step: 0 }))}
           jobCount={people.find(p => p.id === personId)?.job_count}
           onlyPerson={people.length < 2}
           onRemovePerson={handleRemovePerson}
@@ -1553,7 +1501,7 @@ export default function App() {
           onSelect={id => confirmLeaveApplied(() => { setSelectedId(id); setDetailOpen(true); }, id)}
           onBack={() => confirmLeaveApplied(() => setDetailOpen(false))}
           onAdd={() => confirmLeaveApplied(() => setAddingJob(true))}
-          onFinishSetup={aiKnown && missingStep != null ? () => setWizard({ firstRun: false, step: missingStep }) : undefined}
+          onFinishSetup={aiKnown && missingStep != null ? () => setWizard({ newPerson: personStep != null, step: missingStep }) : undefined}
           onFavorite={company => handleCompanySave(company, { favorite: !favoriteCompanies.has(company) })}
           digest={
             isAdmin && (

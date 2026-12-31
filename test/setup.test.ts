@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { applyDraft, firstMissingStep, realName, scheduleLabel } from "../src/renderer/setup.js";
+import { PERSON_STEPS, SETUP_STEPS, applyDraft, firstMissingStep, realName, scheduleLabel } from "../src/renderer/setup.js";
 import { normalizeCriteria } from "../src/shared/search-criteria.js";
 
 const generate = vi.fn();
@@ -70,6 +70,7 @@ describe("when the wizard is due", () => {
     expect(setup.saveSetup({ status: "done" })).toEqual({ status: "done", step: 2 });
     expect(config().providers).toHaveLength(4);
     expect(() => setup.saveSetup({ step: 9 })).toThrow(/step/);
+    expect(setup.LAST_STEP).toBe(SETUP_STEPS.length - 1);
     expect(() => setup.saveSetup({ status: "x" as any })).toThrow(/status/);
   });
 
@@ -157,6 +158,10 @@ test("what the empty Jobs page still offers to set up", () => {
   expect(firstMissingStep({ ...p, name: "Sam", resume_path: "r", search_requirements: "Remote" }, true)).toBeNull();
   expect(firstMissingStep({ ...p, name: "Sam", resume_path: "r", search_criteria: { workplace: ["remote"] } }, true)).toBeNull();
   expect(realName(" Default ")).toBe("");
+  // One more person is asked only for their own things, never the AI.
+  expect(firstMissingStep({ ...p, name: "Sam" }, false, PERSON_STEPS)).toBe(PERSON_STEPS.indexOf("Resume"));
+  expect(firstMissingStep({ ...p, name: "Sam", resume_path: "r" }, false, PERSON_STEPS)).toBe(PERSON_STEPS.indexOf("Job search"));
+  expect(firstMissingStep({ ...p, name: "Sam", resume_path: "r", search_requirements: "Remote" }, false, PERSON_STEPS)).toBeNull();
 });
 
 test("the schedule's wording", () => {

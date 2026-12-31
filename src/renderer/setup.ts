@@ -4,7 +4,13 @@
 import { countryCode } from '../shared/countries.js';
 import { hasSearchBasics } from '../shared/search-criteria.js';
 
-export const SETUP_STEPS = ['Welcome', 'AI', 'Resume', 'Job search', 'Finish'] as const;
+export type SetupStep = 'Welcome' | 'AI' | 'Name' | 'Resume' | 'Job search' | 'Applying' | 'Finish';
+
+/** The app's first setup. config.json keeps the step by its index here (src/core/setup.ts). */
+export const SETUP_STEPS: readonly SetupStep[] = ['Welcome', 'AI', 'Resume', 'Job search', 'Finish'];
+
+/** Setting up one more person: only what belongs to a person. */
+export const PERSON_STEPS: readonly SetupStep[] = ['Name', 'Resume', 'Job search', 'Applying', 'Finish'];
 
 /** What the draft from a resume can fill: search fields, and the area in search_criteria. */
 export const DRAFT_KEYS = ['search_profile', 'search_roles', 'search_industries', 'search_categories', 'area'] as const;
@@ -22,14 +28,15 @@ export function realName(name: string | null | undefined): string {
   return n === 'Default' ? '' : n;
 }
 
-/** The first step still missing something, or null. person is a people row or the settings payload. */
-export function firstMissingStep(person: any, aiReady: boolean): number | null {
+/** The first of the steps still missing something, or null. person is a people row or the settings payload. */
+export function firstMissingStep(person: any, aiReady: boolean, steps: readonly SetupStep[] = SETUP_STEPS): number | null {
   if (!person) return null;
-  if (!realName(person.person_name ?? person.name)) return 0;
-  if (!aiReady) return 1;
-  if (!filled(person.resume_path)) return 2;
-  if (!hasSearchBasics(person)) return 3;
-  return null;
+  const named = Boolean(realName(person.person_name ?? person.name));
+  const missing: Partial<Record<SetupStep, boolean>> = {
+    Welcome: !named, Name: !named, AI: !aiReady, Resume: !filled(person.resume_path), 'Job search': !hasSearchBasics(person),
+  };
+  const at = steps.findIndex(s => missing[s]);
+  return at < 0 ? null : at;
 }
 
 /**

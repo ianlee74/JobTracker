@@ -144,7 +144,7 @@ wizard, the import link and **Run setup again**.
 | Schedule on by default? | Off | It uses the user's AI allowance and keeps the app in the tray |
 | Connect Claude Desktop/Code in the wizard? | No, a pointer on Finish | It edits another app's config, and most new users don't need it |
 | Offer the Windows scheduled task or start at sign-in? | No, Settings only | They change things outside JobTracker |
-| Run it for each added person? | No; **Run setup again** covers it | Keeps Add person quick |
+| Run it for each added person? | Yes, without the app-wide steps (first built as no) | Ian asked for it: a new person needs the same answers, but not the AI setup |
 
 ## Not included
 Setting up several people at once, sample jobs, a tour of the app, and changes to the installer.

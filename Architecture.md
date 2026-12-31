@@ -380,6 +380,9 @@ the queue (`reviewIntro`).
     wizard ([SetupWizard.tsx](src/renderer/SetupWizard.tsx)), and an upgrade never does.
   - Each step saves through the same routes as Settings. The next start resumes at the saved step.
   - `JOBTRACKER_NO_FIRST_RUN` hides it, for automated runs.
+  - **＋ Add person…** opens it with `PERSON_STEPS` ([setup.ts](src/renderer/setup.ts)): only what
+    belongs to a person, plus an Applying step. The person is added on leaving the Name step.
+    Nothing goes in `config.json`; **Finish setting up** works out the next step from what is missing.
 - **Import:** the wizard and Settings → Data import another data folder, after a restart:
   - `VACUUM INTO` takes a consistent copy, even while the old server has the database open.
   - Postings, logos and resume snapshots are copied.
