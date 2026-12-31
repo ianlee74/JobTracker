@@ -27,6 +27,10 @@ starting your first job search, if you want one. You can skip any step, or all o
 page then offers **Finish setting up**. **Settings → App → Run setup again** opens it for the
 selected person.
 
+**Tracking jobs for someone else too?** Choose **＋ Add person…** in the person menu. The same wizard
+asks for their name, resume, job search and application details, and skips what is already set up
+for the app, such as the AI provider.
+
 **Already have JobTracker data?** Choose **I already have JobTracker data…** on the wizard's first
 page and pick the data folder (the one with `jobtracker.db`, e.g. `C:\Code\JobTracker\data`).
 JobTracker restarts and copies the database, postings, logos and resume snapshots, and fixes paths
