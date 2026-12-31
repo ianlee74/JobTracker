@@ -12,6 +12,7 @@ import SearchesPage from './SearchesPage';
 import { STATUSES, HIDDEN_STATUSES, STATUS_COLORS, LEVELS, REJECTION_REASONS, CUSTOM_REASONS_LIST_ID, docsReady, parseSkills, parseNames } from './constants';
 import JobBrowser from './JobBrowser';
 import Icon from './Icon';
+import AnalyticsPage from './AnalyticsPage';
 import AddJobPage, { JobForm } from './AddJobForm';
 import CompanyPage from './CompanyPage';
 import CompaniesPage from './CompaniesPage';
@@ -259,7 +260,7 @@ export default function App() {
   // The main view: the job list, the companies list, the contacts list, or
   // the Settings page (admins only). A company page opens on top of any of
   // the lists and goes back to it.
-  const [view, setView] = useState('jobs'); // jobs | companies | contacts | emails | searches | settings
+  const [view, setView] = useState('jobs'); // jobs | companies | contacts | emails | searches | analytics | settings
   // Whether the Settings page holds unsaved edits; leaving it then asks first.
   const [settingsDirty, setSettingsDirty] = useState(false);
   // Leaving Settings with unsaved changes: what to do once the person says so (see confirmLeaveSettings).
@@ -1267,7 +1268,7 @@ export default function App() {
         if (e.key === 'Escape') setMenuOpen(false);
       }}>
         <nav aria-label="Main">
-          {['Jobs', 'Companies', 'Contacts', 'Emails', 'Searches'].map(label => (
+          {['Jobs', 'Companies', 'Contacts', 'Emails', 'Searches', 'Analytics'].map(label => (
             <button key={label} aria-current={view === label.toLowerCase() ? 'page' : undefined}
               title={railTip(label, railCount(label))} aria-label={railTip(label, railCount(label))}
               onClick={() => navigate(label.toLowerCase())}>
@@ -1434,6 +1435,10 @@ export default function App() {
 
       {view === 'searches' && !activeCompany && (
         <SearchesPage personId={personId} personName={personName} aiReady={aiReady} onOpenSettings={section => navigate('settings', section)} />
+      )}
+
+      {view === 'analytics' && !activeCompany && personId != null && (
+        <AnalyticsPage key={`analytics-${personId}`} personId={personId} personName={personName} shared={people.length > 1} />
       )}
 
       {jobsView && editingJob && (

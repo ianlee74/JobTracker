@@ -422,6 +422,18 @@ Everything on the page saves automatically. The generation prompt is the **`inte
 
 **Contacts** (in the sidebar) are everyone you deal with along the way — recruiters, hiring managers, interviewers — with title, company, email, phone, LinkedIn and notes, and how many interviews each has attended. They are shared across people, like companies; a company's page lists its contacts. Anyone signed in can add and edit contacts (a candidate records their own interviewers); deleting is admin-only.
 
+## Analytics
+
+**Analytics** in the sidebar shows how the search is going, for the last 7, 30 or 90 days or all time, and for the selected person or everyone:
+
+- jobs found, applications sent, applications per day, and how many were answered, led to an interview, or led to an offer
+- a chart of applications per day (per week once the period is longer than 92 days)
+- how far the applications got, and where they stand now
+- answers and interviews by how you applied: through a referral, a recruiter, or directly
+- why jobs were marked **Not Moving Forward**
+
+It reads the status history that JobTracker keeps for every job. For jobs applied to before that history began, the day comes from the employer's confirmation email when there is one. Otherwise it is estimated, and the page says for how many jobs. Moving a job back to an earlier status takes back what came after it, and `Duplicate` jobs aren't counted.
+
 ## Email monitoring
 
 JobTracker can read a person's **Gmail** or **Outlook** mailbox for employers' replies and keep each
