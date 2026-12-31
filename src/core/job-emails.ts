@@ -1,4 +1,4 @@
-import { db, getJob, updateJob } from './db.js';
+import { db, getJob, getPerson, updateJob } from './db.js';
 import { loadSkill } from './generate.js';
 import { aiReady, generate, NotConfiguredError } from '../providers/index.js';
 import { EMAIL_KINDS, isIncomingKind, statusFor, type EmailKind } from '../shared/email-kinds.js';
@@ -279,8 +279,8 @@ export async function takeEmail(account: { id: number; person_id: number; addres
   const sure = kind === 'received' && job_id != null && [null, 'received'].includes(kindByWording(m));
   const review = kind === 'sent' || sure ? 'none' : 'pending';
   return transaction(() => {
-    // Classifying takes a while: another check or a deleted job may have come in between.
-    if (known()) return null;
+    // Classifying takes a while: another check, or a deleted job or person, may have come in between.
+    if (known() || !getPerson(account.person_id)) return null;
     const jobId = job_id != null && getJob({ id: job_id }) ? job_id : null;
     if (job_id != null && jobId == null) return null;
     const { lastInsertRowid } = db.prepare(`INSERT INTO job_emails

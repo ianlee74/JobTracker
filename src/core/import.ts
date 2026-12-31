@@ -110,7 +110,7 @@ function countFiles(dir: string): number {
 /** A consistent copy of the live database, for Back up now. */
 export function backupDatabase(dbFile: string, backupDir: string): string {
   fs.mkdirSync(backupDir, { recursive: true });
-  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 23);
   const out = path.join(backupDir, `jobtracker-${stamp}.db`);
   const db = new DatabaseSync(dbFile, { readOnly: true });
   try {

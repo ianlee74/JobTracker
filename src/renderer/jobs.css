@@ -339,6 +339,8 @@ table .company-mark, .company-header .company-mark {
 }
 .secondary .settings-section h2 { font-size: 22px; margin: 0; letter-spacing: -.03em; }
 .settings-row { display: grid; grid-template-columns: 200px minmax(0,1fr); gap: 6px 20px; align-items: start; }
+form + .settings-remove { margin-top: 24px; }
+.settings-remove .settings-remove-btn:not(:disabled) { color: var(--danger-text); }
 .settings-row.stacked { grid-template-columns: minmax(0,1fr); }
 .settings-row > label, .settings-label { color: var(--heading); font-size: 15px; padding-top: 9px; }
 .settings-row.stacked > label { padding-top: 0; }

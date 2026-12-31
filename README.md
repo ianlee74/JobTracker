@@ -41,6 +41,8 @@ The title bar holds the app's controls:
 - **⇤** collapses the sidebar to icons only (hover an icon for its name and count). **⇥** expands
   it again. JobTracker remembers the sidebar's state.
 - The **person selector** at the top right picks whose jobs you see, or adds a person.
+  To remove one, pick them and choose **Remove** at the bottom of **Settings → Profile**. Their jobs, interviews, emails
+  and searches go with them. JobTracker saves a backup in `data\backups` first, and files such as resumes stay.
 - The **bug** icon reports a bug or requests a feature, as an issue in JobTracker's public GitHub list. You write
   and send it in the app. GitHub needs to know who it is from, so the first time you sign in to a (free) GitHub account
   with a short code. You can also ask the assistant, for example "Report that the salary filter forgets my choice":

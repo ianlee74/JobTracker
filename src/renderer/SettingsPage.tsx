@@ -9,7 +9,7 @@ import { hasSearchBasics } from '../shared/search-criteria';
 import { COVER_LETTER_FIELD, SEARCH_FIELDS } from '../shared/search-fields';
 import { isValidEmail, resolveSettingsSection, settingsSectionsFor, type SettingsSectionId } from './chrome';
 import Icon from './Icon';
-import { InlineConfirm } from './InlineConfirm';
+import ConfirmButton, { InlineConfirm } from './InlineConfirm';
 
 // Settings store plain paths, not file:// URLs; strip the scheme if one was
 // pasted (Node handles forward or back slashes either way).
@@ -53,7 +53,7 @@ const PERSON_INTRO = 'These settings apply only to the selected person; every pe
 // App mounts this with key={personId}, so switching person remounts it with
 // a fresh form. Edits are kept until Save settings; dirty state is reported
 // through onDirtyChange; App sets onLeave while the page has to ask before leaving.
-export default function SettingsPage({ personId, personName, section: requested, onSection, onBack, onDirtyChange, onSaved, aiReady, onOpenSearches, onReviewAnswers, canReviewAnswers, onRunSetup, onLeave, onStay }: any) {
+export default function SettingsPage({ personId, personName, section: requested, onSection, onBack, onDirtyChange, onSaved, aiReady, onOpenSearches, onReviewAnswers, canReviewAnswers, onRunSetup, onLeave, onStay, jobCount = 0, onlyPerson, onRemovePerson }: any) {
   const [settings, setSettings] = useState<any>(null);
   const [baseline, setBaseline] = useState<any>(null);
   const [name, setName] = useState(personName || '');
@@ -290,6 +290,35 @@ export default function SettingsPage({ personId, personName, section: requested,
     </section>
   );
 
+  const [removing, setRemoving] = useState(false);
+  const handleRemove = async () => {
+    setRemoving(true);
+    setError(null);
+    try {
+      await onRemovePerson();
+    } catch (err) {
+      setError(err.message);
+      setRemoving(false);
+    }
+  };
+  const removal = (
+    <section className="settings-section settings-remove" aria-labelledby="settings-remove">
+      <h2 id="settings-remove">Remove {shownName}</h2>
+      <p className="settings-intro">
+        Removes {shownName} from JobTracker, with their jobs, interviews, emails, searches and settings.
+        Companies and contacts are shared, so they stay. So do files on this computer, such as resumes and cover letters.
+      </p>
+      <div className="settings-actions-inline">
+        <ConfirmButton className="clear-btn settings-remove-btn" disabled={onlyPerson || removing || saving}
+          ask={`Remove ${shownName}${jobCount ? ` and their ${jobCount} job${jobCount === 1 ? '' : 's'}` : ''}? JobTracker backs up its data first.`}
+          yes="Remove" onConfirm={handleRemove}>
+          {removing ? 'Removing…' : `Remove ${shownName}…`}
+        </ConfirmButton>
+      </div>
+      {onlyPerson && <span className="settings-hint">{shownName} is the only person here. Add another person before you remove them.</span>}
+    </section>
+  );
+
   const resume = settings && (
     <section className="settings-section" aria-labelledby="settings-resume">
       <h2 id="settings-resume">Resume &amp; documents</h2>
@@ -447,6 +476,7 @@ export default function SettingsPage({ personId, personName, section: requested,
             </div>
           </form>
         )}
+        {settings && section === 'profile' && removal}
       </>
     );
   } else {
