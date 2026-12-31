@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { createPortal } from 'react-dom';
 import { RAIL_HIDDEN_KEY, RAIL_MODE_KEY, parseRailHidden, parseRailMode, resolveSettingsSection, type RailMode } from './chrome';
 import { TITLEBAR_SLOT_END, TITLEBAR_SLOT_START } from './TitleBar';
-import { clearApplicationQueue, fetchApplicationQueue, startApplications, fetchJobs, fetchStats, fetchCompanies, fetchMissingSkills, fetchPeople, fetchAiStatus, fetchSetup, fetchContacts, fetchJob, addJob, updateJob, deleteJob, addCompany, updateCompany, addContact, updateContact, deleteContact, generateDocuments, summarizeJob, uploadJobDocument, deleteJobDocuments } from './api';
+import { clearApplicationQueue, fetchApplicationQueue, startApplications, fetchJobs, fetchStats, fetchCompanies, fetchMissingSkills, fetchPeople, fetchAiStatus, fetchSetup, fetchContacts, fetchJob, removePerson, addJob, updateJob, deleteJob, addCompany, updateCompany, addContact, updateContact, deleteContact, generateDocuments, summarizeJob, uploadJobDocument, deleteJobDocuments } from './api';
 import Assistant from './Assistant';
 import { ReportPanel } from './ReportForm';
 import { ASSISTANT_WIDTH, bulkTargets, canSelect, stillWantsDocs, unfinished, wantsDocs } from './bulk';
@@ -496,6 +496,19 @@ export default function App() {
     setEditingJob(null);
     setGenerateFor(null);
     setPersonId(id); // triggers a refresh scoped to them
+  };
+
+  const handleRemovePerson = async () => {
+    const gone = personId;
+    await removePerson(gone);
+    stopWaiting([...applyWaiting.current].filter(([, pick]) => pick.personId === gone).map(([id]) => id));
+    assistantHeld.current.delete(gone);
+    setSelectedId(null);
+    setCheckedIds(new Set());
+    setPeople(all => all.filter(p => p.id !== gone));
+    setPersonId(people.find(p => p.id !== gone)?.id ?? null); // triggers a refresh scoped to them
+    showView('jobs');
+    flashSaved();
   };
 
   // The select is controlled by personId, so a cancelled leave keeps it on the current person.
@@ -1295,6 +1308,9 @@ export default function App() {
           onReviewAnswers={desktop && reviewAnswers}
           canReviewAnswers={canReviewAnswers}
           onRunSetup={() => confirmLeaveSettings(() => setWizard({ step: 0 }))}
+          jobCount={people.find(p => p.id === personId)?.job_count}
+          onlyPerson={people.length < 2}
+          onRemovePerson={handleRemovePerson}
           onLeave={leavingSettings && (() => { setLeavingSettings(null); leavingSettings.proceed(); })}
           onStay={() => setLeavingSettings(null)}
         />

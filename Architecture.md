@@ -193,7 +193,9 @@ erDiagram
 - **`jobs`** is unique per `(person_id, url)`, so `add_jobs` can resend a whole day's findings
   without touching tracked statuses or notes.
 - **`people`** carries per-person settings: resume path, documents folder, digest address,
-  preferred name, and the search fields and schedule.
+  preferred name, and the search fields and schedule. `deletePerson` removes a person with every row
+  that is only theirs in one transaction. The route backs up the database first, and refuses for the
+  last person and while their search runs.
 - **`companies`** is shared. Favorite and not-interested flags are per person in
   `company_flags`.
 - **`job_emails`** keeps each employer email once per person, with its text, what it says, whether
