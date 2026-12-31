@@ -112,6 +112,7 @@ Each person's **Settings → Job search** describes what to look for:
 
 - While a search runs: live progress and **Cancel**.
 - When it finishes: the AI's report, the jobs it added, and a link to the full transcript.
+  The transcript opens in your browser, with its web addresses as links.
 
 A search follows the `jobtracker-job-search` skill:
 

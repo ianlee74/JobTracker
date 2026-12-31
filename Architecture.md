@@ -162,7 +162,8 @@ A run ([runner.ts](src/search/runner.ts)) works like this:
      `confirm_jobs_open` records the ones found still open.
 4. **End:**
    - The final message becomes the run's report (Markdown).
-   - The transcript goes to `data/search-runs/<id>.jsonl`.
+   - The transcript goes to `data/search-runs/<id>.jsonl`. **Open transcript** writes it as a page
+     next to it (`<id>.html`, `src/search/transcript-page.ts`) and opens that.
    - A toast opens the Searches page.
    - A failed provider falls through to the next one only if no job was added yet.
 

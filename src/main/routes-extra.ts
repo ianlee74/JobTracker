@@ -185,7 +185,14 @@ export async function extraRoutes(req: Request, url: URL, _parts: string[]): Pro
         if (!run?.transcript_path) return json(404, { error: "This run has no transcript." });
         const { shell } = await import("electron");
         const { dataDir } = await import("../core/paths.js");
-        const file = (await import("node:path")).join(dataDir(), run.transcript_path);
+        const fs = await import("node:fs/promises");
+        const source = (await import("node:path")).join(dataDir(), run.transcript_path);
+        const jsonl = await fs.readFile(source, "utf8").catch(() => null);
+        if (jsonl === null) return json(404, { error: "The transcript file is missing." });
+        // Written again on each open: a running search's transcript is still growing.
+        const { transcriptPage } = await import("../search/transcript-page.js");
+        const file = source.replace(/\.jsonl$/, "") + ".html";
+        await fs.writeFile(file, transcriptPage(jsonl, `${run.person_name}'s ${run.company ? `${run.company} ` : ""}search transcript`));
         const err = await shell.openPath(file);
         return err ? json(400, { error: err }) : json(200, { opened: file });
       }
