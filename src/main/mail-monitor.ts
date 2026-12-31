@@ -101,6 +101,12 @@ export async function forgetSecrets(gone: { provider: string; address: string }[
   }
 }
 
+/** Ends a removed person's sign-in under way and drops their mailboxes' secrets. */
+export async function personDeleted(personId: number, mailboxes: { provider: string; address: string }[]) {
+  if (signIn?.personId === personId) cancelOutlook();
+  await forgetSecrets(mailboxes);
+}
+
 // ---- Reading ----
 
 async function read(account: { provider: MailProvider; address: string; cursor: string }) {

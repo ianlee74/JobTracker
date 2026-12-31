@@ -1068,20 +1068,39 @@ export function updatePerson(id, fields) {
   return getPerson(person.id);
 }
 
-export function deletePerson(id) {
-  const person = getPerson(id);
-  if (!person) return false;
-  const jobCount = db.prepare('SELECT COUNT(*) AS n FROM jobs WHERE person_id = ?').get(person.id).n;
-  if (jobCount > 0) throw new Error(`${person.name} still has ${jobCount} tracked job(s) — delete them first`);
+/** Why this person can't be removed now, or null. */
+export function removalBlocker(person) {
   if (!db.prepare('SELECT 1 FROM people WHERE id != ? LIMIT 1').get(person.id)) {
-    throw new Error('Cannot delete the last person');
+    return `${person.name} is the only person here. Add another person first.`;
   }
-  db.prepare('DELETE FROM people WHERE id = ?').run(person.id);
-  db.prepare('DELETE FROM company_flags WHERE person_id = ?').run(person.id);
-  db.prepare('DELETE FROM search_runs WHERE person_id = ?').run(person.id);
-  db.prepare('DELETE FROM job_emails WHERE person_id = ?').run(person.id);
-  db.prepare('DELETE FROM email_accounts WHERE person_id = ?').run(person.id);
-  return true;
+  // The run would go on writing to a person who is gone.
+  if (db.prepare("SELECT 1 FROM search_runs WHERE person_id = ? AND status = 'running' LIMIT 1").get(person.id)) {
+    return `A job search for ${person.name} is running. Stop it in Searches, or wait until it finishes.`;
+  }
+  return null;
+}
+
+/** Removes a person with everything that is only theirs, all or nothing. Files on disk stay, as they do for a deleted job. */
+export function deletePerson(id) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const person = getPerson(id);
+    const blocker = person && removalBlocker(person);
+    if (blocker) throw new Error(blocker);
+    if (person) {
+      for (const job of db.prepare('SELECT id FROM jobs WHERE person_id = ?').all(person.id)) deleteJob({ id: job.id });
+      for (const table of ['application_queue', 'company_flags', 'search_runs', 'job_emails', 'email_accounts']) {
+        db.prepare(`DELETE FROM ${table} WHERE person_id = ?`).run(person.id);
+      }
+      // Last: search_runs refers to it.
+      db.prepare('DELETE FROM people WHERE id = ?').run(person.id);
+    }
+    db.exec('COMMIT');
+    return Boolean(person);
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
 }
 
 export function listJobDocuments(jobId) {

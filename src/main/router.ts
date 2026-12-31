@@ -5,7 +5,7 @@ import path from "node:path";
 import { companyLogo } from "../core/company-logos.js";
 import {
   listJobs, getJob, isUrlTracked, addJobs, updateJob, deleteJob, getStats, listMissingSkills, listCompanies, getCompany, addCompany,
-  upsertCompany, listPeople, getPerson, addPerson, updatePerson, deletePerson, onlyPerson, getJobDocument, jobDocKinds, listContacts,
+  upsertCompany, listPeople, getPerson, addPerson, updatePerson, deletePerson, removalBlocker, onlyPerson, getJobDocument, jobDocKinds, listContacts,
   getContact, getContactPhoto, addContact, updateContact, deleteContact, listInterviews, getInterview, addInterview, updateInterview,
   deleteInterview, linkInterviewJob, unlinkInterviewJob, addInterviewAttendee, removeInterviewAttendee, getInterviewQuestion,
   addInterviewQuestions, updateInterviewQuestion, deleteInterviewQuestion, reorderInterviewQuestions, STATUSES, LEVELS, INTERVIEW_TYPES,
@@ -13,7 +13,7 @@ import {
 import { generateJobDocuments, saveUploadedDocument, deleteJobDocumentFiles, documentsDir } from "../core/generate.js";
 import { composeInterestedEmail } from "../core/email.js";
 import { normalizeCriteria } from "../shared/search-criteria.js";
-import { parseSchedule, searchBlocker, SEARCH_TEXT_FIELDS } from "../core/search.js";
+import { parseSchedule, searchBlocker, sweepStaleRuns, SEARCH_TEXT_FIELDS } from "../core/search.js";
 import { researchCompany, researchJob, findNewCompanyLogo } from "../core/research.js";
 import { generateInterviewQuestions } from "../core/interview.js";
 import { clearQueue, enqueueApplications, listQueue, queueCommand } from "../core/queue.js";
@@ -322,9 +322,16 @@ async function route(req: Request): Promise<Response> {
     }
     if (method === "DELETE") {
       try {
+        const person = getPerson(id);
+        if (!person) return json(404, { error: "Not found" });
+        sweepStaleRuns(id); // a run that crashed doesn't hold the person here
+        const blocker = removalBlocker(person);
+        if (blocker) return json(400, { error: blocker });
+        // The way back from a removal by mistake. Without it nothing is removed.
+        await import("./data.js").then((m) => m.backupNow());
         const mailboxes = listEmailAccounts(id);
         if (!deletePerson(id)) return json(404, { error: "Not found" });
-        await import("./mail-monitor.js").then((m) => m.forgetSecrets(mailboxes)).catch(() => {});
+        await import("./mail-monitor.js").then((m) => m.personDeleted(id, mailboxes)).catch(() => {});
         // Their scheduled task goes with them.
         await import("./search-schedule.js").then((m) => m.personDeleted(id)).catch(() => {});
         await import("./assistant.js").then((m) => m.forgetAssistant(id)).catch(() => {});
