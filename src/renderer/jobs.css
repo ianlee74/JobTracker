@@ -23,7 +23,7 @@
 }
 .shell .error-banner { margin: 8px; overflow-wrap: anywhere; }
 .nav-shade, .list-back { display: none; }
-.rail, .job-list, .job-detail, .results, .secondary, .table-view {
+.rail, .job-list, .detail-scroll, .results, .secondary, .table-view {
   min-width: 0; min-height: 0; overflow: auto; scrollbar-color: var(--scrollbar) transparent; scrollbar-width: thin;
 }
 .rail, .job-list { border-right: 1px solid var(--line); display: flex; flex-direction: column; }
@@ -147,7 +147,10 @@
 .table-view table { min-width: 1200px; }
 
 /* Selected job */
-.job-detail { padding: 18px var(--gutter) 40px; overflow-wrap: anywhere; }
+/* Everything above the facts stays put; the facts, tabs and tab content scroll. */
+.job-detail { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow-wrap: anywhere; }
+.detail-pinned { flex: none; padding: 18px var(--gutter) 0; border-bottom: 1px solid var(--line); }
+.detail-scroll { flex: 1; padding: 6px var(--gutter) 40px; }
 .detail-head { flex-wrap: wrap; }
 .company-heading { gap: 6px; min-width: 0; }
 .company-heading .company-mark { margin-right: 8px; width: 42px; height: 42px; }
@@ -273,6 +276,11 @@
   .job-list { overflow: auto; }
   .results { overflow: visible; flex: auto; }
   .job-controls .filter-panel { max-height: 44dvh; }
+}
+/* Zoomed in or very short: the pinned part would leave no room, so the whole job scrolls. */
+@media (max-height: 460px) {
+  .job-detail { display: block; overflow: auto; }
+  .detail-scroll { overflow: visible; }
 }
 
 
