@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { cancelSearch, fetchJobs, fetchSearches, openSearchTranscript, runSearchNow } from './api';
 import { apiUrl, desktop } from './desktop';
+import { splitLinks } from '../shared/links';
 
 // Searches (rail → Searches): every automated job search run, live progress and Cancel for
 // running ones, and a run's report and the jobs it added.
@@ -22,6 +23,11 @@ function duration(run) {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`;
 }
 
+// Text with its web addresses as links.
+function linked(text, key) {
+  return splitLinks(text).map((p, i) => (p.href ? <a key={`${key}-l${i}`} href={p.href} target="_blank" rel="noreferrer">{p.text}</a> : p.text));
+}
+
 // A small Markdown renderer for reports: headings, bullets, bold, italics, code and links.
 function inline(text, key) {
   const parts: any[] = [];
@@ -29,17 +35,17 @@ function inline(text, key) {
   let last = 0;
   let m;
   while ((m = re.exec(text))) {
-    if (m.index > last) parts.push(text.slice(last, m.index));
+    if (m.index > last) parts.push(...linked(text.slice(last, m.index), `${key}-${last}`));
     const t = m[0];
-    if (t.startsWith('**')) parts.push(<strong key={`${key}-${m.index}`}>{t.slice(2, -2)}</strong>);
-    else if (t.startsWith('`')) parts.push(<code key={`${key}-${m.index}`}>{t.slice(1, -1)}</code>);
+    if (t.startsWith('**')) parts.push(<strong key={`${key}-${m.index}`}>{inline(t.slice(2, -2), key)}</strong>);
+    else if (t.startsWith('`')) parts.push(<code key={`${key}-${m.index}`}>{linked(t.slice(1, -1), key)}</code>);
     else if (t.startsWith('[')) {
       const lm = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(t)!;
       parts.push(/^https?:/.test(lm[2]) ? <a key={`${key}-${m.index}`} href={lm[2]} target="_blank" rel="noreferrer">{lm[1]}</a> : lm[1]);
-    } else parts.push(<em key={`${key}-${m.index}`}>{t.slice(1, -1)}</em>);
+    } else parts.push(<em key={`${key}-${m.index}`}>{inline(t.slice(1, -1), key)}</em>);
     last = m.index + t.length;
   }
-  if (last < text.length) parts.push(text.slice(last));
+  if (last < text.length) parts.push(...linked(text.slice(last), `${key}-${last}`));
   return parts;
 }
 
