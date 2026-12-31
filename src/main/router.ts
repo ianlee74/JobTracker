@@ -1,3 +1,4 @@
+import { analyticsJobs } from "../core/analytics.js";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -495,6 +496,11 @@ async function route(req: Request): Promise<Response> {
   if (method === "GET" && url.pathname === "/api/stats") {
     const p = url.searchParams.get("person");
     return json(200, { ...getStats({ personId: p ? Number(p) : undefined }), statuses: STATUSES, levels: LEVELS });
+  }
+
+  if (method === "GET" && url.pathname === "/api/analytics") {
+    const p = url.searchParams.get("person");
+    return json(200, { jobs: analyticsJobs({ personId: p ? Number(p) : undefined }) });
   }
 
   if (method === "POST" && url.pathname === "/api/jobs") {

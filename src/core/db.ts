@@ -1025,6 +1025,68 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_job_emails_job ON job_emails(job_id, received_at);
 `);
 
+// Migration: job_status_history — every status a job has had, for the Analytics page. Triggers write
+// it, so no way of changing a job can miss it. Jobs that predate it get what can be worked out: an
+// employer's confirmation email dates the application; otherwise the day is a guess (estimated = 1),
+// the day its documents were written or else its last status change.
+if (!db.prepare("SELECT 1 FROM settings WHERE key = 'migration.status_history'").get()) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    // Another process may have done it while this one waited.
+    if (!db.prepare("SELECT 1 FROM settings WHERE key = 'migration.status_history'").get()) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS job_status_history (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          job_id INTEGER NOT NULL,
+          status TEXT NOT NULL,
+          changed_at TEXT NOT NULL,
+          estimated INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_job_status_history_job ON job_status_history(job_id, changed_at);
+        CREATE TRIGGER IF NOT EXISTS job_status_added AFTER INSERT ON jobs BEGIN
+          INSERT INTO job_status_history (job_id, status, changed_at) VALUES (NEW.id, NEW.status, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+        END;
+        CREATE TRIGGER IF NOT EXISTS job_status_changed AFTER UPDATE OF status ON jobs WHEN OLD.status != NEW.status BEGIN
+          INSERT INTO job_status_history (job_id, status, changed_at) VALUES (NEW.id, NEW.status, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+        END;
+        CREATE TRIGGER IF NOT EXISTS job_status_removed AFTER DELETE ON jobs BEGIN
+          DELETE FROM job_status_history WHERE job_id = OLD.id;
+        END;
+      `);
+      const add = db.prepare('INSERT INTO job_status_history (job_id, status, changed_at, estimated) VALUES (?, ?, ?, ?)');
+      const time = (v) => { const d = new Date(v || NaN); return Number.isNaN(d.getTime()) ? null : d.toISOString(); };
+      const rows = db.prepare(`
+        SELECT id, status, created_at, status_changed_at,
+          (SELECT MIN(received_at) FROM job_emails e WHERE e.job_id = jobs.id AND e.kind = 'received' AND e.review != 'dismissed') AS confirmed_at,
+          (SELECT MIN(created_at) FROM job_documents d WHERE d.job_id = jobs.id) AS documents_at,
+          (SELECT MIN(CASE WHEN i.scheduled_at != '' THEN i.scheduled_at ELSE i.created_at END)
+            FROM interviews i JOIN interview_jobs l ON l.interview_id = i.id WHERE l.job_id = jobs.id) AS interview_at
+        FROM jobs`).all();
+      const APPLIED = ['Applied', 'No Response', 'Interviewing', 'Offer', 'Accepted', 'Declined Offer', 'Rejected', 'Withdrew'];
+      for (const row of rows) {
+        const last = time(row.status_changed_at) ?? time(row.created_at) ?? new Date().toISOString();
+        const upTo = (t) => (t && t < last ? t : last);
+        const confirmed = time(row.confirmed_at);
+        const open = ['new', 'Interested'].includes(row.status);
+        if (row.status !== 'Applied' && !open && (confirmed || row.interview_at || APPLIED.includes(row.status))) {
+          const applied = upTo(confirmed ?? time(row.documents_at));
+          add.run(row.id, 'Applied', applied, confirmed ? 0 : 1);
+          if (row.interview_at) {
+            const interview = upTo(time(row.interview_at));
+            add.run(row.id, 'Interviewing', interview > applied ? interview : applied, 1);
+          }
+        }
+        add.run(row.id, row.status, last, 0);
+      }
+      db.prepare("INSERT INTO settings (key, value) VALUES ('migration.status_history', ?)").run(new Date().toISOString());
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
 export function addPerson(name) {
   name = String(name ?? '').trim();
   if (!name) throw new Error('Person name is required');
