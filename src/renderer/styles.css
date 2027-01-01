@@ -19,6 +19,11 @@
   --accent: #69baff;
   --thead-bg: #14223b;
   --primary: #2469d7;
+  /* Every button but the one main action, and choices that are switched on. */
+  --secondary: #233e66;
+  --secondary-hover: #2f4f80;
+  --secondary-border: #4a6a99;
+  --secondary-text: #dae5f6;
   --heading: #dae5f6;
   --recent: #ffd166;
   --ready: #4ade80;
@@ -78,6 +83,10 @@
     --accent: #1a63c0;
     --thead-bg: #eaf0f8;
     --primary: #2469d7;
+    --secondary: #dde7f6;
+    --secondary-hover: #c8d8ef;
+    --secondary-border: #a3b9d8;
+    --secondary-text: #1f3c66;
     --heading: #13223a;
     --recent: #ffd166;
     --ready: #4ade80;
@@ -338,14 +347,15 @@ h1 { font-size: 22px; margin: 0 0 4px 0; }
 .clear-btn {
   padding: 7px 12px;
   border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--card);
-  color: var(--text-muted);
+  border: 1px solid var(--secondary-border);
+  background: var(--secondary);
+  color: var(--secondary-text);
   font-size: 13px;
   cursor: pointer;
   font-family: inherit;
 }
-.clear-btn:hover { color: var(--text); }
+.clear-btn:hover:not(:disabled) { background: var(--secondary-hover); }
+.clear-btn:disabled { opacity: 0.6; cursor: default; }
 
 .hint { font-size: 12px; color: var(--text-muted); }
 
@@ -377,7 +387,9 @@ th.sortable:hover { color: var(--text); }
   cursor: pointer;
   font-family: inherit;
 }
-.add-job-btn:hover, .primary-btn:hover { opacity: 0.9; }
+.primary-btn:hover { opacity: 0.9; }
+.add-job-btn { border: 1px solid var(--secondary-border); background: var(--secondary); color: var(--secondary-text); }
+.add-job-btn:hover { background: var(--secondary-hover); }
 .primary-btn:disabled { opacity: 0.6; cursor: default; }
 
 .add-job-form {
@@ -1093,7 +1105,7 @@ tr:hover .referral-summary.referral-empty, .referral-summary.referral-empty:focu
 }
 .view-switch button + button { border-left: 1px solid var(--border); }
 .view-switch button:hover { color: var(--text); }
-.view-switch button.active { background: var(--primary); color: white; }
+.view-switch button.active { background: var(--secondary); color: var(--secondary-text); }
 
 /* Companies page: the browse table and the add-company form. */
 .companies-page { display: flex; flex-direction: column; }
@@ -1107,7 +1119,6 @@ tr:hover .referral-summary.referral-empty, .referral-summary.referral-empty:focu
 .companies-empty { text-align: center; color: var(--text-muted); padding: 24px 12px !important; }
 .fav-toggle-sm { font-size: 18px; }
 .company-search-btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.company-search-btn:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); }
 .company-search-btn:disabled { cursor: default; opacity: 0.6; }
 .companies-table .company-search-btn { padding: 5px 10px; }
 .company-search-notice { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; padding: 10px 14px; border: 1px solid var(--accent); border-radius: 8px; background: var(--card); font-size: 14px; }
@@ -1227,7 +1238,7 @@ tr:hover .referral-summary.referral-empty, .referral-summary.referral-empty:focu
   font-weight: 400;
 }
 .interview-delete { margin-left: auto; }
-.interview-delete:hover { color: #dc2626; }
+.interview-delete:hover { color: var(--danger-text); }
 
 .section-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
 .view-switch.small button { padding: 4px 10px; font-size: 12px; }
@@ -1456,7 +1467,7 @@ tr:hover .referral-summary.referral-empty, .referral-summary.referral-empty:focu
 .contact-row:hover td { background: rgba(37, 99, 235, 0.04); }
 .contact-form { max-width: 620px; }
 .contact-delete-btn { margin-left: auto; }
-.contact-delete-btn:hover { color: #dc2626; }
+.contact-delete-btn:hover { color: var(--danger-text); }
 .company-contacts { padding: 14px 16px; }
 .company-contact-list { margin: 6px 0 0; padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .company-contact-list li { display: flex; align-items: center; flex-wrap: wrap; gap: 0 4px; }

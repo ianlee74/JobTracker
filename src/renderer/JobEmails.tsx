@@ -38,7 +38,7 @@ function StatusChoice({ from, suggested, busy, onChoose, onBack }: any) {
       </select></label>
     </div>
     <div className="settings-actions-inline">
-      <button type="button" className="primary-btn" autoFocus disabled={busy} onClick={() => onChoose(null)}>Keep at {statusName(from)}</button>
+      <button type="button" className="clear-btn" autoFocus disabled={busy} onClick={() => onChoose(null)}>Keep at {statusName(from)}</button>
       <button type="button" className="primary-btn" disabled={busy} onClick={() => onChoose(to)}>Move to {statusName(to)}</button>
       <button type="button" className="clear-btn" disabled={busy} onClick={onBack}>Back</button>
     </div>
