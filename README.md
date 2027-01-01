@@ -404,7 +404,7 @@ panel's heading says whether it is working or waiting for you.
   once it is entered. With your mailbox connected in Settings → Email, Claude waits for that email, enters the code and submits again.
   The email names only the company, so Claude submits applications at one company one at a time: the next one goes in once the
   one before is confirmed. If you press Submit yourself, Claude enters the code when it next looks at the form, and you press
-  Submit once more. Without a connected mailbox, or when no code comes, it asks you for the code.
+  Submit once more. Without a connected mailbox, or when no code comes, it asks you for the code. The **Emails** page shows each code too, with **Copy code**.
 - A question about salary shows the job's posted range. An amount outside it, from you or from your
   standard answers, is flagged and used only if you confirm it. The salary entered on the form is
   recorded as the job's proposed salary once you've submitted.

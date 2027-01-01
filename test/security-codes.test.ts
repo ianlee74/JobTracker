@@ -81,8 +81,16 @@ test("waits for the email, and says what to do when there is none", async () => 
   expect(await waitForSecurityCode(b, { requestedAt: at, pollMs: 1, waitMs: 5, read: async () => [] })).toMatchObject({ found: false, retry: true });
   // The secret isn't there in a test: a sign-in problem, told at once.
   expect(await waitForSecurityCode(a)).toMatchObject({ found: false, retry: false, message: expect.stringContaining("sign-in is missing") });
-  // It is no news about the job, so it isn't kept to verify.
-  expect(await emails.takeEmail(account, mail("Stripe", "66666666", 9))).toBeNull();
+  // It is no news about the job, so it is kept to read but not to verify. Two Stripe applications are open: no job is assumed.
+  expect(await emails.takeEmail(account, mail("Stripe", "66666666", 9))).toMatchObject({ kind: "other", review: "none", job_id: null, body: expect.stringContaining("66666666") });
+  q.finishApplication(a, "ready", { proposed_salary: null });
+  expect(await emails.takeEmail(account, mail("Stripe", "77777777", 9))).toMatchObject({ review: "none", job_id: a });
+  // One kept without its text by an older version gets it, and no longer waits to be verified.
+  const old = mail("Stripe", "88888888", 9);
+  const { id } = (await emails.takeEmail(account, old)) as any;
+  db.db.prepare("UPDATE job_emails SET body = '', review = 'pending', kind = 'next_step' WHERE id = ?").run(id);
+  expect(await emails.takeEmail(account, old)).toBeNull();
+  expect(emails.getJobEmail(id)).toMatchObject({ review: "none", kind: "other", body: expect.stringContaining("88888888") });
 });
 
 test("Gmail is read from a moment on, then only what is new, with a heading's own capitals", async () => {
@@ -101,4 +109,15 @@ test("Gmail is read from a moment on, then only what is new, with a heading's ow
   expect((await read(first.cursor)).codes).toEqual([]);
   imap.rows.push(row(3, 9, "12345678"));
   expect((await read(first.cursor)).codes).toEqual(["12345678"]);
+});
+
+test("an email with a logo has its text, as Greenhouse's has", async () => {
+  const html = '<html><body><img alt="Logo" src="cid:logo@x" /><p>Copy and paste this code into the security code field on your application:</p>\r\n<h1>aB3dE9fG</h1><p>After you enter the code, resubmit your application. é</p></body></html>';
+  const related = `Content-Type: multipart/related; boundary="b"\r\n\r\n--b\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n${html}\r\n--b\r\nContent-Type: image/png\r\nContent-Transfer-Encoding: base64\r\nContent-ID: <logo@x>\r\n\r\niVBORw0KGgo=\r\n--b--\r\n`;
+  const blank = `Content-Type: multipart/alternative; boundary="c"\r\n\r\n--c\r\nContent-Type: text/plain\r\n\r\n\r\n--c\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n${html}\r\n--c--\r\n`;
+  imap.rows = [related, blank].map((source, i) => ({ uid: i + 1, internalDate: new Date(T + 1000), threadId: "t", source: Buffer.from(`Message-ID: <l${i}>\r\nSubject: Security code for your application to Stripe\r\nMIME-Version: 1.0\r\n${source}`) }));
+  const got: MailMessage[] = [];
+  for await (const batch of readGmail({ address: "a@b.c", password: "p" }, "", new Date(T))) got.push(...batch.messages);
+  expect(got.map(securityCode)).toEqual(["aB3dE9fG", "aB3dE9fG"]);
+  for (const m of got) expect(m.body).toMatch(/^Copy and paste[^]*é$/);
 });

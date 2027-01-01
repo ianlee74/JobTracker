@@ -1,6 +1,6 @@
 import { Notification } from "electron";
 import { getPerson } from "../core/db.js";
-import { readConfig } from "../core/config.js";
+import { readConfig, writeConfig } from "../core/config.js";
 import { deleteEmailAccount, getEmailAccount, listEmailAccounts, saveEmailAccount, takeEmail, updateEmailAccount } from "../core/job-emails.js";
 import { mailSecretName as secretName, microsoftClientId } from "../mail/accounts.js";
 import { appPassword, checkGmail, readGmail } from "../mail/gmail.js";
@@ -129,9 +129,16 @@ export function checkMail(accountId: number, { again = false } = {}): Promise<vo
   return run;
 }
 
+/** Gmail addresses whose last 30 days were read again since emails with pictures in them have their text. */
+const reread = () => (readConfig().mailTextReread as string[] | undefined) ?? [];
+
 async function check(accountId: number, again: boolean) {
   const account = getEmailAccount(accountId);
   if (!account) return;
+  // Once: older versions saw no text in such emails, so they kept them empty or passed them over.
+  const key = `${account.person_id}:${account.address}`;
+  const catchUp = account.provider === "gmail" && !reread().includes(key);
+  again ||= catchUp;
   const toVerify: any[] = [];
   try {
     for await (const batch of await read(again ? { ...account, cursor: "" } : account)) {
@@ -145,6 +152,7 @@ async function check(accountId: number, again: boolean) {
       // Saved per batch, so a check that is cut off carries on where it was.
       updateEmailAccount(accountId, { cursor: batch.cursor });
     }
+    if (catchUp) writeConfig({ mailTextReread: [...reread(), key] });
     updateEmailAccount(accountId, { last_checked_at: new Date().toISOString(), last_error: "", needs_sign_in: 0 });
   } catch (err) {
     console.error(`[email] ${account.provider} check failed: ${err.message}`);

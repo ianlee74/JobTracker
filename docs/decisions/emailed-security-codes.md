@@ -8,5 +8,6 @@
 - A code given for one job is never given for another. When it isn't known when Submit was pressed (the person did it) and several codes and several open applications at the company exist, the tool says so instead of guessing.
 - The person's approval to submit covers the second press that the code needs. If they pressed Submit themself, Claude only enters the code.
 - Codes are recognized by wording, without the AI, and only in emails about an application. Emails about signing in, passwords or two-factor codes are never read out to Claude.
-- The tool reads the mailbox itself instead of waiting for the monitor, which runs every 5 to 60 minutes. It keeps its own place in the mailbox, so the monitor misses nothing. The monitor leaves code emails out of the jobs' history.
+- The tool reads the mailbox itself instead of waiting for the monitor, which runs every 5 to 60 minutes. It keeps its own place in the mailbox, so the monitor misses nothing. The monitor keeps code emails without asking to verify them, and the Emails page shows the code with a copy button (for 30 minutes also under To verify).
+- The assistant's MCP server must run with the window's Electron profile (`JOBTRACKER_PROFILE`, set by `selfEnv`). Chromium keeps the key that secrets.json is encrypted with there. With a profile of its own, the server found every saved sign-in and API key "missing".
 - One call waits at most 45 seconds, below the time limits MCP clients put on a tool.

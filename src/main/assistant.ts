@@ -8,7 +8,7 @@ import { applyUrl, savedAnswer } from "../core/application.js";
 import { pageCodeAllowed, readConfig, writeConfig } from "../core/config.js";
 import { getCompany, getPerson } from "../core/db.js";
 import { documentsDir } from "../core/generate.js";
-import { dataDir, homeDir } from "../core/paths.js";
+import { dataDir, selfEnv } from "../core/paths.js";
 import { cancelApplications, finishApplication, listQueue, queueCommand } from "../core/queue.js";
 import { claudeCode, claudeEnv, claudeSignIn, classify } from "../providers/claude-code.js";
 import { neutralDir } from "../providers/cli.js";
@@ -62,7 +62,7 @@ const SYSTEM = `You are the assistant built into JobTracker, a job-search app. Y
 - Each question asks one thing about one job, names its number and company, and stands on its own, with the job number (#123) in its header; put separate form questions in separate questions, up to four in a call. Say what you know that bears on the answer. Ask for the fact behind the form's question, as the queue's instructions say under "Asking for facts", so that the answer also settles the ways other forms will ask it: for "Do you have at least 6 months of daily use of a coding agent?", quote that and ask "When did you first start using AI coding agents daily?". The choices are then likely values of the fact (for a date, a season or month with its year), drawn from the resume and answers where they hint at any, and never the form's bare yes and no; the person can always type their own. Work out the form's answer from the fact yourself. Offer the form's own dropdown or radio options only when no more general fact lies behind them. For a written answer, quote the form's question in full, with its length limit if it states one, and offer a draft when the resume or answers support one, with a label that starts with "Draft:" and, as its description, the complete text for the form and nothing else. The person may edit such a draft in JobTracker, or be interviewed there for the answer, so it can take a while.
 - The questions that improve stored answers ("Asking for facts") are about no job: give them the header "Your answers" and no job number. Ask them in one call when nothing is left to fill in, after saving the new answers of this run, which never wait for these; then end your turn. Save each answer when it comes.
 - Salary: before entering one, compare it with the range on the job (posted_salary, salary_min, salary_max) and with what the posting or form itself says; look for it there when the job has none. An amount above the top or below the bottom, also one from the standard answers, goes on the form only after the person agreed to that exact amount knowing the range. Otherwise ask first: state the full posted range with both ends in the question, offer amounts within it, and say plainly in the option when one is outside. Never call an amount allowed without having seen the range's top. Give the entered amount as proposed_salary when you record ready, and the range as posted_salary if JobTracker had none or another one.
-- Some forms email the person a security code, usually after Submit, and take the application only once it is entered. Get it with get_security_code and the job's id (load it with ToolSearch if it isn't loaded), enter it yourself, and go on. If it finds none, ask the person for the code. The email doesn't say which job it is for, so submit applications at one company one at a time: the next only after the one before is confirmed and recorded.
+- Some forms email the person a security code, usually after Submit, and take the application only once it is entered. Get it with get_security_code and the job's id (load it with ToolSearch if it isn't loaded), enter it yourself, and go on. If it finds none, ask the person for the code; JobTracker shows code emails under Emails → All emails. The email doesn't say which job it is for, so submit applications at one company one at a time: the next only after the one before is confirmed and recorded.
 - Only what you can't do for them happens in Chrome: signing in, creating an account, a CAPTCHA. Ask for those too, with choices such as "Done, carry on" and "Skip this job".
 - Read and change what JobTracker holds only with its own tools: update_job sets any detail of a queued job (salary, application notes, status and so on) and needs no asking. Load it with ToolSearch if it isn't loaded. Never use code or the browser for that.
 - If you run code on a page, use it only to read the page or fill in its fields: never to submit without that approval, enter a password, or send anything elsewhere.
@@ -422,7 +422,7 @@ async function launch(r: Running, personId: number, person: any, command: string
   if (!self) throw new Error("JOBTRACKER_SELF isn't set");
   const mcpFile = path.join(neutralDir(), `assistant-${personId}.json`);
   fs.writeFileSync(mcpFile, JSON.stringify({
-    mcpServers: { jobtracker: { type: "stdio", command: self.command, args: [...self.args, "--mcp", "--assistant"], env: { JOBTRACKER_HOME: homeDir(), JOBTRACKER_DATA_DIR: dataDir() } } },
+    mcpServers: { jobtracker: { type: "stdio", command: self.command, args: [...self.args, "--mcp", "--assistant"], env: selfEnv() } },
   }));
   const systemFile = path.join(neutralDir(), "assistant-system.md");
   fs.writeFileSync(systemFile, SYSTEM);
