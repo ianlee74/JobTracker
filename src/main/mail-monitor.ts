@@ -2,6 +2,7 @@ import { Notification } from "electron";
 import { getPerson } from "../core/db.js";
 import { readConfig } from "../core/config.js";
 import { deleteEmailAccount, getEmailAccount, listEmailAccounts, saveEmailAccount, takeEmail, updateEmailAccount } from "../core/job-emails.js";
+import { mailSecretName as secretName, microsoftClientId } from "../mail/accounts.js";
 import { appPassword, checkGmail, readGmail } from "../mail/gmail.js";
 import { finishSignIn, readOutlook, startSignIn } from "../mail/outlook.js";
 import { MailSignInError, type MailProvider } from "../mail/types.js";
@@ -21,14 +22,6 @@ export function checkMinutes(): number {
   const m = readConfig().emailCheckMinutes as number;
   return CHECK_MINUTES.includes(m) ? m : DEFAULT_MINUTES;
 }
-
-/** The app registration Outlook sign-ins go through: Settings → Email, or the environment. */
-export function microsoftClientId(): string {
-  return String(readConfig().microsoftClientId || process.env.JOBTRACKER_MICROSOFT_CLIENT_ID || "").trim();
-}
-
-// By address, not account id: another data folder's accounts (import) have other ids.
-const secretName = (provider: string, address: string) => `mail:${provider}:${address}`;
 
 const changed = () => context()?.broadcast("mail.changed");
 

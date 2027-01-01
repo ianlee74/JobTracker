@@ -32,6 +32,12 @@ export interface PolicyContext {
   person?: string;
   /** The person's saved standard answer to exactly this question. */
   savedAnswer?: (question: string) => string | null;
+  /** The company of a queued job. */
+  company?: (jobId: number) => string | undefined;
+  /** When Claude pressed Submit on this job's form, as an ISO time; undefined when it didn't. */
+  pressedAt?: (jobId: number) => string | undefined;
+  /** Why Submit can't be pressed in these tabs now, or "": another application at the company isn't through yet. */
+  submitRefusal?: (tabIds: unknown[]) => string;
   /** Whether the person approved submitting the application in this tab. */
   maySubmit?: (tabId: unknown) => boolean;
 }
@@ -117,6 +123,10 @@ function submits(a: Action, ctx: PolicyContext): boolean {
   return /\b(request)?submit\s*\(/i.test(code) || (/submit/i.test(code) && /\bclick\b|dispatchEvent/.test(code));
 }
 
+/** The tabs whose form these actions submit. */
+export const submittedTabs = (tool: string, input: any, ctx: PolicyContext): unknown[] =>
+  actionsOf(tool, input).filter((a) => submits(a, ctx)).map((a) => a.input.tabId);
+
 /** The names that decide what Claude may do. The page keeps its refs over a restart, so these are kept too. */
 export const guardedLabels = (labels: Map<string, string>) => [...labels].filter(([, name]) => isSubmit(name) || PASSWORD.test(name));
 
@@ -135,6 +145,13 @@ export function decide(request: any, ctx: PolicyContext): Decision {
   if (tool.startsWith("mcp__jobtracker__")) {
     const name = tool.slice("mcp__jobtracker__".length);
     if (name === "finish_application") return decideFinish(input, ctx);
+    if (name === "get_security_code") {
+      const { requested_at: _guess, ...rest } = input;
+      if (!ctx.queued?.(Number(input.job_id))) return { act: "deny", message: "That job isn't in the person's application queue." };
+      // JobTracker saw when Submit was pressed; Claude can only guess.
+      const requested_at = ctx.pressedAt?.(Number(input.job_id));
+      return { act: "allow", input: requested_at ? { ...rest, requested_at } : rest };
+    }
     if (QUEUE_TOOLS.includes(tool) || /^(list|get)_/.test(name)) return { act: "allow" };
     if (name === "save_application_answers") {
       return {
@@ -199,6 +216,8 @@ export function decide(request: any, ctx: PolicyContext): Decision {
   const outside = files.filter((f) => !fileAllowed(f, ctx.files));
   if (outside.length) return { act: "ask", title: "Let Claude attach this file?", detail: outside.join("\n"), allowLabel: "Attach" };
 
+  const wait = ctx.submitRefusal?.(submittedTabs(tool, input, ctx));
+  if (wait) return { act: "deny", message: wait };
   const submit = actions.find((a) => submits(a, ctx) && !ctx.maySubmit?.(a.input.tabId));
   if (submit) {
     return {

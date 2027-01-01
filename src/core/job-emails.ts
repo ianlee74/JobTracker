@@ -2,6 +2,7 @@ import { db, getJob, getPerson, updateJob } from './db.js';
 import { loadSkill } from './generate.js';
 import { aiReady, generate, NotConfiguredError } from '../providers/index.js';
 import { EMAIL_KINDS, isIncomingKind, statusFor, type EmailKind } from '../shared/email-kinds.js';
+import { isCodeEmail } from '../shared/code-email.js';
 import { plain } from '../shared/job-search.js';
 import type { MailMessage, MailProvider } from '../mail/types.js';
 
@@ -76,6 +77,17 @@ function jobsNamedIn(personId: number, m: Pick<MailMessage, 'fromName' | 'fromAd
     const short = !full && said.some(n => name.startsWith(`${n} `));
     return full || short || text.includes(` ${name} `) ? [{ job: { ...job, short_name: short }, upfront: full || short }] : [];
   });
+}
+
+/**
+ * The tracked companies an email is from: those the subject or the sender's own domain says, else
+ * those the text names. The sender's name isn't looked at, since a hiring service puts its own there,
+ * as it does in the copyright line.
+ */
+export function companiesNamedIn(personId: number, m: MailMessage): string[] {
+  const head = jobsNamedIn(personId, { fromName: '', fromAddress: m.fromAddress, subject: m.subject, body: '' });
+  const named = head.length ? head : jobsNamedIn(personId, { fromName: '', fromAddress: '', subject: '', body: m.body.replace(/^.*(?:©|\bcopyright\b).*$/gim, '') });
+  return [...new Set<string>(named.map(n => n.job.company))];
 }
 
 /** The person's jobs an email could be about, the ones applied to first. */
@@ -254,7 +266,7 @@ function undoEmail(email) {
  */
 export async function takeEmail(account: { id: number; person_id: number; address: string }, m: MailMessage) {
   const known = () => db.prepare('SELECT 1 FROM job_emails WHERE person_id = ? AND message_id = ?').get(account.person_id, m.messageId);
-  if (known()) return null;
+  if (known() || isCodeEmail(m)) return null;
   const earlier = m.threadId
     ? db.prepare("SELECT job_id FROM job_emails WHERE account_id = ? AND thread_id = ? AND job_id IS NOT NULL AND review != 'dismissed' ORDER BY received_at DESC LIMIT 1").get(account.id, m.threadId)
     : null;

@@ -45,6 +45,15 @@ export function gmailLink(address: string, emailId?: string): string {
   return `https://mail.google.com/mail/?authuser=${encodeURIComponent(address)}#all/${BigInt(emailId).toString(16)}`;
 }
 
+/** The parser prints headings in capitals. A code in one may tell capitals from small letters, so they get their own spelling back. */
+export function ownCase(text: string, html: string): string {
+  const lower = html.toLowerCase();
+  return text.replace(/^[^a-z\n]*[A-Z][^a-z\n]*$/gm, (line) => {
+    const at = lower.indexOf(line.trim().toLowerCase());
+    return at < 0 ? line : html.slice(at, at + line.trim().length);
+  });
+}
+
 async function toMessage(address: string, m: any): Promise<MailMessage> {
   const mail = await simpleParser(m.source ?? "", { skipImageLinks: true });
   const from = mail.from?.value[0];
@@ -57,13 +66,13 @@ async function toMessage(address: string, m: any): Promise<MailMessage> {
     to,
     subject: mail.subject ?? "",
     receivedAt: new Date(m.internalDate ?? mail.date ?? Date.now()).toISOString(),
-    body: cleanBody(mail.text),
+    body: cleanBody(mail.html ? ownCase(mail.text ?? "", mail.html) : mail.text),
     link: gmailLink(address, m.emailId),
   };
 }
 
-/** Email since the cursor, or since the look-back start without one. All Mail, so archived and sent email counts. */
-export async function* readGmail(login: GmailLogin, cursor: string): AsyncGenerator<MailBatch> {
+/** Email since the cursor, or without one since `since`, the look-back start. All Mail, so archived and sent email counts. */
+export async function* readGmail(login: GmailLogin, cursor: string, since = lookbackStart()): AsyncGenerator<MailBatch> {
   const client = await connect(login);
   try {
     const boxes = await client.list();
@@ -76,9 +85,15 @@ export async function* readGmail(login: GmailLogin, cursor: string): AsyncGenera
       // Message numbers only mean something while the server says so.
       if (c.validity === validity) last = Number(c.uid) || 0;
     } catch {}
-    const found = await client.search(last ? { uid: `${last + 1}:*` } : { since: lookbackStart() }, { uid: true });
+    const found = await client.search(last ? { uid: `${last + 1}:*` } : { since }, { uid: true });
     // "N:*" always includes the newest message, also when it is older than N.
-    const uids = (found || []).filter((uid) => uid > last).sort((a, b) => a - b);
+    let uids = (found || []).filter((uid) => uid > last).sort((a, b) => a - b);
+    if (!last && uids.length) {
+      // The search goes by whole days.
+      const dated = await client.fetchAll(uids, { uid: true, internalDate: true }, { uid: true });
+      const old = new Set(dated.filter((r) => r.internalDate && new Date(r.internalDate) < since).map((r) => r.uid));
+      uids = uids.filter((uid) => !old.has(uid));
+    }
     if (!last && !uids.length) yield { messages: [], cursor: JSON.stringify({ validity, uid: opened.uidNext - 1 }) };
     for (let i = 0; i < uids.length; i += BATCH) {
       const part = uids.slice(i, i + BATCH);

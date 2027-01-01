@@ -67,6 +67,16 @@ Save facts, so that the next form can be answered from them:
 - Leave out questions that only this employer would ask, and what the resume already answers.
 - Save the form's wording and answer as they are only when nothing more general lies behind them.
 
+## Security codes sent by email
+
+Some sites email the person a code ("Enter the security code we sent to ...") and take the application only once it is entered, often after Submit was pressed.
+
+- With JobTracker's tools: call `get_security_code` with the job's id as soon as the form says it sent a code, and enter what it returns. Give the time the code was asked for as `requested_at`, if you know it. When it finds none after a second call, ask the person for the code.
+- Without them: ask the person for the code.
+- The email names the company, not the job. So never have two applications at one company waiting for a code: get the first one's code entered and the application confirmed before the next one is submitted or asks for its code. If codes for several have come already, ask the site for a new one, for one application at a time.
+- Enter the code exactly as it is, capitals included. If the site says it is wrong or expired, have it send a new one and use that; after a second failure, ask the person.
+- Entering a code doesn't allow you to press Submit: who submits stays as it was.
+
 ## After each page
 
 Stop and report, then wait for the person's go-ahead before clicking Next, Continue or Save:
@@ -94,7 +104,7 @@ Fill in one application at a time, but don't wait for the person to submit it: l
 1. If the result says `resumed: true`, this job had already been started. Look at your own tabs first: if its form is open in one of them, carry on there from where it is, without opening the job again or reloading a page that is partly filled in. With no such tab, an earlier session had started it. If the site shows that it was submitted, record `applied`. Otherwise record `needs_you`, asking whether they submitted it, tell the person how to answer ("say #123 was not submitted and I'll fill it in"), and take the next job. Never fill in an application that may already be in.
 2. Open the job in a new tab, and keep note of which tab belongs to which job. Never reuse or close the tab of a job that is waiting for the person. If the posting looks closed or its page is gone, search the employer's careers site for the job's title and requisition number in case it moved. If it isn't there, record `closed` with a note, which sets the job to No Longer Available, and take the next job. If the site itself is down or won't load, record `needs_you` instead.
 3. Fill in each page and go on to the next without stopping, as long as every required field is settled. The rules under "Filling a page" still hold: never guess.
-4. If something needs the person (a sign-in, a new account, a CAPTCHA, a required question with no answer), record `needs_you` with a note saying exactly what is needed, leave the tab open and take the next job. Don't wait.
+4. If something needs the person (a sign-in, a new account, a CAPTCHA, an emailed code that `get_security_code` can't find, a required question with no answer), record `needs_you` with a note saying exactly what is needed, leave the tab open and take the next job. Don't wait.
 5. On the last page, before Submit, check the form and give one report for the whole application: what was filled, what was inferred, and what was left blank. Give the job's number, say it is ready for them to review and submit, record `ready` with `finish_application` (with the salary you entered as `proposed_salary`, or null if the form didn't ask), and take the next job straight away. Never click the final Submit, and don't touch the form again unless the person asks.
 6. Between jobs, look at each ready job's tab for the site's confirmation that the application was received. When nothing is left to fill in, watch the tabs for a few minutes, then stop and ask the person to tell you as they submit.
 7. Once the site confirms it or the person says so, record `applied` with `finish_application`, then close its tab. A form that is only filled in is not applied.
