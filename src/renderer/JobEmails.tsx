@@ -3,6 +3,7 @@ import { checkEmail, dismissEmail, fetchEmailSettings, fetchJobEmails, fetchSugg
 import { STATUS_COLORS, statusName } from './constants';
 import StatusOptions from './StatusOptions';
 import { desktop, onDbChanged } from './desktop';
+import { isCodeEmail, securityCode } from '../shared/code-email.js';
 import { EMAIL_KINDS, INCOMING_KINDS, asksStatus, statusFor, type EmailKind } from '../shared/email-kinds';
 import { searchJobs } from '../shared/job-search';
 
@@ -98,6 +99,18 @@ function JobPicker({ emailId, jobs, job, onPick, onAssume }: any) {
   </div>;
 }
 
+/** How long a code email stays on "To verify": the codes don't last longer. */
+const CODE_MINUTES = 30;
+const freshCode = (email) => isCodeEmail(email) && Date.now() - Date.parse(email.received_at) < CODE_MINUTES * 60_000;
+
+/** The code an application form emailed, to copy without opening the mailbox. */
+function SecurityCode({ code }: { code: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => navigator.clipboard.writeText(code).then(() => setCopied(true), () => {});
+  return <p className="email-code"><code>{code}</code>
+    <button type="button" className="clear-btn" onClick={copy}>{copied ? '✓ Copied' : 'Copy code'}</button></p>;
+}
+
 /** One email. jobs: the person's jobs, to say which one it is about. */
 function Email({ email, jobs, showJob, onOpenJob }: any) {
   const [editing, setEditing] = useState(false);
@@ -109,6 +122,7 @@ function Email({ email, jobs, showJob, onOpenJob }: any) {
   useEffect(() => { setKind(email.kind); setJobId(email.job_id ?? ''); setEditing(false); setPlacing(false); }, [email.kind, email.job_id, email.review, email.verified_at]);
 
   const pending = email.review === 'pending';
+  const code = isCodeEmail(email) ? securityCode(email) : null;
   const dismissed = email.review === 'dismissed';
   const choosing = editing || (pending && email.job_id == null);
   const job = jobs.find(j => j.id === Number(jobId));
@@ -127,7 +141,7 @@ function Email({ email, jobs, showJob, onOpenJob }: any) {
 
   return <article className={`email-card${pending ? ' pending' : ''}`} aria-label={email.subject}>
     <header>
-      <span className="email-tag" style={{ color: colorOf(email.kind) }}>{EMAIL_KINDS[email.kind as EmailKind].label}</span>
+      <span className="email-tag" style={{ color: colorOf(email.kind) }}>{code ? 'Security code' : EMAIL_KINDS[email.kind as EmailKind].label}</span>
       <span className="email-review">{pending ? 'Needs verifying' : dismissed ? 'Not about a job' : email.review === 'verified' ? `✓ Verified ${when(email.verified_at)}` : ''}</span>
       <time dateTime={email.received_at}>{when(email.received_at)}</time>
     </header>
@@ -136,6 +150,7 @@ function Email({ email, jobs, showJob, onOpenJob }: any) {
     {showJob && email.job_id != null && <p className="email-from">
       <button type="button" className="link-btn" onClick={() => onOpenJob(email.job_id)}>{email.job_title} at {email.job_company}</button> · {email.job_status}</p>}
     {email.reason && <p>{email.reason}</p>}
+    {code && <SecurityCode code={code} />}
     {email.status_after && <p className="settings-hint">Changed the job from {statusName(email.status_before)} to {statusName(email.status_after)}.</p>}
     <details><summary>Read the email</summary><div className="email-body">{email.body || '(no text)'}</div></details>
     {choosing && !asking && <div className="email-choose">
@@ -237,7 +252,7 @@ export default function EmailsPage({ personId, jobs, onOpenJob, onOpenSettings }
   const { emails, error } = useEmails(`person=${personId}`);
   const { mailboxes, error: mailboxError, reload } = useMailboxes(personId);
   const pending = emails?.filter(e => e.review === 'pending') ?? [];
-  const shown = all ? emails ?? [] : pending;
+  const shown = all ? emails ?? [] : emails?.filter(e => e.review === 'pending' || (e.review === 'none' && freshCode(e))) ?? [];
   return <div className="companies-page emails-page">
     <div className="controls">
       <div className="detail-tabs">

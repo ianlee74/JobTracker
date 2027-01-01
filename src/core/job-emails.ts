@@ -260,18 +260,45 @@ function undoEmail(email) {
   if (getJob({ id: email.job_id })?.status === email.status_after) updateJob({ id: email.job_id }, { status: email.status_before });
 }
 
+const CODE_REASON = 'A code to enter on the application form.';
+
+/** The job a code email is for, when only one application at that company can be meant: the email doesn't say. */
+function jobForCode(personId: number, m: MailMessage): number | null {
+  const companies = companiesNamedIn(personId, m);
+  const jobs = companies.length ? db.prepare(`SELECT jobs.id, q.status AS queued FROM jobs LEFT JOIN application_queue q ON q.job_id = jobs.id
+    WHERE jobs.person_id = ? AND jobs.status != 'Duplicate' AND jobs.company IN (${companies.map(() => '?').join(', ')})`).all(personId, ...companies) : [];
+  const open = jobs.filter(j => ['in_progress', 'ready', 'needs_you'].includes(j.queued));
+  const likely = open.length ? open : jobs;
+  return likely.length === 1 ? likely[0].id : null;
+}
+
+/** Gives an email kept without its text (older versions missed it in emails with pictures) the text it has now. */
+function fillText(personId: number, m: MailMessage) {
+  if (!m.body) return;
+  const { changes } = db.prepare("UPDATE job_emails SET body = ? WHERE person_id = ? AND message_id = ? AND body = ''").run(m.body, personId, m.messageId);
+  if (changes && isCodeEmail(m)) {
+    db.prepare("UPDATE job_emails SET kind = 'other', reason = ?, review = 'none' WHERE person_id = ? AND message_id = ? AND review = 'pending'").run(CODE_REASON, personId, m.messageId);
+  }
+}
+
 /**
  * Keeps an email if it belongs in a job's history. Resolves to its row, or null when it was
  * passed over or is already there.
  */
 export async function takeEmail(account: { id: number; person_id: number; address: string }, m: MailMessage) {
   const known = () => db.prepare('SELECT 1 FROM job_emails WHERE person_id = ? AND message_id = ?').get(account.person_id, m.messageId);
-  if (known() || isCodeEmail(m)) return null;
+  if (known()) {
+    fillText(account.person_id, m);
+    return null;
+  }
   const earlier = m.threadId
     ? db.prepare("SELECT job_id FROM job_emails WHERE account_id = ? AND thread_id = ? AND job_id IS NOT NULL AND review != 'dismissed' ORDER BY received_at DESC LIMIT 1").get(account.id, m.threadId)
     : null;
   let verdict: Verdict | null;
-  if (m.fromAddress === account.address) {
+  const code = isCodeEmail(m);
+  if (code) {
+    verdict = { kind: 'other', job_id: jobForCode(account.person_id, m), reason: CODE_REASON, by: 'rules' };
+  } else if (m.fromAddress === account.address) {
     // The person's own replies belong to the history of a conversation that is already in it.
     verdict = earlier ? { kind: 'sent', job_id: earlier.job_id, reason: '', by: 'rules' } : null;
   } else {
@@ -290,7 +317,7 @@ export async function takeEmail(account: { id: number; person_id: number; addres
   const { kind, job_id, reason, by } = verdict;
   // A confirmation needs no one's word, unless its job is unclear or its wording says more than that.
   const sure = kind === 'received' && job_id != null && [null, 'received'].includes(kindByWording(m));
-  const review = kind === 'sent' || sure ? 'none' : 'pending';
+  const review = kind === 'sent' || sure || code ? 'none' : 'pending';
   return transaction(() => {
     // Classifying takes a while: another check, or a deleted job or person, may have come in between.
     if (known() || !getPerson(account.person_id)) return null;

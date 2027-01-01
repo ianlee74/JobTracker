@@ -45,7 +45,10 @@ try {
   homeProblem = err.message;
 }
 // A JOBTRACKER_HOME (tests, side-by-side setups) gets its own Electron profile and instance lock.
-if (process.env.JOBTRACKER_HOME) app.setPath("userData", path.join(homeDir(), "electron"));
+// The app's own MCP server is given the profile of the app that started it, or it couldn't decrypt secrets.json.
+if (mode === "mcp" && process.env.JOBTRACKER_PROFILE) app.setPath("userData", process.env.JOBTRACKER_PROFILE);
+else if (process.env.JOBTRACKER_HOME) app.setPath("userData", path.join(homeDir(), "electron"));
+if (mode !== "mcp") process.env.JOBTRACKER_PROFILE = app.getPath("userData");
 
 if (mode === "mcp") {
   // stdout carries MCP frames only.

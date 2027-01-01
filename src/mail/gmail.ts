@@ -54,8 +54,16 @@ export function ownCase(text: string, html: string): string {
   });
 }
 
+/** An email's HTML as text. The parser does this only for an email that is nothing but HTML, not for one that comes with a logo or an empty text part. */
+async function htmlText(html: string): Promise<string> {
+  if (!html) return "";
+  const alone = `Content-Type: text/html; charset=utf-8\r\n\r\n${html.replace(/<img\b[^>]*>/gi, "")}`;
+  return (await simpleParser(alone, { skipImageLinks: true })).text ?? "";
+}
+
 async function toMessage(address: string, m: any): Promise<MailMessage> {
   const mail = await simpleParser(m.source ?? "", { skipImageLinks: true });
+  const html = mail.html || "";
   const from = mail.from?.value[0];
   const to = [mail.to ?? []].flat().map((t) => t.text).join(", ");
   return {
@@ -66,7 +74,7 @@ async function toMessage(address: string, m: any): Promise<MailMessage> {
     to,
     subject: mail.subject ?? "",
     receivedAt: new Date(m.internalDate ?? mail.date ?? Date.now()).toISOString(),
-    body: cleanBody(mail.html ? ownCase(mail.text ?? "", mail.html) : mail.text),
+    body: cleanBody(mail.text?.trim() && !html ? mail.text : ownCase(mail.text?.trim() ? mail.text : await htmlText(html), html)),
     link: gmailLink(address, m.emailId),
   };
 }

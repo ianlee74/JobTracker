@@ -709,6 +709,8 @@ form + .settings-remove { margin-top: 24px; }
 .email-card h4 { margin: 10px 0 4px; font-size: 16px; color: var(--heading); overflow-wrap: anywhere; }
 .email-card p { margin: 4px 0; overflow-wrap: anywhere; }
 .email-card .email-from { font-size: 14px; color: var(--text-muted); }
+.email-code { display: flex; align-items: center; gap: 12px; }
+.email-code code { font-size: 22px; letter-spacing: 2px; color: var(--heading); user-select: all; }
 .email-card details { margin: 8px 0; }
 .email-card summary { cursor: pointer; color: var(--accent); }
 .email-card a.clear-btn { text-decoration: none; }

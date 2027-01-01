@@ -1,6 +1,6 @@
 import path from "node:path";
 import { getPerson } from "../core/db.js";
-import { dataDir, homeDir } from "../core/paths.js";
+import { dataDir, selfEnv } from "../core/paths.js";
 import { readConfig, type ProviderId } from "../core/config.js";
 import {
   companyRunActive, finishRun, getRun, heartbeat, recordSkippedRun, RunLockedError, searchableCompany, searchBlocker, searchSystemPrompt,
@@ -33,7 +33,7 @@ function selfCommand(runId: number) {
     command: self.command,
     args: [...self.args, "--mcp", "--search-run", String(runId)],
     // CLIs may give MCP servers a trimmed environment: name the data folder outright.
-    env: { JOBTRACKER_HOME: homeDir(), JOBTRACKER_DATA_DIR: dataDir() },
+    env: selfEnv(),
   };
 }
 

@@ -25,6 +25,16 @@ export function dataDir(): string {
   return process.env.JOBTRACKER_DATA_DIR || path.join(homeDir(), "data");
 }
 
+/**
+ * What this app's own MCP server is started with by the assistant and by searches: the same folders,
+ * named outright, and the same Electron profile. The profile holds the key secrets.json is encrypted
+ * with, so with another one no saved key or mailbox sign-in can be read.
+ */
+export function selfEnv(): Record<string, string> {
+  const profile = process.env.JOBTRACKER_PROFILE;
+  return { JOBTRACKER_HOME: homeDir(), JOBTRACKER_DATA_DIR: dataDir(), ...(profile ? { JOBTRACKER_PROFILE: profile } : {}) };
+}
+
 export function resourcesDir(): string {
   return process.env.JOBTRACKER_RESOURCES || process.cwd();
 }
