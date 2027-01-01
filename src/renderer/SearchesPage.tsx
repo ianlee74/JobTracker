@@ -167,7 +167,7 @@ export default function SearchesPage({ personId, personName, aiReady, onOpenSett
   return (
     <div className="companies-page searches-page">
       <div className="controls">
-        <button className="add-job-btn" onClick={runNow} disabled={starting || !personId || !aiReady}>
+        <button className="primary-btn" onClick={runNow} disabled={starting || !personId || !aiReady}>
           {starting ? 'Starting…' : `Run ${personName ? `${personName}'s` : 'a'} search now`}
         </button>
         <span className="hint">

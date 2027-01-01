@@ -87,6 +87,18 @@ describe("palettes", () => {
     assert.ok(contrast(light["notice-text"], light["notice-bg"]) >= 4.5, "notice");
   });
 
+  test("secondary buttons are readable, and calmer than the primary", () => {
+    for (const p of [dark, light]) {
+      for (const bg of ["secondary", "secondary-hover"]) {
+        const c = contrast(p["secondary-text"], p[bg]);
+        assert.ok(c >= 4.5, `--secondary-text on --${bg}: ${c.toFixed(2)}`);
+      }
+      const danger = contrast(p["danger-text"], p.secondary);
+      assert.ok(danger >= 4.5, `--danger-text on --secondary: ${danger.toFixed(2)}`);
+      assert.notEqual(p.secondary, p.primary);
+    }
+  });
+
   test("every status has a colour in both palettes, readable on light cards", () => {
     for (const s of [...STATUSES, ...HIDDEN_STATUSES]) {
       const v = STATUS_COLORS[s];
