@@ -15,6 +15,7 @@ import { answersPath, addAnswers, applicationProfile } from './application.js';
 import { ensureAvailable, RECHECK_HOURS } from './availability.js';
 import { answersForReview, changeAnswers } from './answers-review.js';
 import { readWebPage, formatPage } from './page-reader.js';
+import { waitForSecurityCode } from './security-codes.js';
 import { nextApplication, finishApplication } from './queue.js';
 
 // The tools an automated search run gets. The rest (person, interview and contact writes,
@@ -538,6 +539,15 @@ server.registerTool('finish_application', {
     application_notes: z.string().optional().describe('With "applied": anything about the application worth remembering in an interview. Replaces the job\'s existing application notes.')
   }
 }, async ({ job_id, result, ...details }) => ok(finishApplication(job_id, result, details)));
+
+server.registerTool('get_security_code', {
+  title: 'Get an emailed security code',
+  description: 'The security or verification code that an application form emailed to the person and asks for before it takes the application ("Enter the security code we sent to ..."). Reads the mailboxes connected in JobTracker and waits up to 45 seconds for the email. Call it only once the form says that it sent a code. The email names the company but not the job, so have only one application per company waiting for a code: finish that one before submitting the next. `found: false` with `retry: true` means to call it once more; otherwise ask the person for the code. Codes for signing in to an account are never returned.',
+  inputSchema: {
+    job_id: z.number().int().describe('The job whose form asks for the code'),
+    requested_at: z.string().optional().describe('ISO time at which the form sent the code (when Submit was pressed), so that an older code isn\'t taken. JobTracker\'s own assistant leaves it out: JobTracker fills it in.')
+  }
+}, async ({ job_id, requested_at }, { signal }) => ok(await waitForSecurityCode(job_id, { requestedAt: requested_at, signal })));
 
 server.registerTool('save_application_answers', {
   title: 'Save application answers',

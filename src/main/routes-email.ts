@@ -1,6 +1,7 @@
 import { writeConfig } from "../core/config.js";
 import { getPerson } from "../core/db.js";
 import { dismissEmail, getEmailAccount, listEmailAccounts, listJobEmails, restoreEmail, suggestJobs, verifyEmail } from "../core/job-emails.js";
+import { microsoftClientId } from "../mail/accounts.js";
 import { json } from "./router.js";
 import * as mail from "./mail-monitor.js";
 
@@ -19,7 +20,7 @@ export async function emailRoutes(url: URL, method: string, body: () => Promise<
       accounts: listEmailAccounts(personId).map(({ cursor: _, ...a }) => ({ ...a, checking: mail.isChecking(a.id) })),
       minutes: mail.checkMinutes(),
       minuteChoices: mail.CHECK_MINUTES,
-      microsoftClientId: mail.microsoftClientId(),
+      microsoftClientId: microsoftClientId(),
       signIn: mail.outlookSignIn(personId),
     });
   }

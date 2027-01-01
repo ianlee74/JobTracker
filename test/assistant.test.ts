@@ -233,6 +233,35 @@ test("an approved application may be submitted, in its own tab and only until it
   expect(press("g", 60)).toBe("asked");
 });
 
+test("applications at one company are submitted one at a time, and a code is looked for from when Submit was pressed", () => {
+  const sent: any[] = [];
+  const s = new AssistantSession({ ...ctx(), queued: () => true, company: (id) => (id === 7 ? "Coinbase" : "Stripe") }, (m) => sent.push(m), () => {});
+  for (const [job, tab] of [[5, 50], [6, 60], [7, 70]] as const) {
+    for (const e of [use(`n${job}`, "mcp__jobtracker__next_application", { job_id: job }), result(`n${job}`), use(`f${job}`, "mcp__claude-in-chrome__form_input", { tabId: tab }),
+      finish(`r${job}`, { job_id: job, result: "ready", proposed_salary: null }), result(`r${job}`)]) s.receive(e);
+  }
+  s.receive(end);
+  for (const job of [5, 6, 7]) s.submit(job);
+  let k = 0;
+  const may = (request: any) => {
+    s.receive({ type: "control_request", request_id: `k${++k}`, request: { subtype: "can_use_tool", ...request } });
+    return sent.at(-1).response.response;
+  };
+  const click = (tabId: number) => ({ name: "computer", input: { action: "left_click", tabId, action_summary: "Clicks Submit application" } });
+  const press = (tabId: number) => may(chrome("computer", click(tabId).input));
+  const code = (job_id: number) => may({ tool_name: "mcp__jobtracker__get_security_code", input: { job_id, requested_at: "2020-01-01T00:00:00Z" } }).updatedInput;
+  expect(code(5)).toEqual({ job_id: 5 });
+  expect(may(chrome("browser_batch", { actions: [click(50), click(60)] })).behavior).toBe("deny");
+  expect(press(50).behavior).toBe("allow");
+  expect(Date.now() - Date.parse(code(5).requested_at)).toBeLessThan(5000);
+  expect(press(60)).toMatchObject({ behavior: "deny", message: expect.stringContaining("finish #5 first") });
+  expect(press(70).behavior).toBe("allow");
+  // With the code entered, the same approval covers pressing Submit again.
+  expect(press(50).behavior).toBe("allow");
+  for (const e of [finish("z", { job_id: 5, result: "applied" }), result("z")]) s.receive(e);
+  expect(press(60).behavior).toBe("allow");
+});
+
 /** Two jobs filled in, in tabs 50 and 60, and a question about a third; then JobTracker is restarted. */
 function restarted(approve = false) {
   const { s } = session();

@@ -1,4 +1,4 @@
-import { decide, filledTabs, guardedLabels, keptAnswers, learnLabels, outcomeLine, type AnswerChoice, type PolicyContext } from "./assistant-policy.js";
+import { decide, filledTabs, guardedLabels, keptAnswers, learnLabels, outcomeLine, submittedTabs, type AnswerChoice, type PolicyContext } from "./assistant-policy.js";
 import type { SignIn } from "./claude-account.js";
 import type { InterviewSoFar, InterviewTurn } from "../core/answer-interview.js";
 import type { Report } from "../shared/report.js";
@@ -123,6 +123,8 @@ export class AssistantSession {
   private tabJobs = new Map<string, number>();
   /** Approved submissions, with the turns left in which Claude may press Submit. */
   private approved = new Map<number, number>();
+  /** Jobs whose Submit Claude pressed and whose outcome isn't recorded yet, with when. A form may email a code that says only the company. */
+  private pressed = new Map<number, number>();
   private interrupts = 0;
   private stopping = false;
 
@@ -138,6 +140,8 @@ export class AssistantSession {
     },
   ) {
     ctx.maySubmit = (tabId) => this.approved.has(this.tabJobs.get(String(tabId)) ?? 0);
+    ctx.pressedAt = (jobId) => (this.pressed.has(jobId) ? new Date(this.pressed.get(jobId)!).toISOString() : undefined);
+    ctx.submitRefusal = (tabIds) => this.submitRefusal(tabIds);
     if (!saved) return;
     this.sessionId = saved.sessionId;
     this.state = { ...this.state, items: saved.items, pending: structuredClone(saved.questions), ready: saved.ready };
@@ -212,11 +216,34 @@ export class AssistantSession {
     if (!this.state.ready.includes(jobId) || this.approved.has(jobId)) return;
     this.approved.set(jobId, this.state.status === "working" ? 2 : 1);
     this.state.submitting = [...this.approved.keys()];
-    this.say(`I reviewed #${jobId} and approve submitting it. Press the final Submit in its tab, once. If an answer has to change first or the form asks for something new, don't submit: record needs_you and ask me. When the site confirms that it was received, record it as applied and close its tab. If you can't tell whether it went through, don't press again: tell me. Then carry on with next_application if jobs are waiting.`, { shown: `Submit #${jobId}` });
+    this.say(`I reviewed #${jobId} and approve submitting it. Press the final Submit in its tab, once. If the form then asks for a security code it emailed me, call get_security_code (load it with ToolSearch if it isn't loaded) with this job's id, enter the code and press Submit again: this approval covers that. If an answer has to change first or the form asks for something else that is new, don't submit: record needs_you and ask me. When the site confirms that it was received, record it as applied and close its tab. If you can't tell whether it went through, don't press again: tell me. Then carry on with next_application if jobs are waiting.`, { shown: `Submit #${jobId}` });
+  }
+
+  /** One application at a time per company, so that an emailed code can only be for that one. */
+  private submitRefusal(tabIds: unknown[]): string {
+    const jobs = new Set(tabIds.map((t) => this.tabJobs.get(String(t)) ?? 0).filter(Boolean));
+    for (const job of jobs) {
+      const company = this.ctx.company?.(job);
+      if (!company) continue;
+      const open = [...this.pressed.keys(), ...jobs].find((other) => other !== job && this.ctx.company?.(other) === company);
+      if (open) return `Not pressed: #${open} and #${job} are both at ${company}, and a form there may email a security code that doesn't say which application it is for. Submit one at a time: finish #${open} first (enter its code if it asks for one, see the site's confirmation, and record it with finish_application), then submit #${job}.`;
+    }
+    return "";
+  }
+
+  /** Claude is pressing Submit now: codes emailed from here on are for these jobs. */
+  private pressing(request: any) {
+    for (const tab of submittedTabs(String(request.tool_name ?? ""), request.input, this.ctx)) {
+      const job = this.tabJobs.get(String(tab));
+      if (job) this.pressed.set(job, Date.now());
+    }
   }
 
   private unapprove(jobIds: number[]) {
-    for (const id of jobIds) this.approved.delete(id);
+    for (const id of jobIds) {
+      this.approved.delete(id);
+      this.pressed.delete(id);
+    }
     this.state.submitting = [...this.approved.keys()];
   }
 
@@ -387,6 +414,7 @@ export class AssistantSession {
     }
     if (allow) for (const s of ask.sites ?? []) this.ctx.sites.add(s);
     if (allow) for (const k of ask.salaryKeys ?? []) this.ctx.salaryOk.add(k);
+    if (allow) this.pressing(ask.request);
     this.settle(id, allow ? { behavior: "allow", updatedInput: ask.input ?? ask.request.input } : { behavior: "deny", message: ask.refusal ?? "The person said no to this. Carry on without it, or ask them what to do." });
   }
 
@@ -472,6 +500,7 @@ export class AssistantSession {
       this.state.status = "idle";
       for (const [job, turns] of this.approved) this.approved.set(job, turns - 1);
       this.unapprove([...this.approved].filter(([, turns]) => turns < 1).map(([job]) => job));
+      for (const job of this.pressed.keys()) if (!this.approved.has(job)) this.pressed.delete(job);
       if (this.stopping) this.add({ kind: "note", text: "Stopped. Send a message to carry on." });
       else if (ev.is_error) this.add({ kind: "error", text: this.explain(String(ev.result || ev.errors?.join?.("\n") || ev.subtype || "Claude stopped with an error")) });
       else if (this.unasked.size) {
@@ -500,7 +529,10 @@ export class AssistantSession {
       return this.respond(id, { behavior: "allow", updatedInput: { ...request.input, answers: Object.fromEntries(questions.map((q) => [q.question, ASKED])) } });
     }
     const d = decide(request, this.ctx);
-    if (d.act === "allow") return this.respond(id, { behavior: "allow", updatedInput: d.input ?? request.input });
+    if (d.act === "allow") {
+      this.pressing(request);
+      return this.respond(id, { behavior: "allow", updatedInput: d.input ?? request.input });
+    }
     if (d.act === "deny") return this.respond(id, { behavior: "deny", message: d.message });
     this.asks.set(id, { request, sites: d.sites, refusal: d.refusal, input: d.input, salaryKeys: d.salaryKeys, pageCode: d.pageCode });
     this.state.pending.push({ id, kind: "approval", title: d.title, detail: d.detail, allowLabel: d.allowLabel, denyLabel: d.denyLabel, warning: d.warning, answers: d.answers, report: d.report });

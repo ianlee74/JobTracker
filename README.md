@@ -184,6 +184,7 @@ same configuration.
 | `get_application_profile` | Everything needed to fill one job's application form: the job and its URL, the person's standard application answers, and the files to attach |
 | `next_application` | The next job in a person's application queue, with everything needed to fill in its form and the instructions to follow |
 | `finish_application` | Record how a queued application stands: `ready` (filled in, waiting for you to submit), `applied` (sets the job to Applied), `closed` (sets it to No Longer Available), `needs_you` or `skipped` |
+| `get_security_code` | The security code an application form emailed you, read from your connected mailbox (waits up to 45 seconds for it) |
 | `save_application_answers` | Add new question/answer rows, worded as reusable facts, to a person's standard application answers file, or replace a saved answer with a better one |
 | `get_application_answers` | A person's whole standard answers file and resume text, with the `standard-answers-review` skill, for reviewing it |
 | `update_application_answers` | Change, merge, move or remove rows of that file after the person agreed; keeps a backup |
@@ -399,6 +400,11 @@ panel's heading says whether it is working or waiting for you.
   Applied, or submit it yourself and press **I submitted it**. **Carry on with it**, for a job that needs you, has Claude take it up again. After you submit, Claude also looks
   for the site's confirmation itself: when you come back to JobTracker, and a few times over the
   next 40 minutes.
+- Some sites (Stripe and others that use Greenhouse) email you a **security code** after Submit and take the application only
+  once it is entered. With your mailbox connected in Settings → Email, Claude waits for that email, enters the code and submits again.
+  The email names only the company, so Claude submits applications at one company one at a time: the next one goes in once the
+  one before is confirmed. If you press Submit yourself, Claude enters the code when it next looks at the form, and you press
+  Submit once more. Without a connected mailbox, or when no code comes, it asks you for the code.
 - A question about salary shows the job's posted range. An amount outside it, from you or from your
   standard answers, is flagged and used only if you confirm it. The salary entered on the form is
   recorded as the job's proposed salary once you've submitted.

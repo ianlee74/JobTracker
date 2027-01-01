@@ -108,6 +108,10 @@ exports[`lists the same tools with the same arguments 1`] = `
   "get_search_config": [
     "person",
   ],
+  "get_security_code": [
+    "job_id",
+    "requested_at",
+  ],
   "get_summary": [
     "person",
   ],
