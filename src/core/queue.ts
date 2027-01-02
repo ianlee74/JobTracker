@@ -1,5 +1,5 @@
-import { db, getJob, getPerson, recordApplicationLimit, recordAvailability, updateJob } from './db.js';
-import { applyRefusal, applyUrl, applicationProfile } from './application.js';
+import { db, getCompany, getJob, getPerson, recordApplicationLimit, recordAvailability, updateJob } from './db.js';
+import { applyRefusal, applyUrl, limitRefusal, applicationProfile } from './application.js';
 import { JobClosedError, ensureAvailable } from './availability.js';
 import { loadSkill } from './generate.js';
 import { parseSalary, salaryProblems } from '../shared/salary.js';
@@ -30,12 +30,14 @@ function setStatus(jobId: number, status: QueueStatus, note = '') {
 // waiting part, so it is never applied to twice. So does one a recruiter is now handling.
 function settle(personId: number) {
   const rows = db.prepare(`
-    SELECT q.job_id, q.proposed_salary, j.status, j.via_recruiter, j.proposed_salary AS job_salary FROM application_queue q JOIN jobs j ON j.id = q.job_id AND j.person_id = q.person_id
+    SELECT q.job_id, q.proposed_salary, q.status AS queue_status, j.person_id, j.company, j.status, j.via_recruiter, j.proposed_salary AS job_salary FROM application_queue q JOIN jobs j ON j.id = q.job_id AND j.person_id = q.person_id
     WHERE q.person_id = ? AND q.status IN ('queued', 'in_progress', 'ready', 'needs_you')
   `).all(personId);
   for (const r of rows) {
     if (OPEN_STATUSES.includes(r.status)) {
-      const refusal = applyRefusal(r);
+      // A form that was started may have been submitted already, so a reached limit only ends it in
+      // takeNext and finishApplication.
+      const refusal = r.via_recruiter || r.queue_status === 'queued' ? applyRefusal(r) : '';
       if (refusal) setStatus(r.job_id, 'skipped', refusal);
       continue;
     }
@@ -122,38 +124,55 @@ export function cancelApplications(personId: number, jobIds: number[]) {
  * the `ready` jobs. jobId picks one job, such as one that needed the person; it ignores the cap.
  *
  * A job whose posting turns out to have closed (availability.ts) is not handed out: it leaves the
- * queue as skipped, is listed in closed, and the one after it is taken.
+ * queue as skipped, is listed in closed, and the one after it is taken. So does a started one at a
+ * company whose limit on open applications has been reached since, listed in at_limit.
  */
 export async function nextApplication(personId: number, jobId?: number) {
-  const closed: { job_id: number; title: string; company: string; reason: string }[] = [];
+  const passed: Record<string, { job_id: number; title: string; company: string; reason: string }[]> = {};
   for (;;) {
     const next: any = await takeNext(personId, jobId);
-    if (!next.closed) return closed.length ? { ...next, closed } : next;
-    closed.push(next.closed);
+    if (!next.passed) return { ...next, ...passed };
+    (passed[next.passed] ??= []).push(next.job);
   }
+}
+
+// Whether forms filled in and waiting to be submitted would take the last applications this job's
+// company allows. It waits for them rather than being filled in for nothing.
+function heldForLimit(personId: number, row, ready: { company: string }[]): boolean {
+  const waiting = ready.filter(r => r.company === row.company).length;
+  if (!waiting) return false;
+  const c = getCompany(row.company, { personId });
+  return c.max_open_applications != null && c.open_applications + waiting >= c.max_open_applications;
 }
 
 async function takeNext(personId: number, jobId?: number) {
   const queue = listQueue(personId);
+  const ready = queue.filter(r => r.status === 'ready').map(({ job_id, title, company, url }) => ({ job_id, title, company, url }));
   const row = jobId != null
     ? queue.find(r => r.job_id === jobId)
-    : queue.find(r => r.status === 'in_progress') ?? queue.find(r => r.status === 'queued');
+    : queue.find(r => r.status === 'in_progress') ?? queue.find(r => r.status === 'queued' && !heldForLimit(personId, r, ready));
   if (jobId != null && !row) throw new Error(`Job ${jobId} is not in this person's application queue`);
-  if (jobId != null && ['applied', 'skipped'].includes(row.status)) throw new Error(`Job ${jobId} is already finished in the queue (${row.status})`);
-  const ready = queue.filter(r => r.status === 'ready').map(({ job_id, title, company, url }) => ({ job_id, title, company, url }));
+  if (jobId != null && ['applied', 'skipped'].includes(row.status)) throw new Error(`Job ${jobId} is already finished in the queue (${row.status})${row.note ? `: ${row.note}` : ''}`);
   const max_open = getPerson(personId).apply_max_open;
   const full = jobId == null && row?.status === 'queued' && ready.length >= max_open;
   if (!row && !ready.length) return { done: true, counts: counts(personId), queue };
   const skill = await loadSkill('job-application-filler');
   if (!row || full) return { done: false, wait: true, ready, max_open, instructions: skill.instructions, counts: counts(personId) };
   const job = getJob({ id: row.job_id });
+  const limit = limitRefusal(job);
+  if (limit) {
+    const reason = `${limit}. If you did submit this one, set it to Applied.`;
+    setStatus(job.id, 'skipped', reason);
+    if (jobId != null) throw new Error(`Job ${job.id}: ${reason}`);
+    return { passed: 'at_limit', job: { job_id: job.id, title: job.title, company: job.company, reason } };
+  }
   try {
     await ensureAvailable(job);
   } catch (err) {
     if (!(err instanceof JobClosedError)) throw err;
     setStatus(job.id, 'skipped', err.reason);
     if (jobId != null) throw err;
-    return { closed: { job_id: job.id, title: job.title, company: job.company, reason: err.reason } };
+    return { passed: 'closed', job: { job_id: job.id, title: job.title, company: job.company, reason: err.reason } };
   }
   const profile = await applicationProfile(job);
   setStatus(row.job_id, 'in_progress');
@@ -193,6 +212,7 @@ export function finishApplication(jobId: number, result: 'ready' | 'applied' | '
     throw new Error(`Job ${jobId} is already recorded as applied`);
   }
   if (result === 'ready') {
+    if (limitRefusal(job)) setStatus(jobId, 'skipped', limitRefusal(job));
     if (applyRefusal(job)) throw new Error(`${applyRefusal(job)}. Not recorded: leave the form unsubmitted, close its tab, and carry on with next_application.`);
     if (proposed_salary === undefined) throw new Error('Give proposed_salary: the salary entered on the form (the lower end of a range), or null if the form didn\'t ask for one');
     const problems = proposed_salary == null ? [] : salaryProblems([proposed_salary], [job, parseSalary(posted_salary)].map(r => ({ min: r.salary_min ?? r.min ?? null, max: r.salary_max ?? r.max ?? null })));

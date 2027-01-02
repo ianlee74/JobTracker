@@ -5,8 +5,11 @@ import { READY_BADGE_STATUSES, docsReady, jobHref } from './constants.js';
 /** Whether the job has a web page to apply on (a stored posting file has none). */
 export const hasWebPosting = (job) => /^https?:\/\//i.test(jobHref(job.url) || '');
 
-/** Whether the job can be ticked for the bulk actions. One a recruiter is handling can't, so it is never applied to by accident. */
-export const canSelect = (job) => !job.via_recruiter;
+/** Whether the job can be ticked for the bulk actions. One a recruiter is handling can't, so it is never applied to by accident, nor one whose company takes no more applications now. */
+export const canSelect = (job) => !job.via_recruiter && !job.application_limit;
+
+/** What to say where a job could still be applied for but its company's limit on open applications is reached, else ''. */
+export const limitWarning = (job): string => (READY_BADGE_STATUSES.includes(job.status) && job.application_limit) || '';
 
 /** canGenerate: missing documents can be written, so jobs without them can be applied to as well. */
 export function bulkTargets(selected: any[], canGenerate = false) {
@@ -19,10 +22,10 @@ export function bulkTargets(selected: any[], canGenerate = false) {
 }
 
 /** Whether a saved change made this a job to write documents for: it is newly Interested and lacks some. */
-export const wantsDocs = (before: any, job: any) => job?.status === 'Interested' && before?.status !== 'Interested' && !docsReady(job);
+export const wantsDocs = (before: any, job: any) => job?.status === 'Interested' && before?.status !== 'Interested' && !docsReady(job) && !job.application_limit;
 
 /** Whether a job that waited for its documents still needs them. */
-export const stillWantsDocs = (job: any) => READY_BADGE_STATUSES.includes(job.status) && !docsReady(job);
+export const stillWantsDocs = (job: any) => READY_BADGE_STATUSES.includes(job.status) && !docsReady(job) && !job.application_limit;
 
 /** Why some ticked jobs can't be applied to yet, or '' when all can. */
 export function applyBlockers(selected: any[], canGenerate = false) {

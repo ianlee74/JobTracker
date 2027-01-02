@@ -89,6 +89,51 @@ test("an application refused over the limit saves it and skips the company's oth
   expect(company("Picky").at_application_limit).toBe(false);
 });
 
+test("at the limit nothing is started or written, and queued jobs wait for the forms before them", async () => {
+  const app = await import("../src/core/application.js");
+  const { generateJobDocuments } = await import("../src/core/generate.js");
+  const bulk = await import("../src/renderer/bulk.js");
+  q.clearQueue(ann.id);
+  db.addCompany("Tight", { max_open_applications: 1 });
+  const [a, b, c, other] = [addJob("Tight"), addJob("Tight"), addJob("Tight"), addJob("Roomy")];
+  const noted = (id: number) => app.withLimitNotes([db.getJob({ id })])[0];
+  expect(noted(a).application_limit).toBe("");
+  expect(q.enqueueApplications(ann.id, [a, b, other]).rejected).toEqual([]);
+  await q.nextApplication(ann.id);
+  q.finishApplication(a, "ready", { proposed_salary: null });
+  // The form waiting for Submit would take Tight's only place.
+  expect(await q.nextApplication(ann.id)).toMatchObject({ job: { id: other } });
+  q.finishApplication(other, "skipped", { note: "x" });
+  expect(await q.nextApplication(ann.id)).toMatchObject({ wait: true });
+  q.finishApplication(a, "applied");
+  expect(await q.nextApplication(ann.id)).toMatchObject({ done: true });
+  expect(q.listQueue(ann.id).find((r: any) => r.job_id === b)).toMatchObject({ status: "skipped", note: expect.stringMatching(/Maximum applications already submitted to Tight/) });
+
+  expect(q.enqueueApplications(ann.id, [c])).toMatchObject({ rejected: [{ job_id: c, reason: expect.stringMatching(/Maximum applications/) }] });
+  await expect(generateJobDocuments({ id: c })).rejects.toThrow(/Maximum applications already submitted to Tight: you have 1 open and it allows 1/);
+  await expect(app.applicationProfile(db.getJob({ id: c }))).rejects.toThrow(/Maximum applications/);
+  await expect(app.applicationPrompt(db.getJob({ id: c }))).rejects.toThrow(/Maximum applications/);
+  // No job of the company can be ticked; only those still to apply for carry the warning.
+  expect([a, c].map(id => bulk.canSelect(noted(id)))).toEqual([false, false]);
+  expect([a, c].map(id => Boolean(bulk.limitWarning(noted(id))))).toEqual([false, true]);
+  expect(bulk.wantsDocs({ status: "new" }, { ...noted(c), status: "Interested" })).toBe(false);
+
+  db.updateJob({ id: a }, { status: "Rejected" });
+  expect(bulk.canSelect(noted(c))).toBe(true);
+  expect(q.enqueueApplications(ann.id, [c]).rejected).toEqual([]);
+  // Reached while this one is being filled in.
+  await q.nextApplication(ann.id);
+  db.updateJob({ id: b }, { status: "Applied" });
+  expect(() => q.finishApplication(c, "ready", { proposed_salary: null })).toThrow(/Maximum applications.*unsubmitted/);
+  expect(q.listQueue(ann.id).find((r: any) => r.job_id === c).status).toBe("skipped");
+  // Taken up again in a new session.
+  db.updateJob({ id: b }, { status: "Rejected" });
+  q.enqueueApplications(ann.id, [c]);
+  await q.nextApplication(ann.id);
+  db.updateJob({ id: b }, { status: "Applied" });
+  expect(await q.nextApplication(ann.id)).toMatchObject({ done: true, at_limit: [{ job_id: c }] });
+});
+
 test("a refusal without a number, for a job outside the queue, uses what is open now", () => {
   addJob("Vague", "Applied");
   addJob("Vague", "Interviewing");
