@@ -19,7 +19,7 @@ import { researchCompany, researchJob, findNewCompanyLogo } from "../core/resear
 import { generateInterviewQuestions } from "../core/interview.js";
 import { clearQueue, enqueueApplications, listQueue, queueCommand } from "../core/queue.js";
 import { aiReady } from "../core/ai.js";
-import { answersPath, applicationPrompt, applyRefusal, applyUrl, jobDocumentPaths } from "../core/application.js";
+import { answersPath, applicationPrompt, applyRefusal, applyUrl, jobDocumentPaths, withLimitNotes } from "../core/application.js";
 import { checkAvailability } from "../core/availability.js";
 import { summarizeJob } from "../core/summary.js";
 import { listEmailAccounts } from "../core/job-emails.js";
@@ -217,7 +217,7 @@ async function route(req: Request): Promise<Response> {
 
   if (method === "GET" && url.pathname === "/api/jobs") {
     const p = url.searchParams;
-    return json(200, listJobs({
+    return json(200, withLimitNotes(listJobs({
       personId: p.get("person") ? Number(p.get("person")) : undefined,
       status: p.getAll("status").flatMap((v) => v.split(",")).map((v) => v.trim()).filter(Boolean),
       company: p.get("company") || undefined,
@@ -225,7 +225,7 @@ async function route(req: Request): Promise<Response> {
       q: p.get("q") || undefined,
       since: p.get("since") || undefined,
       limit: p.get("limit") ? Number(p.get("limit")) : undefined,
-    }));
+    })));
   }
 
   if (method === "GET" && url.pathname === "/api/missing-skills") return json(200, listMissingSkills({}));
@@ -518,7 +518,7 @@ async function route(req: Request): Promise<Response> {
           void findNewCompanyLogo(job.company, /^https?:/.test(job.url) ? job.url.split(/[?#]/)[0] : "");
         }
       }
-      return json(201, result);
+      return json(201, { ...result, jobs: withLimitNotes(result.jobs) });
     } catch (err) {
       return json(400, { error: err.message });
     }
@@ -719,13 +719,13 @@ async function route(req: Request): Promise<Response> {
     if (!Number.isInteger(id)) return json(400, { error: "Invalid job id" });
     if (method === "GET") {
       const job = getJob({ id });
-      return job ? json(200, { ...job, doc_kinds: jobDocKinds(job.id) }) : json(404, { error: "Not found" });
+      return job ? json(200, { ...withLimitNotes([job])[0], doc_kinds: jobDocKinds(job.id) }) : json(404, { error: "Not found" });
     }
     if (method === "PATCH") {
       const body = await readBody(req);
       try {
         const job = updateJob({ id }, body);
-        return job ? json(200, { ...job, doc_kinds: jobDocKinds(job.id) }) : json(404, { error: "Not found" });
+        return job ? json(200, { ...withLimitNotes([job])[0], doc_kinds: jobDocKinds(job.id) }) : json(404, { error: "Not found" });
       } catch (err) {
         return json(400, { error: err.message });
       }

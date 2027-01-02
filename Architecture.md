@@ -265,7 +265,7 @@ is `ready` until the person submits it; `next_application` answers `wait: true` 
 `people.apply_max_open` (default 3) are ready. Claude still fills one form at a time, so there is one
 `in_progress` job. A job whose status is changed elsewhere leaves the queue, and so
 does one flagged `via_recruiter`; `applyRefusal` ([application.ts](src/core/application.ts)) keeps such a job out of
-every way to apply. The person clicks Submit. An application refused over the
+every way to apply, as it does a job whose company's limit on open applications is reached. The person clicks Submit. An application refused over the
 employer's limit on open applications is recorded as `limit_reached`, which saves the limit on the company and skips
 the jobs still queued there. Neither tool is available to
 automated search runs.

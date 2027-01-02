@@ -5,7 +5,7 @@ import { TITLEBAR_SLOT_END, TITLEBAR_SLOT_START } from './TitleBar';
 import { clearApplicationQueue, fetchApplicationQueue, startApplications, fetchJobs, fetchStats, fetchCompanies, fetchMissingSkills, fetchPeople, fetchAiStatus, fetchSetup, fetchContacts, fetchJob, removePerson, addJob, updateJob, deleteJob, addCompany, updateCompany, addContact, updateContact, deleteContact, generateDocuments, summarizeJob, uploadJobDocument, deleteJobDocuments } from './api';
 import Assistant from './Assistant';
 import { ReportPanel } from './ReportForm';
-import { ASSISTANT_WIDTH, bulkTargets, canSelect, stillWantsDocs, unfinished, wantsDocs } from './bulk';
+import { ASSISTANT_WIDTH, bulkTargets, canSelect, limitWarning, stillWantsDocs, unfinished, wantsDocs } from './bulk';
 import { apiUrl, callError, desktop, onDbChanged } from './desktop';
 import EmailsPage, { EmailsNotice } from './JobEmails';
 import SearchesPage from './SearchesPage';
@@ -877,6 +877,7 @@ export default function App() {
     stopWaiting([id]);
     // Not when it was closed, applied to or given to a recruiter while it waited.
     if (job && canSelect(job) && bulkTargets([job]).apply.length) beginApplying(pick, [id]);
+    else if (job && limitWarning(job)) setError(`Not applied to ${job.title}. ${limitWarning(job)}.`);
     return true;
   };
 
@@ -888,9 +889,18 @@ export default function App() {
 
   // Marks the new jobs Interested and writes the missing documents. Claude starts at once on jobs
   // that have theirs, and on each of the others as soon as its own are ready.
-  const handleStartApplying = async (targets) => {
+  const handleStartApplying = async (picked) => {
     setError(null);
     setCheckedIds(new Set());
+    // Asked of the database: an application elsewhere may have used up a company's limit just now.
+    const now = await Promise.all(picked.map(job => fetchJob(job.id).catch(() => job)));
+    const targets = now.filter(job => !limitWarning(job));
+    const full = [...new Set(now.map(limitWarning).filter(Boolean))];
+    if (full.length) {
+      setError(`Not applied to ${now.length - targets.length} of ${now.length}. ${full.join('. ')}.`);
+      refresh();
+    }
+    if (!targets.length) return;
     assistantHeld.current.delete(personId);
     const pick = { personId, started: [] };
     // Before the status changes, which start writing documents.

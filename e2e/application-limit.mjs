@@ -1,5 +1,5 @@
 // Sets a company's limit on open applications and checks that the pages show when it is reached.
-// Usage: node e2e/smoke.mjs <home with a person> <out.png> e2e/application-limit.mjs
+// Usage: node e2e/smoke.mjs <home whose first company has a New or Interested job> <out.png> e2e/application-limit.mjs
 // Screenshots go next to the home folder's files, as application-limit-*.png.
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -36,6 +36,18 @@ export default async (page, app) => {
   await page.getByRole('button', { name: '← Back to companies' }).click();
   await page.locator('tr', { hasText: company }).getByText('At limit').waitFor();
   await shot('list');
+
+  // Its jobs can't be ticked, and one still to apply for says why, in its row and its details.
+  await page.getByRole('button', { name: 'Jobs', exact: true }).click();
+  const row = page.locator('.job-row', { hasText: company }).filter({ hasText: 'Max applications submitted' }).first();
+  await row.waitFor();
+  assert.ok(await row.getByRole('checkbox').isDisabled());
+  await row.locator('.job-item').click();
+  await page.getByText(`Maximum applications already submitted to ${company}`).first().waitFor();
+  await shot('jobs');
+  await page.getByRole('button', { name: 'Documents', exact: true }).click();
+  assert.ok(await page.getByRole('button', { name: /^Generate / }).isDisabled());
+  await page.getByRole('button', { name: 'Companies', exact: true }).click();
 
   // Raising the limit opens the company up again; clearing it takes the second field away.
   await page.getByRole('button', { name: company, exact: true }).first().click();
