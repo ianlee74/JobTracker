@@ -101,6 +101,8 @@ Each person's **Settings → Job search** describes what to look for:
   **Searches** to read its report.
 - **Favorite companies:** star a company in **Companies** and every search checks its job boards
   first, before searching anywhere else. The report says how each one went.
+- **Application limits:** some companies allow only so many open applications at once. Enter that number on
+  the company's page, and searches skip the company while you have that many open there.
 - **Special instructions:** anything else, in free text.
 - **Fill fields from text…:** paste an old block of instructions and the AI proposes how to
   split it into the fields. You pick which ones to fill.
@@ -183,7 +185,7 @@ same configuration.
 | `configure_document_generation` | View/set one person's standard resume path, documents folder and standard application answers file |
 | `get_application_profile` | Everything needed to fill one job's application form: the job and its URL, the person's standard application answers, and the files to attach |
 | `next_application` | The next job in a person's application queue, with everything needed to fill in its form and the instructions to follow |
-| `finish_application` | Record how a queued application stands: `ready` (filled in, waiting for you to submit), `applied` (sets the job to Applied), `closed` (sets it to No Longer Available), `needs_you` or `skipped` |
+| `finish_application` | Record how a queued application stands: `ready` (filled in, waiting for you to submit), `applied` (sets the job to Applied), `closed` (sets it to No Longer Available), `needs_you`, `skipped`, or `limit_reached` (the company takes no more open applications from you; saves its limit) |
 | `get_security_code` | The security code an application form emailed you, read from your connected mailbox (waits up to 45 seconds for it) |
 | `save_application_answers` | Add new question/answer rows, worded as reusable facts, to a person's standard application answers file, or replace a saved answer with a better one |
 | `get_application_answers` | A person's whole standard answers file and resume text, with the `standard-answers-review` skill, for reviewing it |
@@ -223,6 +225,8 @@ The closed-out statuses (`Not Interested`, `Declined Offer`, `Rejected`, `Withdr
 **Companies** in the sidebar opens a page that lists every company — those with tracked jobs and those added directly — with its type, employee count, ticker symbol, revenue, website, and how many of the selected person's jobs it has; filter by text, sort by any column, star favorites in place, and click a name to open the company's page. Every job search checks the person's favorites first, using their saved job boards, before searching anywhere else. Favorites and **Not Interested** are per person — starring a company for the selected person leaves everyone else's view alone, and a signed-in user sets their own. They are also mutually exclusive: starring a not-interested company clears that flag, and marking a favorite not interested drops the star. **+ Add company** creates a company before any of its jobs are tracked (only the name is required; spell it the way its postings will, since jobs are matched to companies by name) and opens its page, where the rest can be filled in or researched. Claude can do the same with the `add_company` MCP tool or `POST /api/companies`.
 
 Each company's page (click its name on a job or on the companies page) has its **website**, **company type**, **employee count**, **ticker symbol** (`ticker` — if the company is publicly traded; it links to Fidelity's research page for that symbol), **gross revenue** (`gross_revenue` — the current annual figure as free text, e.g. `$245.1B (FY2024)`), notes, **interview questions** (`interview_questions` — questions to ask the company if you interview with them, one per line), and referrals. **✨ Research with Claude** on that page has Claude search the web for the company (it needs an AI provider, see below) and come back with a proposal: values for the profile fields, shown next to what is saved now, a set of interview questions grounded in what it found, plus a short briefing — what the company does, size and ownership, engineering signals, employer reputation, recent news — with its sources. Nothing changes until you click **Apply**, which fills the fields, adds the questions to the list (duplicates skipped), and appends the dated briefing to the notes; **Discard** throws it away. A confidence badge appears when Claude wasn't sure it found the right company (the tracked job postings' URLs are given to it to disambiguate). The same research is available to Claude through the `research_company` MCP tool.
+
+**Most open applications allowed** on that page is for companies that limit how many applications you can have open at once. Jobs marked Applied, No Response, Interviewing or Offer count as open, for each person separately. At the limit the company is tagged **At limit**, and job searches skip it, even a favorite, until one of those jobs moves to another status. **Open here but not in JobTracker** adds applications that aren't tracked. When an application is refused over the limit, Claude fills both in: the limit the site states, or, if it states none, the number you have open now.
 
 What the research looks for and how it reports it is the **`research-company` skill** (`skills/research-company/SKILL.md`): its body is the research prompt and its `model:` frontmatter picks the model, so edit that file to change what gets researched. The skill is also written to be followed directly — a Claude session that can search the web itself (Claude Code, Cowork) can research a company by that procedure and save the result with `update_company` (`ticker`, `gross_revenue`, `add_interview_questions`, `append_note`), which is what the job-search skill does for new companies.
 
@@ -356,6 +360,8 @@ Up to 3 wait for you at once; change that in Settings → Applying → **Automat
 open at once**. It never limits applications you fill in yourself. When you submit one, Claude marks the job Applied. A job that needs you
 (a sign-in, a CAPTCHA, a question your answers don't cover) is set aside with a note, and Claude
 carries on with the rest. A job whose posting has closed is set to No Longer Available.
+If a site refuses an application because you have too many open there, Claude saves that limit on the
+company, skips your other queued jobs there, and leaves the jobs in your list for later.
 
 Before JobTracker writes documents for a New or Interested job, or starts an application, it makes sure the
 posting is still open if that was last known more than 12 hours ago (when the job was added, or

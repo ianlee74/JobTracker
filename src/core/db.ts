@@ -8,7 +8,7 @@ import { prepareHome } from './private-copy.js';
 import { parseSalary } from '../shared/salary.js';
 import { serializeCriteria } from '../shared/search-criteria.js';
 import { backupDatabase } from './import.js';
-import { DUPLICATE_REASON, STATUSES, canonicalStatus, joinReasons, parseReasons } from '../shared/statuses.js';
+import { DUPLICATE_REASON, OPEN_APPLICATION_STATUSES, STATUSES, canonicalStatus, joinReasons, parseReasons } from '../shared/statuses.js';
 
 prepareHome();
 const DATA_DIR = dataDir();
@@ -615,6 +615,16 @@ db.exec(`
   // carry both. "Not interested" is the deliberate one (it hides jobs), so it
   // wins and the stale favorite is dropped. Idempotent.
   db.prepare('UPDATE company_flags SET favorite = 0 WHERE favorite = 1 AND not_interested = 1').run();
+}
+
+// Migration: how many applications a company lets one candidate have open at once (NULL = no limit
+// known). The limit is the company's; other_applications, the open ones JobTracker doesn't track,
+// is each person's. See docs/decisions/application-limits.md.
+if (!db.prepare('PRAGMA table_info(companies)').all().some(c => c.name === 'max_open_applications')) {
+  db.exec('ALTER TABLE companies ADD COLUMN max_open_applications INTEGER');
+}
+if (!db.prepare('PRAGMA table_info(company_flags)').all().some(c => c.name === 'other_applications')) {
+  db.exec('ALTER TABLE company_flags ADD COLUMN other_applications INTEGER NOT NULL DEFAULT 0');
 }
 
 // Migration: interviews and contacts. A job can have several interviews
@@ -1317,7 +1327,14 @@ function matchKey(text) {
 // With skipPreviouslyRejected, a job is also skipped when the person already has
 // the same title at the same company marked "Not Interested" — job boards
 // repost the same role under new URLs, and a search run shouldn't resurface it.
-export function addJobs(jobs, defaultPersonId, { skipPreviouslyRejected = false }: any = {}) {
+// With skipAtLimit, a job still to be applied for is skipped when the person already has as many
+// open applications at its company as the company allows.
+export function addJobs(jobs, defaultPersonId, { skipPreviouslyRejected = false, skipAtLimit = false }: any = {}) {
+  const limitedKeys = new Map(); // personId -> company key -> the company at its limit
+  const limitedFor = (personId) => {
+    if (!limitedKeys.has(personId)) limitedKeys.set(personId, new Map(companiesAtLimit(personId).map(c => [matchKey(c.name), c])));
+    return limitedKeys.get(personId);
+  };
   const rejectedKeys = new Map(); // personId -> Set of "company|title" keys
   const rejectedFor = (personId) => {
     if (!rejectedKeys.has(personId)) {
@@ -1331,7 +1348,7 @@ export function addJobs(jobs, defaultPersonId, { skipPreviouslyRejected = false 
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
     ON CONFLICT(person_id, url) DO NOTHING
   `);
-  const results: any = { added: 0, skipped: 0, skippedRejected: [], jobs: [] };
+  const results: any = { added: 0, skipped: 0, skippedRejected: [], skippedAtLimit: [], jobs: [] };
   for (const job of jobs) {
     const personId = job.person_id ?? defaultPersonId;
     if (personId == null || !getPerson(personId)) {
@@ -1342,6 +1359,11 @@ export function addJobs(jobs, defaultPersonId, { skipPreviouslyRejected = false 
       continue;
     }
     const asked = canonicalStatus(job.status);
+    const limited = skipAtLimit && ['new', 'Interested'].includes(asked || 'new') && limitedFor(personId).get(matchKey(job.company));
+    if (limited && !getJob({ url: job.url, personId })) {
+      results.skippedAtLimit.push({ title: job.title, company: job.company, url: job.url, open_applications: limited.open_applications, max_open_applications: limited.max_open_applications });
+      continue;
+    }
     const { status, reasons } = passedOn(STATUSES.includes(asked) ? asked : 'new', job.rejection_reason);
     const level = job.level ? normalizeLevel(job.level) : classifyLevel(job.title);
     // An explicitly supplied range wins; otherwise parse it from the salary string.
@@ -1819,7 +1841,7 @@ export function reorderInterviewQuestions(interviewId, ids) {
 
 // The shape of a company with no saved row yet: every profile field blank and,
 // for whichever person is asking, neither flag set.
-const COMPANY_DEFAULTS = { website: '', logo_url: '', note: '', company_type: '', employee_count: '', ticker: '', gross_revenue: '', interview_questions: '', job_boards: '', referrals: '', not_interested: 0, favorite: 0 };
+const COMPANY_DEFAULTS = { website: '', logo_url: '', note: '', company_type: '', employee_count: '', ticker: '', gross_revenue: '', interview_questions: '', job_boards: '', referrals: '', max_open_applications: null, other_applications: 0, not_interested: 0, favorite: 0 };
 
 // The per-person flags (favorite, not_interested); everything else on a
 // company is its shared profile.
@@ -1829,8 +1851,36 @@ export const COMPANY_FLAGS = ['favorite', 'not_interested'];
 // company then reads as neither favorite nor not-interested.
 function companyFlagsFor(personId) {
   if (personId == null) return new Map();
-  const rows = db.prepare('SELECT company, favorite, not_interested FROM company_flags WHERE person_id = ?').all(personId);
-  return new Map(rows.map(r => [r.company, { favorite: r.favorite, not_interested: r.not_interested }]));
+  const rows = db.prepare('SELECT company, favorite, not_interested, other_applications FROM company_flags WHERE person_id = ?').all(personId);
+  return new Map(rows.map(r => [r.company, { favorite: r.favorite, not_interested: r.not_interested, other_applications: r.other_applications }]));
+}
+
+// How many open applications a person has tracked, by company name.
+function trackedApplications(personId): Map<string, number> {
+  if (personId == null) return new Map();
+  const rows = db.prepare(`SELECT company, COUNT(*) AS n FROM jobs WHERE person_id = ? AND status IN (${OPEN_APPLICATION_STATUSES.map(() => '?').join(', ')}) GROUP BY company`).all(personId, ...OPEN_APPLICATION_STATUSES);
+  return new Map(rows.map(r => [r.company, r.n]));
+}
+
+// Adds the person's open applications at a company (tracked and not), and whether they fill its limit.
+function withApplications(company, tracked = 0) {
+  const open_applications = tracked + company.other_applications;
+  return { ...company, open_applications, at_application_limit: company.max_open_applications != null && open_applications >= company.max_open_applications };
+}
+
+// The companies where a person can't apply for anything more until an application closes.
+export function companiesAtLimit(personId): any[] {
+  return personId == null ? [] : listCompanies({ personId }).filter(c => c.at_application_limit);
+}
+
+// An employer refused an application because too many are open there. Saves its limit: the one it
+// states, else the one already known, else what the person has open now. When JobTracker knows of
+// fewer open applications than that, the rest must be ones it doesn't track, so they are counted too.
+export function recordApplicationLimit(name, personId, stated?: number | null) {
+  const company = getCompany(name, { personId });
+  const tracked = company.open_applications - company.other_applications;
+  const max = stated ?? company.max_open_applications ?? Math.max(company.open_applications, 1);
+  return upsertCompany(name, { max_open_applications: max, other_applications: Math.max(company.other_applications, max - tracked, 0) }, { personId });
 }
 
 // The companies a person starred, with the job boards saved for each: what every search run
@@ -1858,6 +1908,7 @@ function allCompanies(personId) {
   const saved = db.prepare('SELECT * FROM companies').all();
   const byName = new Map(saved.map(r => [r.name, r]));
   const flags = companyFlagsFor(personId);
+  const tracked = trackedApplications(personId);
   const counts = db.prepare('SELECT company, COUNT(*) AS n FROM jobs GROUP BY company').all();
   const result: any[] = [];
   for (const { company, n } of counts) {
@@ -1865,7 +1916,7 @@ function allCompanies(personId) {
     byName.delete(company);
   }
   for (const row of byName.values()) result.push({ ...COMPANY_DEFAULTS, ...row, ...(flags.get(row.name) || {}), job_count: 0 });
-  return result.sort((a, b) => a.name.localeCompare(b.name));
+  return result.map(c => withApplications(c, tracked.get(c.name))).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export function getCompany(name, { personId }: any = {}) {
@@ -1873,11 +1924,19 @@ export function getCompany(name, { personId }: any = {}) {
   const count = db.prepare('SELECT COUNT(*) AS n FROM jobs WHERE company = ?').get(name);
   const flags = personId == null
     ? null
-    : db.prepare('SELECT favorite, not_interested FROM company_flags WHERE company = ? AND person_id = ?').get(name, personId);
-  return { name, ...COMPANY_DEFAULTS, ...(row || {}), ...(flags || {}), job_count: count.n };
+    : db.prepare('SELECT favorite, not_interested, other_applications FROM company_flags WHERE company = ? AND person_id = ?').get(name, personId);
+  return withApplications({ name, ...COMPANY_DEFAULTS, ...(row || {}), ...(flags || {}), job_count: count.n }, trackedApplications(personId).get(name));
 }
 
-const COMPANY_FIELDS = ['website', 'logo_url', 'note', 'company_type', 'employee_count', 'ticker', 'gross_revenue', 'interview_questions', 'job_boards', 'referrals'];
+const COMPANY_FIELDS = ['website', 'logo_url', 'note', 'company_type', 'employee_count', 'ticker', 'gross_revenue', 'interview_questions', 'job_boards', 'referrals', 'max_open_applications'];
+
+// A count someone typed or an AI sent. Blank clears it, which for a limit (min 1) means none.
+function wholeNumber(value, min: number, label: string): number | null {
+  if (value == null || String(value).trim() === '') return null;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < min || n > 1000) throw new Error(`${label} must be a whole number from ${min} to 1000, or blank`);
+  return n;
+}
 
 // Canonicalize a caller-supplied value against a preset list (case-insensitive);
 // values that don't match any preset are kept as given.
@@ -1896,6 +1955,9 @@ export function upsertCompany(name, fields, { personId }: any = {}) {
   if (Object.keys(flags).length && personId == null) {
     throw new Error('favorite and not_interested are per person — specify the person they apply to');
   }
+  const other = 'other_applications' in fields ? wholeNumber(fields.other_applications, 0, 'Other open applications') ?? 0 : undefined;
+  if (other !== undefined && (personId == null || !getPerson(personId))) throw new Error('other_applications is per person — specify the person it applies to');
+  if ('max_open_applications' in fields) fields = { ...fields, max_open_applications: wholeNumber(fields.max_open_applications, 1, 'The application limit') };
   if ('logo_url' in fields) {
     const url = logoUrl(fields.logo_url);
     if (fields.logo_url && !url) throw new Error('Use a public HTTPS image URL for the company logo.');
@@ -1928,14 +1990,23 @@ export function upsertCompany(name, fields, { personId }: any = {}) {
     db.prepare(sql).run(...updates.map(([, v]) => v), new Date().toISOString(), name);
   }
   if (Object.keys(flags).length) setCompanyFlags(name, personId, flags);
+  if (other !== undefined) {
+    db.prepare('INSERT INTO company_flags (company, person_id, other_applications) VALUES (?, ?, ?) ON CONFLICT(company, person_id) DO UPDATE SET other_applications = excluded.other_applications, updated_at = ?')
+      .run(name, personId, other, new Date().toISOString());
+    dropEmptyFlags(name, personId);
+  }
   return getCompany(name, { personId });
+}
+
+function dropEmptyFlags(name, personId) {
+  db.prepare('DELETE FROM company_flags WHERE company = ? AND person_id = ? AND favorite = 0 AND not_interested = 0 AND other_applications = 0').run(name, personId);
 }
 
 // Sets one person's favorite / not_interested flags on a company (either or
 // both; booleans or 0/1). The two contradict each other — a company cannot be
 // both a favorite and off the table for the same person — so setting one
 // clears the other, and asking for both at once is an error. A row with
-// neither flag set is removed, so the table only holds actual preferences.
+// nothing set is removed, so the table only holds what someone chose.
 export function setCompanyFlags(name, personId, flags) {
   name = (name || '').trim();
   if (!name) throw new Error('Company name is required');
@@ -1955,7 +2026,7 @@ export function setCompanyFlags(name, personId, flags) {
     db.prepare('INSERT OR IGNORE INTO company_flags (company, person_id) VALUES (?, ?)').run(name, personId);
     db.prepare(`UPDATE company_flags SET ${updates.map(([k]) => `${k} = ?`).join(', ')}, updated_at = ? WHERE company = ? AND person_id = ?`)
       .run(...updates.map(([, v]) => v), new Date().toISOString(), name, personId);
-    db.prepare('DELETE FROM company_flags WHERE company = ? AND person_id = ? AND favorite = 0 AND not_interested = 0').run(name, personId);
+    dropEmptyFlags(name, personId);
   }
   return getCompany(name, { personId });
 }

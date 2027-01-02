@@ -290,7 +290,7 @@ function decideFinish(input: any, ctx: PolicyContext): Decision {
   };
 }
 
-const OUTCOMES: Record<string, string> = { ready: "is ready to submit", applied: "is recorded as applied", closed: "is no longer available", skipped: "was skipped" };
+const OUTCOMES: Record<string, string> = { ready: "is ready to submit", applied: "is recorded as applied", closed: "is no longer available", skipped: "was skipped", limit_reached: "can't be sent yet: you have as many applications open there as the company allows" };
 
 /**
  * What the panel says about a recorded result: for a filled-in form, only the decisions Claude made

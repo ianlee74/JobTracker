@@ -59,6 +59,7 @@ export function CompanySearchButton({ company, search, personName, className = '
   const mine = starting === company.name || running?.company === company.name;
   const blocked = !aiReady ? 'No AI provider is ready. Set one up in Settings → AI.'
     : company.not_interested ? `${company.name} is marked Not Interested. Clear that to search it.`
+    : company.at_application_limit ? `You have ${company.open_applications} of ${company.max_open_applications} allowed applications open at ${company.name}. Searches skip it until one closes.`
     : running || starting ? 'A search is already running. Only one runs at a time.'
     : '';
   return (
