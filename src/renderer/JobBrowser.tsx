@@ -1,9 +1,10 @@
 import CompanyMark from './CompanyMark';
 import React, { useEffect, useRef, useState } from 'react';
 import JobTable, {
-  AppliedDetails, DOC_KINDS, DocLinks, JobSummary, LimitTag, NoteInput, RECRUITER_HINT, ReadOnlyNote, RecruiterTag, ReferredBy, selectHint,
+  AppliedDetails, DOC_KINDS, DocLinks, LimitTag, NoteInput, RECRUITER_HINT, ReadOnlyNote, RecruiterTag, ReferredBy, selectHint,
   StatusPicker, UploadDocButton,
 } from './JobTable';
+import JobSummary from './JobSummary';
 import PassReasons from './PassReasons';
 import { reasonText } from './reasons';
 import {

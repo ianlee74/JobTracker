@@ -552,6 +552,13 @@ form + .settings-remove { margin-top: 24px; }
 .pass-reasons > p, .form-question { margin: 0 0 14px; color: var(--text-muted); }
 .pass-reasons .form-actions { flex-wrap: wrap; margin-top: 18px; }
 .pass-reasons .form-actions button { min-height: 44px; padding: 0 18px; font-size: 15px; }
+.job-reminder { margin: 0 0 16px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--text); font-size: 15px; line-height: 1.5; }
+.job-reminder > div + div { margin-top: 10px; }
+.job-reminder h4 { margin: 0; font: 600 15px var(--body-font); color: var(--heading); }
+.job-reminder p { margin: 2px 0 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.job-reminder > div:last-child > p:last-child { margin-bottom: 0; }
+.job-reminder b { font-weight: 600; }
+.job-reminder ul { margin: 2px 0 0; padding-left: 20px; }
 .reason-group { display: grid; grid-template-columns: 104px minmax(0,1fr); gap: 12px; align-items: center; padding: 5px 0; }
 .reason-group > span { font-size: 15px; color: var(--text-muted); }
 .pick-chips { display: flex; flex-wrap: wrap; gap: 8px; }
