@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { STATUS_COLORS, LEVELS, STALE_APPLIED_DAYS, formatSalaryRange, formatDollars, jobHref, isRecentlyAdded, addedTitle, DOC_KINDS } from './constants';
 import { documentUrl } from './api';
 import { ApplyTag } from './BulkApply';
-import { applyTag, canSelect } from './bulk';
+import { applyTag, canSelect, limitWarning } from './bulk';
 import StatusOptions from './StatusOptions';
 import JobSummary from './JobSummary';
 import PassReasons from './PassReasons';
@@ -244,6 +244,15 @@ export const RECRUITER_HINT = "You're working with a recruiter on this job, so d
 export function RecruiterTag({ job }: any) {
   return job.via_recruiter ? <span className="recruiter-tag" title={RECRUITER_HINT}>Via recruiter</span> : null;
 }
+
+// Marks a job that can't be applied for now: its company's limit on open applications is reached.
+export function LimitTag({ job }: any) {
+  const text = limitWarning(job);
+  return text ? <span className="recruiter-tag" title={`${text}. No documents or applications are started until one closes.`}>⚠ Max applications submitted</span> : null;
+}
+
+/** Why a job's checkbox is disabled, for its tooltip. */
+export const selectHint = (job) => (job.via_recruiter ? RECRUITER_HINT : job.application_limit || undefined);
 
 // The table row's switch for the recruiter flag. Like the referral above it, the
 // unset prompt only shows while the row is hovered or focused.
@@ -509,7 +518,7 @@ function JobRow({ job, selected, onToggleSelect, logo, wide, isAdmin, referrals,
   const mainRow = (
     <tr className={wide ? 'main-row' : undefined}>
       <td className="cell-id" rowSpan={span}>
-        <label className="cell-select" title={canSelect(job) ? undefined : RECRUITER_HINT}><input type="checkbox" checked={selected && canSelect(job)} disabled={!canSelect(job)} onChange={() => onToggleSelect(job.id)}
+        <label className="cell-select" title={selectHint(job)}><input type="checkbox" checked={selected && canSelect(job)} disabled={!canSelect(job)} onChange={() => onToggleSelect(job.id)}
           aria-label={`Select ${job.title} at ${job.company}`} />{job.id}</label>
       </td>
       <td className="cell-date" rowSpan={span}>
@@ -532,6 +541,7 @@ function JobRow({ job, selected, onToggleSelect, logo, wide, isAdmin, referrals,
         {companyNotInterested && <span className="ni-badge" title="Company marked Not Interested">🚫</span>}
         <ReferredBy job={job} referrals={referrals} onUpdate={onUpdate} prefix="Referred by " />
         <RecruiterToggle job={job} onUpdate={onUpdate} />
+        {limitWarning(job) && <div><LimitTag job={job} /></div>}
       </td>
       <td>{job.category}</td>
       <td>
@@ -599,10 +609,11 @@ function JobRow({ job, selected, onToggleSelect, logo, wide, isAdmin, referrals,
             ? 'Generating documents… (this takes a few minutes)'
             : missingDocs.length === 0
               ? "This job already has both documents — delete one from its menu to regenerate it"
+              : limitWarning(job) ? limitWarning(job)
               : missingDocs.length === 2
                 ? 'Generate a tailored resume & cover letter with Claude'
                 : `Generate the missing ${DOC_LABELS[missingDocs[0]].toLowerCase()} with Claude`}
-          disabled={generating || missingDocs.length === 0}
+          disabled={generating || missingDocs.length === 0 || Boolean(limitWarning(job))}
           onClick={() => onGenerate(job)}
         >
           {generating ? '⏳' : '✨'}

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { getJob, getCompany, getPerson, getJobDocument, upsertJobDocument, listJobDocuments, deleteJobDocuments, DB_PATH } from './db.js';
 import { aiReady, generate as aiGenerate } from "../providers/index.js";
 import { ensureAvailable } from './availability.js';
+import { refuseAtLimit } from './application.js';
 
 import { bundledSkillsDir, userSkillsDir } from './paths.js';
 import { readDocxTemplate, resumeWordBudget, visibleWordCount } from './docx-template.js';
@@ -487,6 +488,8 @@ export async function generateJobDocuments({ id, url, personId, instructions }: 
   if (!needResume && !needCover) {
     throw new Error('This job already has both documents — delete one or both (from the document\'s menu), then generate again.');
   }
+
+  refuseAtLimit(job);
 
   const [resumeBlock, resumeSkill, coverSkill, ownResume] = await Promise.all([
     resumeContentBlock(person),

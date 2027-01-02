@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { getPerson, listJobDocuments, DB_PATH } from './db.js';
+import { companiesAtLimit, getCompany, getPerson, listJobDocuments, DB_PATH } from './db.js';
 import { documentsDir, fileText, loadSkill } from './generate.js';
 import { pdfText } from '../providers/text.js';
 
@@ -131,10 +131,34 @@ export async function documentText(file: string): Promise<string | null> {
   }
 }
 
-/** Why this job must not be applied to from JobTracker, or '' when it may be. */
-export const applyRefusal = (job) => (job.via_recruiter ? 'You are working with a recruiter on this job, so don\'t apply for it yourself' : '');
+const limitNote = (c) => `Maximum applications already submitted to ${c.name}: you have ${c.open_applications} open and it allows ${c.max_open_applications}`;
 
-function refuseApply(job) {
+/** Why the person can't apply for this job now because of its company's limit on open applications, or ''. A job already applied for is past that. */
+export function limitRefusal(job): string {
+  if (!['new', 'Interested'].includes(job.status)) return '';
+  const company = getCompany(job.company, { personId: job.person_id });
+  return company.at_application_limit ? limitNote(company) : '';
+}
+
+/** Throws when the company's limit is reached. Call before writing documents; the ways to apply use applyRefusal. */
+export function refuseAtLimit(job) {
+  const reason = limitRefusal(job);
+  if (reason) throw new Error(`${reason}. Try again once one of them closes, or change the limit on the company's page.`);
+}
+
+/** Adds application_limit for the pages: the limit note on every job of a company where its person has reached the limit, else ''. */
+export function withLimitNotes(jobs: any[]): any[] {
+  const notes = new Map<number, Map<string, string>>();
+  for (const { person_id } of jobs) {
+    if (!notes.has(person_id)) notes.set(person_id, new Map(companiesAtLimit(person_id).map(c => [c.name, limitNote(c)])));
+  }
+  return jobs.map(job => ({ ...job, application_limit: notes.get(job.person_id)!.get(job.company) ?? '' }));
+}
+
+/** Why this job must not be applied to from JobTracker, or '' when it may be. */
+export const applyRefusal = (job) => (job.via_recruiter ? 'You are working with a recruiter on this job, so don\'t apply for it yourself' : limitRefusal(job));
+
+export function refuseApply(job) {
   const reason = applyRefusal(job);
   if (reason) throw new Error(`Job ${job.id}: ${reason}.`);
 }

@@ -1,7 +1,7 @@
 import CompanyMark from './CompanyMark';
 import React, { useEffect, useRef, useState } from 'react';
 import JobTable, {
-  AppliedDetails, DOC_KINDS, DocLinks, NoteInput, RECRUITER_HINT, ReadOnlyNote, RecruiterTag, ReferredBy,
+  AppliedDetails, DOC_KINDS, DocLinks, LimitTag, NoteInput, RECRUITER_HINT, ReadOnlyNote, RecruiterTag, ReferredBy, selectHint,
   StatusPicker, UploadDocButton,
 } from './JobTable';
 import JobSummary from './JobSummary';
@@ -15,7 +15,7 @@ import { GENERATE_HINT, GENERATE_LABEL, GENERATE_PLACEHOLDER, generateWhat } fro
 import { checkAvailability, fetchApplicationPrompt, fetchJobInterviews } from './api';
 import { desktop } from './desktop';
 import { ApplyTag } from './BulkApply';
-import { applyTag, canSelect } from './bulk';
+import { applyTag, canSelect, limitWarning } from './bulk';
 import { EmailTag, JobEmails } from './JobEmails';
 import Icon from './Icon';
 import ConfirmButton from './InlineConfirm';
@@ -64,7 +64,7 @@ function Documents({ job, actions }: any) {
       <span className="settings-hint">{GENERATE_HINT}</span>
     </form>}
     <div className="document-actions">
-      <button type="submit" form={formId} className="primary-btn" disabled={busy || !missing.length}>
+      <button type="submit" form={formId} className="primary-btn" disabled={busy || !missing.length || Boolean(limitWarning(job))} title={limitWarning(job) || undefined}>
         {busy ? 'Generating…' : !missing.length ? 'Documents ready' : missing.length === 2
           ? 'Generate documents' : missing[0] === 'resume' ? 'Generate resume' : 'Generate cover letter'}
       </button>
@@ -109,14 +109,16 @@ function Apply({ job, opened, onOpened, onUpdate }: any) {
   const [checking, setChecking] = useState(false);
   const web = /^https?:\/\//i.test(jobHref(job.url) || '');
   const recruiter = Boolean(job.via_recruiter);
+  const limited = !opened && limitWarning(job); // once opened, it may have been submitted
   useEffect(() => {
-    if (!web || recruiter) return undefined;
+    if (!web || recruiter || limited) return undefined;
     let current = true;
     fetchApplicationPrompt(job.id).then(data => { if (current) setInfo(data); })
       .catch(err => { if (current) setError(err.message); });
     return () => { current = false; };
-  }, [job.id, job.url, job.doc_kinds, recruiter]);
+  }, [job.id, job.url, job.doc_kinds, recruiter, limited]);
   if (recruiter) return <section className="detail-section"><p>{RECRUITER_HINT}. To apply here anyway, clear <b>Working with a recruiter</b> on the Overview tab.</p></section>;
+  if (limited) return <section className="detail-section"><p>{limited}. You can apply here once one of them closes.</p></section>;
   if (!web) return <section className="detail-section"><p>This job has no web address to apply at.</p></section>;
   const start = async () => {
     setError('');
@@ -347,6 +349,7 @@ function Detail({ job, actions }: any) {
       {job.emails_to_verify > 0 && <p className="apply-line"><EmailTag job={job} /> <button type="button" className="link-btn" onClick={() => setTab('Emails')}>Read and verify it</button></p>}
       {applyTag(applyRow) && <p className="apply-line"><ApplyTag row={applyRow} /> {applyTag(applyRow)?.title}</p>}
       {job.via_recruiter ? <p className="apply-line"><RecruiterTag job={job} /> {RECRUITER_HINT}.</p> : null}
+      {limitWarning(job) && <p className="ni-notice" role="status">⚠ {limitWarning(job)}. JobTracker won't write documents or apply until one closes. <button type="button" className="link-btn" onClick={() => actions.onOpenCompany(job.company)}>Change the limit</button></p>}
     </div>
     <div className="detail-scroll" ref={scroll}>
       {askWhy ? <PassReasons job={job} actions={actions} focus={asking} onClose={() => setAsking(false)}
@@ -441,7 +444,7 @@ export default function JobBrowser(props) {
         {jobs.map(job => {
           const salary = formatSalaryRange(job) || job.salary;
           return <div key={job.id} className="job-row">
-            <label className="job-check" title={canSelect(job) ? undefined : RECRUITER_HINT}><input type="checkbox" checked={selectedIds.has(job.id) && canSelect(job)} disabled={!canSelect(job)} onChange={() => onToggleSelect(job.id)}
+            <label className="job-check" title={selectHint(job)}><input type="checkbox" checked={selectedIds.has(job.id) && canSelect(job)} disabled={!canSelect(job)} onChange={() => onToggleSelect(job.id)}
               aria-label={`Select ${job.title} at ${job.company}`} /></label>
             <button className="job-item" aria-current={job.id === current.id}
             title={'#' + job.id + ' · ' + job.title + ' · ' + job.company} onClick={() => onSelect(job.id)}>
@@ -456,6 +459,7 @@ export default function JobBrowser(props) {
               {isRecentlyAdded(job, now) && <span className="just-added" title={addedTitle(job)}>Just added</span>}
               <EmailTag job={job} />
               <RecruiterTag job={job} />
+              <LimitTag job={job} />
               <ApplyTag row={props.applyRows.get(job.id)} />
               {!applyTag(props.applyRows.get(job.id)) && docsReady(job) && canSelect(job) && READY_BADGE_STATUSES.includes(job.status) && !props.generatingIds.has(job.id) &&
                 <span className="docs-ready" title="Resume and cover letter ready — time to apply">✓ Docs ready</span>}
