@@ -97,7 +97,8 @@ const COMPARATORS = {
   employee_count: (a, b) => EMPLOYEE_COUNTS.indexOf(a.employee_count) - EMPLOYEE_COUNTS.indexOf(b.employee_count),
   ticker: (a, b) => (a.ticker || '').localeCompare(b.ticker || ''),
   gross_revenue: (a, b) => (a.gross_revenue || '').localeCompare(b.gross_revenue || ''),
-  jobs: (a, b) => a.jobs - b.jobs
+  jobs: (a, b) => a.jobs - b.jobs,
+  active: (a, b) => a.open_applications - b.open_applications
 };
 
 // Browse every company — those with tracked jobs and those added directly —
@@ -137,7 +138,7 @@ export default function CompaniesPage({ companies, jobs, personName, isAdmin = t
     setSort(prev =>
       prev.key === key
         ? { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' }
-        : { key, dir: key === 'jobs' ? 'desc' : 'asc' }
+        : { key, dir: key === 'jobs' || key === 'active' ? 'desc' : 'asc' }
     );
   };
 
@@ -181,19 +182,20 @@ export default function CompaniesPage({ companies, jobs, personName, isAdmin = t
           <thead>
             <tr>
               <th style={{ width: '4%' }} title={`Favorite${who} — searched first in every job search, and its jobs are listed first`}>★</th>
-              <SortableHeader label="Company" sortKey="name" sort={sort} onSort={handleSort} width="22%" />
+              <SortableHeader label="Company" sortKey="name" sort={sort} onSort={handleSort} width="20%" />
               <SortableHeader label="Type" sortKey="company_type" sort={sort} onSort={handleSort} width="13%" />
               <SortableHeader label="Employees" sortKey="employee_count" sort={sort} onSort={handleSort} width="10%" />
               <SortableHeader label="Ticker" sortKey="ticker" sort={sort} onSort={handleSort} width="8%" />
               <SortableHeader label="Revenue" sortKey="gross_revenue" sort={sort} onSort={handleSort} width="12%" />
-              <th style={{ width: '14%' }}>Website</th>
+              <th style={{ width: '12%' }}>Website</th>
               <SortableHeader label="Jobs" sortKey="jobs" sort={sort} onSort={handleSort} width="7%" title="Tracked jobs for the selected person" />
+              <SortableHeader label="Active" sortKey="active" sort={sort} onSort={handleSort} width="7%" title={`Active applications${who}: Applied, No Response, Interviewing or Offer, plus any noted on the company's page that aren't in JobTracker`} />
               <th style={{ width: '130px' }} aria-label="Search jobs" />
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 && (
-              <tr><td colSpan={9} className="companies-empty">{companies.length ? 'No companies match the filter.' : 'No companies yet — add a job or a company to get started.'}</td></tr>
+              <tr><td colSpan={10} className="companies-empty">{companies.length ? 'No companies match the filter.' : 'No companies yet — add a job or a company to get started.'}</td></tr>
             )}
             {rows.map(c => (
               <tr key={c.name} className={c.not_interested ? 'company-row-ni' : ''}>
@@ -227,6 +229,7 @@ export default function CompaniesPage({ companies, jobs, personName, isAdmin = t
                     : <span className="muted">—</span>}
                 </td>
                 <td>{c.jobs || <span className="muted">0</span>}</td>
+                <td>{c.open_applications || <span className="muted">0</span>}</td>
                 <td><CompanySearchButton company={c} search={search} personName={personName} /></td>
               </tr>
             ))}
