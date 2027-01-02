@@ -194,7 +194,7 @@ same configuration.
 
 Statuses: `new`, `Interested`, `Not Interested`, `Applied`, `No Response`, `Interviewing`, `Offer`, `Accepted`, `Declined Offer`, `Rejected`, `Withdrew`, `No Longer Available`, `Duplicate`. The drop-downs group them as Deciding, Applied, Finished and Listing.
 
-While a job is `new`, `Interested` or `Not Interested`, its header has two buttons. **Interested** (thumbs up) sets the status at once. **Not interested** (thumbs down) asks why first. When the list no longer shows the job, for example when it is filtered to New, the next one opens, and **Undo** takes the decision back.
+While a job is `new`, `Interested` or `Not Interested`, its header has two buttons. **Interested** (thumbs up) sets the status at once. **Not interested** (thumbs down) asks why first, next to the job's summary and the skills it asks for. When the list no longer shows the job, for example when it is filtered to New, the next one opens, and **Undo** takes the decision back.
 
 - `Not Interested` — **you** passed on the job, with any number of reasons (below) or none. It includes the former `Not Moving Forward` status: existing jobs are moved over when the app starts, after a backup of the database, and older callers can still send the old name.
 - `Rejected` — the **employer** turned you down.

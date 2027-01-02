@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { CUSTOM_REASONS_LIST_ID, DUPLICATE_REASON, REASON_GROUPS } from './constants';
+import JobSummary from './JobSummary';
 import { reasonFields, reasonsOf } from './reasons';
 
 // "Why aren't you interested?": the reasons a job was passed on, several at a time. Shown in the
@@ -77,11 +78,25 @@ export function ReasonFields({ job, value, onChange, knownSkills = [], onReadPos
   </div>;
 }
 
+/** What the job is and the skills it asks for, to decide by. The table's row already shows the summary. */
+function JobReminder({ job, summaryShown, onReadPosting, reading }: any) {
+  const skills = (job.posting_skills || '').split('\n').filter(Boolean);
+  const summary = !summaryShown && (job.summary || job.expectations);
+  const unread = !job.summary && !skills.length && onReadPosting;
+  if (!summary && !skills.length && !unread) return null;
+  return <div className="job-reminder" role="group" aria-label="About this job">
+    {summary && <div className="job-summary"><h4>Summary</h4><JobSummary job={job} /></div>}
+    {skills.length > 0 && <div><h4>Skills it asks for</h4><p>{skills.join(', ')}</p></div>}
+    {unread && <><p>This job has no summary yet.</p>
+      <button type="button" className="outline-btn" disabled={reading} onClick={onReadPosting}>{reading ? 'Reading the posting…' : 'Summarize the posting'}</button></>}
+  </div>;
+}
+
 /**
  * The whole question. onDecide(job, fields, { hideCompany }) saves, and resolves to the saved job or
  * null; onClose is called once it is answered. onCancel leaves the job as it was.
  */
-export default function PassReasons({ job, actions, focus = false, onClose, onCancel }: any) {
+export default function PassReasons({ job, actions, focus = false, summaryShown = false, onClose, onCancel }: any) {
   const [value, setValue] = useState(() => reasonsOf(job));
   const [saving, setSaving] = useState(false);
   const heading = useRef<any>(null);
@@ -98,12 +113,15 @@ export default function PassReasons({ job, actions, focus = false, onClose, onCa
     setSaving(false);
     if (saved) onClose();
   };
+  const onReadPosting = actions.canSummarize && job.url ? () => actions.onSummarize(job) : undefined;
+  const reading = actions.summarizingIds.has(job.id);
   return <section className="pass-reasons" aria-labelledby={id}>
     <h3 id={id} ref={heading} tabIndex={-1}>Why aren't you interested?</h3>
     <p>Pick all that apply. Your searches and analytics learn from this.</p>
+    <JobReminder job={job} summaryShown={summaryShown} onReadPosting={onReadPosting} reading={reading} />
     <ReasonFields job={job} value={value} onChange={setValue} knownSkills={actions.knownSkills}
       canHideCompany={!actions.flaggedCompanies.has(job.company)}
-      onReadPosting={actions.canSummarize && job.url ? () => actions.onSummarize(job) : undefined} reading={actions.summarizingIds.has(job.id)} />
+      onReadPosting={onReadPosting} reading={reading} />
     <div className="form-actions">
       <button type="button" className="primary-btn" disabled={saving || !value.picks.length} onClick={() => decide(value)}>Save</button>
       <button type="button" className="clear-btn" disabled={saving} onClick={() => decide(reasonsOf(null))}>Skip the reason</button>

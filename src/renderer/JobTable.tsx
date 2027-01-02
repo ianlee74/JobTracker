@@ -6,6 +6,7 @@ import { documentUrl } from './api';
 import { ApplyTag } from './BulkApply';
 import { applyTag, canSelect } from './bulk';
 import StatusOptions from './StatusOptions';
+import JobSummary from './JobSummary';
 import PassReasons from './PassReasons';
 import { reasonText } from './reasons';
 import ConfirmButton from './InlineConfirm';
@@ -259,18 +260,6 @@ function RecruiterToggle({ job, onUpdate }: any) {
       {on ? <span className="recruiter-tag">Via recruiter</span> : '+ Recruiter'}
     </button>
   );
-}
-
-// What the posting says, in short: read-only, under the fit note.
-export function JobSummary({ job }: any) {
-  const expectations = (job.expectations || '').split('\n').filter(Boolean);
-  return <>
-    <p>{job.summary}</p>
-    {expectations.length > 0 && <>
-      <b>Expectations to note</b>
-      <ul>{expectations.map(text => <li key={text}>{text}</li>)}</ul>
-    </>}
-  </>;
 }
 
 const DOC_LABELS = { resume: 'Resume', cover_letter: 'Cover letter' };
@@ -734,7 +723,7 @@ export default function JobTable(props: any) {
               companyFavorite={favoriteCompanies.has(job.company)}
             />
             {job.status === 'Not Interested' && promptIds.has(job.id) && <tr className="form-row"><td colSpan={wide ? 9 : 10}>
-              <PassReasons job={job} actions={props} onClose={() => onPromptDone(job.id)} onCancel={() => onCancelReasons(job)} />
+              <PassReasons job={job} actions={props} summaryShown={Boolean(job.summary)} onClose={() => onPromptDone(job.id)} onCancel={() => onCancelReasons(job)} />
             </td></tr>}
             {generateForm?.jobId === job.id && <tr className="form-row"><td colSpan={wide ? 9 : 10}>{generateForm.form}</td></tr>}
             </React.Fragment>

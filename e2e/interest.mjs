@@ -1,7 +1,7 @@
 // Decides on New jobs with the thumbs, the reasons and the drop-down, and takes screenshots.
 // Usage: node e2e/smoke.mjs <home> <out.png> e2e/interest.mjs
 // The home needs a person with at least six New jobs, among them "Skills Role" (its posting_skills
-// filled) and "Unread Role" (posting_skills empty), and a job marked Not Interested with a reason.
+// and summary filled) and "Unread Role" (both empty), and a job marked Not Interested with a reason.
 // Screenshots go next to the home folder's files, as interest-*.png.
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -41,6 +41,10 @@ export default async (page, app) => {
   await choose('Not interested').click();
   assert.equal(await button('Save').isDisabled(), true);
   assert.equal(await status.inputValue(), 'new');
+  // What the job is stays in view while choosing.
+  const about = page.getByRole('group', { name: 'About this job' });
+  await about.getByText('Skills it asks for').waitFor();
+  assert.match(await about.innerText(), /^Summary\n[^]*Kubernetes/);
   await button('Cancel').click();
   await choose('Not interested').click();
   await button('Not Qualified').click();
@@ -114,6 +118,7 @@ export default async (page, app) => {
   // The table asks under the row.
   await page.getByTitle('Table view').click();
   await page.locator('.applied-summary', { hasText: 'Too many meetings' }).click();
+  assert.ok(!(await about.innerText()).includes('Summary')); // the row above has it
   await shot('table');
   await button('Cancel').click();
   await page.getByTitle('Split view').click();
