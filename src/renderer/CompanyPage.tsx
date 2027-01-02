@@ -171,6 +171,20 @@ function PresetSelect({ value, options, placeholder, onChange }: any) {
   );
 }
 
+// A whole number that saves when left, or blank. Anything else goes back to the saved value.
+function CountInput({ value, min, onSave, ...props }: any) {
+  return (
+    <input
+      type="number" min={min} max={1000} step={1} defaultValue={value ?? ''} {...props}
+      onBlur={e => {
+        const n = e.target.value === '' ? null : Number(e.target.value);
+        if (!e.target.validity.valid) e.target.value = value ?? '';
+        else if (n !== (value ?? null)) onSave(n);
+      }}
+    />
+  );
+}
+
 // Info page for one company: website, job boards, ticker symbol, gross
 // revenue, free-form notes, interview questions, referrals (who has referred the candidate to
 // its jobs), the favorite star and "Not Interested" flag (both the selected
@@ -334,6 +348,11 @@ export default function CompanyPage({ company, jobs, contacts = [], personName, 
         {Boolean(company.not_interested) && (
           <div className="ni-notice">Jobs from this company are hidden from {personName ? `${personName}'s` : 'the'} job list by default.</div>
         )}
+        {company.at_application_limit && (
+          <div className="ni-notice">
+            {personName || 'You'} {personName ? 'has' : 'have'} {company.open_applications} open application{company.open_applications === 1 ? '' : 's'} here, and the company allows {company.max_open_applications}. Job searches skip it until one closes.
+          </div>
+        )}
         {researching && (
           <div className="research-progress">Claude is searching the web for {company.name} — this usually takes a minute or two.</div>
         )}
@@ -362,6 +381,28 @@ export default function CompanyPage({ company, jobs, contacts = [], personName, 
                   onChange={employee_count => onSave({ employee_count })}
                 />
               </label>
+            </div>
+            <div className="company-fields-row">
+              <label>
+                Most open applications allowed
+                <CountInput
+                  key={`max ${company.name} ${company.max_open_applications}`} value={company.max_open_applications} min={1}
+                  placeholder="No limit known"
+                  title="How many applications this company lets one person have open at once. Job searches skip the company while that many are open. Applied, No Response, Interviewing and Offer count as open."
+                  onSave={max_open_applications => onSave({ max_open_applications })}
+                />
+              </label>
+              {company.max_open_applications != null && (
+                <label>
+                  Open here but not in JobTracker
+                  <CountInput
+                    key={`other ${company.name} ${company.other_applications}`} value={company.other_applications} min={0}
+                    placeholder="0"
+                    title={`Applications open at this company that JobTracker doesn't track${who}. They count toward the limit.`}
+                    onSave={n => onSave({ other_applications: n ?? 0 })}
+                  />
+                </label>
+              )}
             </div>
             <label>
               Website

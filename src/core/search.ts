@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { db, favoriteCompanies, getCompany, getPerson, listCompanies, parseJobBoards, SEARCH_TEXT_FIELDS } from "./db.js";
+import { companiesAtLimit, db, favoriteCompanies, getCompany, getPerson, listCompanies, parseJobBoards, SEARCH_TEXT_FIELDS } from "./db.js";
 import { bundledSkillsDir, dataDir, userSkillsDir } from "./paths.js";
 
 /**
@@ -45,12 +45,15 @@ export function searchableCompany(personId: number, name: string): string {
   const [company] = listCompanies({ personId, names: [name] });
   if (!company) throw new Error(`${name} isn't a tracked company.`);
   if (company.not_interested) throw new Error(`${company.name} is marked Not Interested, so its jobs would stay hidden. Clear that first.`);
+  if (company.at_application_limit) throw new Error(`${limitText(company)} Search it again once one of them closes, or change the limit on its page.`);
   return company.name;
 }
 
+const limitText = (c: any) => `${c.name} allows ${c.max_open_applications} open application${c.max_open_applications === 1 ? "" : "s"} at a time, and you have ${c.open_applications}.`;
+
 /** The favorites every full run checks before its general search. Kept in the person section, not only the skill, so a customized skill follows it too. */
-function renderFavorites(personId: number | undefined): string[] {
-  const favorites = favoriteCompanies(personId);
+function renderFavorites(personId: number | undefined, full: Set<string>): string[] {
+  const favorites = favoriteCompanies(personId).filter((c) => !full.has(c.name));
   if (!favorites.length) return [];
   return [
     "",
@@ -61,6 +64,19 @@ function renderFavorites(personId: number | undefined): string[] {
     "In the report, include a **Favorite companies** list with every company below and its result: checked (with the number of matches), couldn't be read, or not reached.",
     "",
     ...favorites.map((c) => `- ${c.name}: ${c.job_boards.length ? c.job_boards.join(" , ") : `no job board saved${c.website ? ` (website: ${c.website})` : ""}`}`),
+  ];
+}
+
+/** The companies where the person has no application left to open. Here, not only in the skill, for the same reason as the favorites. */
+function renderAtLimit(full: any[]): string[] {
+  if (!full.length) return [];
+  return [
+    "",
+    "## At their application limit (skip these)",
+    "",
+    "These companies limit how many applications one candidate can have open at once, and the person has reached that limit. Don't search them, verify their postings or add their jobs, even ones that are also favorites: `add_jobs` leaves them out. Still check their tracked jobs in Step 4. In the report, name them in one line as skipped for now.",
+    "",
+    ...full.map((c) => `- ${c.name}: ${c.open_applications} open, limit ${c.max_open_applications}`),
   ];
 }
 
@@ -92,7 +108,10 @@ export function renderPersonSection(person: any, company = ""): string {
     if (f.key === "search_instructions") parts.push("These add to the hard requirements above; they never relax them.", "");
     parts.push(v);
   }
-  if (!company) parts.push(...renderFavorites(person.id));
+  if (!company) {
+    const full = companiesAtLimit(person.id);
+    parts.push(...renderFavorites(person.id, new Set(full.map((c) => c.name))), ...renderAtLimit(full));
+  }
   parts.push("", "## Selection policy", "", `Curate at most ${person.search_max_jobs ?? 10} jobs (a curated top ${person.search_max_jobs ?? 10}).`);
   return parts.join("\n");
 }
@@ -105,6 +124,7 @@ export function searchConfig(person: any) {
     fields,
     criteria: normalizeCriteria(person.search_criteria),
     favorite_companies: favoriteCompanies(person.id),
+    companies_at_application_limit: companiesAtLimit(person.id).map((c) => ({ name: c.name, open_applications: c.open_applications, max_open_applications: c.max_open_applications })),
     ready: !searchBlocker(person),
     blocker: searchBlocker(person),
     rendered: renderPersonSection(person),

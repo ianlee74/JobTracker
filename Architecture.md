@@ -133,6 +133,9 @@ Each person has search settings in Settings → Job search:
   applies the one the user clicks to the unsaved form.
 - **Favorite companies** (the ★ in Companies) aren't a search field: `renderPersonSection` lists
   them with their job boards, to be searched before anything else.
+- **Application limits** (`companies.max_open_applications`): a company where the person has that many
+  open applications is left out of the favorites, listed to be skipped, and its jobs are refused by
+  `add_jobs` ([why](docs/decisions/application-limits.md)).
 - **One company:** Search jobs in Companies starts a run with `search_runs.company` set. The prompt
   limits it to that company, and `add_jobs` and `update_job` refuse any other. It doesn't count as the
   day's scheduled search, which waits for it to finish.
@@ -197,7 +200,7 @@ erDiagram
   that is only theirs in one transaction. The route backs up the database first, and refuses for the
   last person and while their search runs.
 - **`companies`** is shared. Favorite and not-interested flags are per person in
-  `company_flags`.
+  `company_flags`, with the person's open applications there that aren't tracked.
 - **`job_emails`** keeps each employer email once per person, with its text, what it says, whether
   it was verified, and the status it changed. `job_id` is empty until the person says which job it is.
   `email_accounts` holds the mailboxes and how far each was read; their secrets are in `secrets.json`.
@@ -262,7 +265,9 @@ is `ready` until the person submits it; `next_application` answers `wait: true` 
 `people.apply_max_open` (default 3) are ready. Claude still fills one form at a time, so there is one
 `in_progress` job. A job whose status is changed elsewhere leaves the queue, and so
 does one flagged `via_recruiter`; `applyRefusal` ([application.ts](src/core/application.ts)) keeps such a job out of
-every way to apply. The person clicks Submit. Neither tool is available to
+every way to apply. The person clicks Submit. An application refused over the
+employer's limit on open applications is recorded as `limit_reached`, which saves the limit on the company and skips
+the jobs still queued there. Neither tool is available to
 automated search runs.
 
 **Still open?** [availability.ts](src/core/availability.ts) guards every start: `generateJobDocuments`,

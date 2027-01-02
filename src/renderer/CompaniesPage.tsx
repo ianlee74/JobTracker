@@ -211,6 +211,7 @@ export default function CompaniesPage({ companies, jobs, personName, isAdmin = t
                   <CompanyMark name={c.name} logo={c.logo_url} />
                   <button className="company-link" onClick={() => onOpenCompany(c.name)} title="Open company page">{c.name}</button>
                   {Boolean(c.not_interested) && <span className="ni-badge" title={`Company marked Not Interested${who}`}>🚫</span>}
+                  {c.at_application_limit && <span className="limit-badge" title={`${c.open_applications} applications open${who}, and the company allows ${c.max_open_applications}. Job searches skip it until one closes.`}>At limit</span>}
                 </td>
                 <td>{c.company_type || <span className="muted">—</span>}</td>
                 <td>{c.employee_count || <span className="muted">—</span>}</td>

@@ -9,6 +9,9 @@ export const STATUS_GROUPS: { name: string; statuses: string[] }[] = [
 ];
 export const STATUSES: string[] = STATUS_GROUPS.flatMap(g => g.statuses);
 
+/** Applications the employer still has open. One that has gone quiet counts until it is closed out, as it does for an employer that limits them. */
+export const OPEN_APPLICATION_STATUSES: string[] = STATUS_GROUPS.find(g => g.name === "Applied")!.statuses;
+
 export const statusName = (status: string) => (status === "new" ? "New" : status);
 
 /** Merged into Not Interested; older skills, saved filters and app versions still use it. */

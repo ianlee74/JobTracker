@@ -242,15 +242,19 @@ server.registerTool('get_job', {
   return ok(job);
 });
 
+// Only when there are any: most people never meet such a limit.
+const atLimit = (result) => (result.skippedAtLimit.length ? { skipped_at_application_limit: result.skippedAtLimit } : {});
+
 server.registerTool('add_jobs', {
   title: 'Add jobs',
-  description: 'Add one or more new job opportunities to the tracker for one person. Jobs whose URL that person already tracks are skipped (their existing status and notes are preserved), so it is always safe to send the full day\'s findings. Jobs whose title the person already marked "Not Interested" at the same company (matched ignoring case and punctuation) are also skipped as reposts and listed in skipped_previously_rejected — pass include_previously_rejected: true to add them anyway.',
+  description: 'Add one or more new job opportunities to the tracker for one person. Jobs whose URL that person already tracks are skipped (their existing status and notes are preserved), so it is always safe to send the full day\'s findings. Jobs whose title the person already marked "Not Interested" at the same company (matched ignoring case and punctuation) are also skipped as reposts and listed in skipped_previously_rejected — pass include_previously_rejected: true to add them anyway. New jobs at a company where the person has reached its limit on open applications are skipped too and listed in skipped_at_application_limit — pass include_at_application_limit: true when the person asks for the job anyway.',
   inputSchema: {
     jobs: z.array(z.object(jobInput)).describe('Jobs to add'),
     person: personArg,
-    include_previously_rejected: z.boolean().optional().describe('true adds jobs even when the person already has the same title at the same company marked "Not Interested". Default false.')
+    include_previously_rejected: z.boolean().optional().describe('true adds jobs even when the person already has the same title at the same company marked "Not Interested". Default false.'),
+    include_at_application_limit: z.boolean().optional().describe('true adds jobs even when the person has reached the company\'s limit on open applications. Ignored in JobTracker\'s own search runs. Default false.')
   }
-}, async ({ jobs, person, include_previously_rejected }) => {
+}, async ({ jobs, person, include_previously_rejected, include_at_application_limit }) => {
   const personId = resolvePerson(person).id;
   if (run) {
     runPerson(personId);
@@ -262,16 +266,16 @@ server.registerTool('add_jobs', {
     const { remaining } = runAllowance(run.id);
     if (remaining <= 0) return ok({ added: 0, limit_reached: true, message: 'limit reached: this run already added its maximum number of jobs. Stop adding jobs and write the report.' });
     const accepted = jobs.slice(0, remaining);
-    const result = addJobs(accepted, personId, { skipPreviouslyRejected: !include_previously_rejected });
-    countRunJobs(run.id, result.added, result.skipped + (result.skippedRejected?.length ?? 0));
+    const result = addJobs(accepted, personId, { skipPreviouslyRejected: !include_previously_rejected, skipAtLimit: true });
+    countRunJobs(run.id, result.added, result.skipped + result.skippedRejected.length + result.skippedAtLimit.length);
     const over = jobs.length - accepted.length;
     return ok({
-      added: result.added, skipped_existing: result.skipped, skipped_previously_rejected: result.skippedRejected, added_jobs: result.jobs,
+      added: result.added, skipped_existing: result.skipped, skipped_previously_rejected: result.skippedRejected, ...atLimit(result), added_jobs: result.jobs,
       ...(over > 0 ? { limit_reached: true, not_added_over_limit: jobs.slice(remaining).map(j => j.title), message: `limit reached: ${over} job(s) over this run's maximum were not added. Stop adding jobs and write the report.` } : {})
     });
   }
-  const result = addJobs(jobs, personId, { skipPreviouslyRejected: !include_previously_rejected });
-  return ok({ added: result.added, skipped_existing: result.skipped, skipped_previously_rejected: result.skippedRejected, added_jobs: result.jobs });
+  const result = addJobs(jobs, personId, { skipPreviouslyRejected: !include_previously_rejected, skipAtLimit: !include_at_application_limit });
+  return ok({ added: result.added, skipped_existing: result.skipped, skipped_previously_rejected: result.skippedRejected, ...atLimit(result), added_jobs: result.jobs });
 });
 
 server.registerTool('update_job', {
@@ -381,6 +385,8 @@ const COMPANY_PROFILE_SCHEMA = {
   company_type: z.string().optional().describe(`Company type, ideally one of: ${COMPANY_TYPES.join(', ')} — or free text for anything else`),
   employee_count: z.string().optional().describe(`Employee count range, ideally one of: ${EMPLOYEE_COUNTS.join(', ')}`),
   ticker: z.string().optional().describe('Stock ticker symbol if the company is publicly traded (e.g. MSFT — no exchange prefix; stored upper-case). The UI links it to Fidelity\'s research page for that symbol. Empty string clears it.'),
+  max_open_applications: z.number().int().min(1).nullable().optional().describe('How many applications this company lets one candidate have open at once, when it has such a limit. Job searches skip the company while the person has that many open there. Shared by everyone; null clears it.'),
+  other_applications: z.number().int().min(0).optional().describe('How many applications the person has open at this company that are NOT tracked in JobTracker. They count toward max_open_applications. Per person — see the person argument.'),
   gross_revenue: z.string().optional().describe('Current annual gross revenue as short text with the period, e.g. "$245.1B (FY2024)" or "~$40M (2023, estimate)". Empty string clears it.'),
   note: z.string().optional().describe('Replaces the existing company note'),
   interview_questions: z.array(z.string()).optional().describe('Questions to ask this company in an interview. REPLACES the existing list (an empty array clears it) — use add_interview_questions to append.'),
@@ -392,16 +398,16 @@ const COMPANY_PROFILE_SCHEMA = {
 
 server.registerTool('list_companies', {
   title: 'List companies',
-  description: 'List every company with tracked jobs (plus any with saved info): website, logo_url, company type, employee count, ticker symbol, gross revenue, note, interview questions (newline-delimited), job boards (newline-delimited URLs of the sites listing its openings, filtered to the company), referrals (comma-delimited names of everyone who has referred the candidate to this company\'s jobs), the given person\'s not-interested and favorite flags (they are per person), and job count (across everyone).',
+  description: 'List every company with tracked jobs (plus any with saved info): website, logo_url, company type, employee count, ticker symbol, gross revenue, note, interview questions (newline-delimited), job boards (newline-delimited URLs of the sites listing its openings, filtered to the company), referrals (comma-delimited names of everyone who has referred the candidate to this company\'s jobs), the given person\'s not-interested and favorite flags (they are per person), the company\'s limit on open applications (max_open_applications, null when none is known) with the person\'s open_applications there and at_application_limit (true = don\'t look for new jobs there until one closes), and job count (across everyone).',
   inputSchema: {
     person: z.string().optional().describe('Whose favorite / not_interested flags to report — the person\'s name (or numeric id). Optional while only one person is tracked; with several and no person, both flags read false for every company.'),
     names: z.array(z.string()).optional().describe('Only these companies (exact names, case ignored), e.g. the companies in today\'s search batch'),
-    brief: z.boolean().optional().describe('Return only name, website, company_type, employee_count, has_logo, favorite, not_interested and job_count per company, without notes, interview questions, job boards or referrals, for scanning a long company list')
+    brief: z.boolean().optional().describe('Return only name, website, company_type, employee_count, has_logo, favorite, not_interested, job_count and (when true) at_application_limit per company, without notes, interview questions, job boards or referrals, for scanning a long company list')
   }
 }, async ({ person, names, brief }) => {
   const rows = listCompanies({ personId: flagsPerson(person), names });
   return ok(brief
-    ? rows.map((c: any) => ({ name: c.name, website: c.website, company_type: c.company_type, employee_count: c.employee_count, has_logo: !!c.logo_url, favorite: !!c.favorite, not_interested: !!c.not_interested, job_count: c.job_count }))
+    ? rows.map((c: any) => ({ name: c.name, website: c.website, company_type: c.company_type, employee_count: c.employee_count, has_logo: !!c.logo_url, favorite: !!c.favorite, not_interested: !!c.not_interested, job_count: c.job_count, ...(c.at_application_limit ? { at_application_limit: true } : {}) }))
     : rows);
 });
 
@@ -528,10 +534,11 @@ server.registerTool('next_application', {
 
 server.registerTool('finish_application', {
   title: 'Record a queued application',
-  description: 'Record how one application from next_application stands. "ready": it is filled in, checked and waiting in its tab for the person to submit; call this again with the outcome once they have. "applied": the application was submitted (the site confirmed it, or the person said so); sets the job\'s status to Applied. "needs_you": it can\'t go on without the person (sign-in, CAPTCHA, an unanswered question), so it is set aside and the queue moves on. "closed": the posting is gone or no longer takes applications; sets the job\'s status to No Longer Available. "skipped": it won\'t be applied to for another reason, such as the person said to skip it; the job\'s status is left alone. Never record "applied" for a form that was only filled in.',
+  description: 'Record how one application from next_application stands. "ready": it is filled in, checked and waiting in its tab for the person to submit; call this again with the outcome once they have. "applied": the application was submitted (the site confirmed it, or the person said so); sets the job\'s status to Applied. "needs_you": it can\'t go on without the person (sign-in, CAPTCHA, an unanswered question), so it is set aside and the queue moves on. "closed": the posting is gone or no longer takes applications; sets the job\'s status to No Longer Available. "skipped": it won\'t be applied to for another reason, such as the person said to skip it; the job\'s status is left alone. "limit_reached": the site refuses the application because the person already has as many open at this company as it allows; saves that limit on the company, so that job searches skip it until one closes, and leaves the job\'s status alone. This one also works for a job that isn\'t in the queue. Never record "applied" for a form that was only filled in.',
   inputSchema: {
     job_id: z.number().int(),
-    result: z.enum(['ready', 'applied', 'needs_you', 'closed', 'skipped']),
+    result: z.enum(['ready', 'applied', 'needs_you', 'closed', 'skipped', 'limit_reached']),
+    application_limit: z.number().int().min(1).optional().describe('With "limit_reached": the most open applications the site says it allows. Leave it out when the site gives no number; never guess.'),
     note: z.string().optional().describe('Why it is needs_you, closed or skipped, shown to the person in JobTracker. Required for those three.'),
     proposed_salary: z.number().int().nullable().optional().describe('The annual salary in dollars entered on the form (the lower end, if a range). Required with "ready": null if the form didn\'t ask. It is recorded on the job when the application is submitted; give it with "applied" only if it changed or "ready" was never recorded.'),
     posted_salary: z.string().optional().describe('With "ready": the salary range as the posting or form states it, when the job has none in JobTracker or a different one, e.g. "$112,700 - $193,200"'),

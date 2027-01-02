@@ -77,6 +77,15 @@ Some sites email the person a code ("Enter the security code we sent to ...") an
 - Enter the code exactly as it is, capitals included. If the site says it is wrong or expired, have it send a new one and use that; after a second failure, ask the person.
 - Entering a code doesn't allow you to press Submit: who submits stays as it was.
 
+## When the employer limits open applications
+
+Some employers let one person have only so many applications open at once, and refuse more: "You have reached the maximum number of active applications", sometimes only after Submit. When the site says that, the application can't go in for now:
+
+- With JobTracker's tools: call `finish_application` with the job's id, the result `limit_reached` and the number the site states as `application_limit`. Leave the number out when the site gives none; never guess it. This works for any job, in the queue or not. JobTracker saves the limit on the company, and job searches skip the company until one of the person's applications there closes.
+- Without them: tell the person the limit, and that they can enter it on the company's page in JobTracker.
+- Tell the person that the job stays in their list to apply to later. Never withdraw another application to make room.
+- It is about open applications only. A site that says they already applied for this very job, or have to wait some months to apply again, has not stated such a limit.
+
 ## After each page
 
 Stop and report, then wait for the person's go-ahead before clicking Next, Continue or Save:
@@ -107,7 +116,7 @@ Fill in one application at a time, but don't wait for the person to submit it: l
 4. If something needs the person (a sign-in, a new account, a CAPTCHA, an emailed code that `get_security_code` can't find, a required question with no answer), record `needs_you` with a note saying exactly what is needed, leave the tab open and take the next job. Don't wait.
 5. On the last page, before Submit, check the form and give one report for the whole application: what was filled, what was inferred, and what was left blank. Give the job's number, say it is ready for them to review and submit, record `ready` with `finish_application` (with the salary you entered as `proposed_salary`, or null if the form didn't ask), and take the next job straight away. Never click the final Submit, and don't touch the form again unless the person asks.
 6. Between jobs, look at each ready job's tab for the site's confirmation that the application was received. When nothing is left to fill in, watch the tabs for a few minutes, then stop and ask the person to tell you as they submit.
-7. Once the site confirms it or the person says so, record `applied` with `finish_application`, then close its tab. A form that is only filled in is not applied.
+7. Once the site confirms it or the person says so, record `applied` with `finish_application`, then close its tab. A form that is only filled in is not applied. If the site refuses it because too many applications are open, record `limit_reached` (see "When the employer limits open applications"); JobTracker then also skips the queued jobs at that company.
 
 When `next_application` says `wait`, every open application is waiting for the person:
 

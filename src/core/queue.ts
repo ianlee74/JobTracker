@@ -1,4 +1,4 @@
-import { db, getJob, getPerson, recordAvailability, updateJob } from './db.js';
+import { db, getJob, getPerson, recordApplicationLimit, recordAvailability, updateJob } from './db.js';
 import { applyRefusal, applyUrl, applicationProfile } from './application.js';
 import { JobClosedError, ensureAvailable } from './availability.js';
 import { loadSkill } from './generate.js';
@@ -166,7 +166,9 @@ async function takeNext(personId: number, jobId?: number) {
 /**
  * Records how one queued application stands. `ready` means it is filled in and waiting for the
  * person to submit; the other results end it. `applied` also sets the job to Applied; `closed` (the
- * posting is gone) sets it to No Longer Available and shows as skipped in the queue.
+ * posting is gone) sets it to No Longer Available and shows as skipped in the queue. `limit_reached`
+ * (the employer takes no more applications from the person for now) saves the company's limit and skips
+ * this job and the ones still queued at that company; their statuses stay, to apply later. It also works for a job outside the queue.
  *
  * proposed_salary is the salary entered on the form. `ready` must say it (null: the form didn't ask),
  * and it is recorded on the job once the application is submitted, whoever reports that. One
@@ -178,12 +180,14 @@ export interface FinishDetails {
   posted_salary?: string;
   salary_outside_range_confirmed?: boolean;
   application_notes?: string;
+  application_limit?: number;
 }
 
-export function finishApplication(jobId: number, result: 'ready' | 'applied' | 'skipped' | 'closed' | 'needs_you', { note = '', proposed_salary, posted_salary = '', salary_outside_range_confirmed, application_notes }: FinishDetails = {}) {
+export function finishApplication(jobId: number, result: 'ready' | 'applied' | 'skipped' | 'closed' | 'needs_you' | 'limit_reached', { note = '', proposed_salary, posted_salary = '', salary_outside_range_confirmed, application_notes, application_limit }: FinishDetails = {}) {
   const row = db.prepare('SELECT * FROM application_queue WHERE job_id = ?').get(jobId);
+  if (!row && result === 'limit_reached') return { job_id: jobId, result, ...limitReached(getJob({ id: jobId }), application_limit) };
   if (!row) throw new Error(`Job ${jobId} is not in the application queue; use update_job to change its status`);
-  if (!['applied', 'ready'].includes(result) && !note.trim()) throw new Error(`Give a note saying why the application is ${result === 'needs_you' ? 'waiting for the person' : result}`);
+  if (!['applied', 'ready', 'limit_reached'].includes(result) && !note.trim()) throw new Error(`Give a note saying why the application is ${result === 'needs_you' ? 'waiting for the person' : result}`);
   const job = getJob({ id: jobId });
   if (result !== 'applied' && (row.status === 'applied' || APPLIED_STATUSES.includes(job.status))) {
     throw new Error(`Job ${jobId} is already recorded as applied`);
@@ -196,6 +200,7 @@ export function finishApplication(jobId: number, result: 'ready' | 'applied' | '
       throw new Error(`${problems.join(' ')} Not recorded. Tell the person exactly that and ask which salary to use; then correct the form, or set salary_outside_range_confirmed if they explicitly agree to this amount.`);
     }
   }
+  if (result === 'limit_reached') return { job_id: jobId, result, ...limitReached(job, application_limit, note.trim()), counts: counts(row.person_id) };
   if (posted_salary.trim() && job.salary_min == null && job.salary_max == null) {
     const { min, max } = parseSalary(posted_salary);
     if (min != null || max != null) updateJob({ id: jobId }, { salary: posted_salary.trim(), salary_confidence: 'ok' });
@@ -210,6 +215,19 @@ export function finishApplication(jobId: number, result: 'ready' | 'applied' | '
   if (result === 'closed') recordAvailability(jobId, { status: 'closed', note: note.trim() });
   setStatus(jobId, result === 'closed' ? 'skipped' : result, note.trim());
   return { job_id: jobId, result, counts: counts(row.person_id) };
+}
+
+function limitReached(job, stated?: number, note = '') {
+  if (!job) throw new Error('Job not found');
+  if (APPLIED_STATUSES.includes(job.status)) throw new Error(`Job ${job.id} is already recorded as applied`);
+  const c = recordApplicationLimit(job.company, job.person_id, stated);
+  const reason = `${job.company} allows ${c.max_open_applications} open application${c.max_open_applications === 1 ? '' : 's'} at a time. Apply once one of yours there closes.`;
+  // The others waiting for the same company would be refused too.
+  const others = db.prepare(`SELECT q.job_id FROM application_queue q JOIN jobs j ON j.id = q.job_id WHERE q.person_id = ? AND j.company = ? AND q.status = 'queued' AND q.job_id != ?`)
+    .all(job.person_id, job.company, job.id).map(r => r.job_id);
+  setStatus(job.id, 'skipped', note ? `${reason} ${note}` : reason);
+  for (const id of others) setStatus(id, 'skipped', reason);
+  return { company: job.company, max_open_applications: c.max_open_applications, open_applications: c.open_applications, also_skipped: others };
 }
 
 /** The one command that starts (or resumes) a person's queue in a Claude session. */
